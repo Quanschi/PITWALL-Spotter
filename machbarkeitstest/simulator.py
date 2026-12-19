@@ -34,6 +34,7 @@ def main(seconds=40):
     si.mTrackName = b"Watkins Glen"
     si.mSession = 10
     si.mGamePhase = 5
+    si.mEndET = 6 * 3600 - 1200  # Rennen läuft seit 20 min (6-h-Rennen)
     si.mNumVehicles = 3
     si.mInRealtime = False
     si.mGameMode = 2

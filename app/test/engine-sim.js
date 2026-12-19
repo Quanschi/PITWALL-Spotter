@@ -16,7 +16,9 @@ const sync = {
   setRole: async () => {},
   updateStint: async (id, patch, why) => { writes.push(['stint', id, patch, why]); },
   addIncident: async row => { writes.push(['incident', row]); },
+  event: { duration_minutes: 360 },
   upsertLive: async row => { writes.push(['live', row.laps, row.pit_state, row.driver_name]); },
+  reportRaceStart: ms => { if (!global.raceStart) { global.raceStart = ms; console.log('RACESTART vor', Math.round((Date.now() - ms) / 1000), 's'); } },
   sendDriver: () => {},
 };
 const settings = { get: k => ({ replanCleanLaps: 5, useRest: false, replanThreshold: 1, replanAgain: 1 })[k] };

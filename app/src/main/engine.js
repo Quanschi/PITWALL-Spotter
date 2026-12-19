@@ -71,8 +71,35 @@ class Engine {
     this.result = this.tracker.update(data, this.rest, this.cfg(), now);
     if (this.result.status !== this.lastStatus) { this.lastStatus = this.result.status; this.log('status', this.result.status, data ? data.info.mTrackName + ' · ' + data.vehicles.length + ' Autos' : 'kein LMU'); }
     // Nach Pitwall geschrieben wird nur im Rennen – Training und Quali ändern den Stintplan nicht.
-    if (this.result.status === 'ok' && this.sessionKind === 'race') await this.handle(this.result);
+    if (this.result.status === 'ok' && this.sessionKind === 'quali') this.checkQualiEnd(data, now);
+    if (this.result.status === 'ok' && this.sessionKind === 'race') {
+      this.checkRaceStart(data, now);
+      await this.handle(this.result);
+    }
     this.onState(this.state());
+  }
+
+  // Rennen läuft wirklich (grüne Flagge, Gelbphase, rote Flagge, Pause oder vorbei).
+  // Start = jetzt minus gefahrene Zeit; die gefahrene Zeit aus Renndauer und LMU-Restzeit.
+  checkRaceStart(data, now) {
+    const phase = data.info.mGamePhase;
+    if (![5, 6, 7, 8, 9].includes(phase)) { this.greenAt = null; return; }
+    if (this.greenAt == null) this.greenAt = now;
+    const dur = Number(this.sync.event?.duration_minutes) * 60;
+    const left = data.info.mEndET - data.info.mCurrentET;
+    let start = this.greenAt;
+    if (dur > 0 && data.info.mEndET > 0 && left >= 0 && left <= dur + 60) start = now - (dur - left) * 1000;
+    if (now - (this.raceStartSent || 0) > 30000) { this.raceStartSent = now; this.sync.reportRaceStart(Math.round(start / 1000) * 1000); }
+  }
+
+  // Noch Quali auf dem Rennserver: Das Rennen beginnt frühestens nach ihrem Ende.
+  // Nur nahe am geplanten Start (±3 h), damit ein privates Training nichts verschiebt.
+  checkQualiEnd(data, now) {
+    const planned = this.sync.team ? new Date(this.sync.team.slot_time).getTime() + ((Number(this.sync.event?.practice_minutes) || 0) + (Number(this.sync.event?.qualifying_minutes) || 0)) * 60000 : NaN;
+    const left = data.info.mEndET - data.info.mCurrentET;
+    if (!Number.isFinite(planned) || Math.abs(now - planned) > 3 * 3600e3 || !(data.info.mEndET > 0) || !(left > 0) || left > 3 * 3600) return;
+    const est = now + left * 1000;
+    if (est > planned + 60000 && now - (this.raceStartSent || 0) > 60000) { this.raceStartSent = now; this.sync.reportRaceStart(Math.round(est / 60000) * 60000); }
   }
 
   stintsPlayable() { return this.sync.stints.filter(s => (s.laps ?? 1) !== 0 || (s.duration_minutes ?? 1) !== 0); }

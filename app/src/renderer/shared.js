@@ -11,6 +11,17 @@ function lapT(t) { if (!(t > 0)) return '–'; const m = Math.floor(t / 60), s =
 function secs(t, d = 1) { return t == null ? '–' : Number(t).toFixed(d).replace('.', ',') + ' s'; }
 function mmss(t) { if (!(t > 0)) return '–'; const m = Math.floor(t / 60), s = Math.round(t % 60); return m + ':' + String(s).padStart(2, '0'); }
 
+// Spielname und Pitwall-Name weichen oft ab („Max“ / „Max_82“, „M. Muster“ / „Max Muster“):
+// Groß/klein, Zahlen-Anhänge und Sonderzeichen zählen nicht, ein gleicher Vor- oder Nachname reicht.
+function nameKey(s) { return String(s || '').toLowerCase().replace(/[_\-.\s]*\d+$/, '').replace(/[^a-z0-9äöüß ]+/g, ' ').replace(/\s+/g, ' ').trim(); }
+function sameName(a, b) {
+  const x = nameKey(a), y = nameKey(b);
+  if (!x || !y) return false;
+  if (x === y) return true;
+  const tx = x.split(' ').filter(t => t.length >= 3), ty = y.split(' ').filter(t => t.length >= 3);
+  if (tx.length === 1 || ty.length === 1) return tx.some(t => ty.includes(t));
+  return tx[0] === ty[0] && tx[tx.length - 1] === ty[ty.length - 1];
+}
 function colorFor(state, userId, name) {
   const ids = (state.members || []).map(m => m.user_id);
   let i = ids.indexOf(userId);

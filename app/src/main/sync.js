@@ -118,6 +118,7 @@ class Sync {
     this.incidents = inc.data || [];
     this.planChanges = pc.data || [];
     this.live = live.data || null;
+    this.applyRaceStart();
     await this.loadComments();
     this.emit();
   }
@@ -210,6 +211,25 @@ class Sync {
 
   // ---- Schreiben ----
   updateStint(id, patch, label = 'Stint') { return this.write(label, () => this.db.from('team_stints').update(patch).eq('id', id)); }
+
+  // Echter Rennstart aus team_live hat Vorrang vor dem Plan (Slot + Training + Quali).
+  applyRaceStart() {
+    if (!this.team) return;
+    const real = this.live && this.live.race_started_at ? new Date(this.live.race_started_at).getTime() : NaN;
+    this.team.raceStart = Number.isFinite(real) ? real : new Date(this.team.slot_time).getTime() + ((Number(this.event?.practice_minutes) || 0) + (Number(this.event?.qualifying_minutes) || 0)) * 60000;
+  }
+
+  // Grüne Flagge im Rennen erkannt: Start an Pitwall melden (nur bei mehr als 1 min Abweichung).
+  reportRaceStart(ms) {
+    if (!this.team || !this.user) return;
+    const cur = this.live && this.live.race_started_at ? new Date(this.live.race_started_at).getTime() : NaN;
+    if (Number.isFinite(cur) && Math.abs(cur - ms) < 60000) return;
+    const iso = new Date(ms).toISOString();
+    this.live = { ...(this.live || {}), race_started_at: iso };
+    this.applyRaceStart();
+    this.log('race start', iso);
+    return this.write('Rennstart', () => this.db.from('team_live').upsert({ team_id: this.team.id, updated_at: new Date().toISOString(), updated_by: this.user.id, race_started_at: iso }));
+  }
 
   upsertLive(row) {
     if (!this.team) return;

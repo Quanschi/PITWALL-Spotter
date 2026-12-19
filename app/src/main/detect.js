@@ -6,6 +6,17 @@ const PIT = { 0: 'none', 1: 'request', 2: 'entering', 3: 'stopped', 4: 'exiting'
 const FROZEN_MS = 5000;
 
 function norm(s) { return String(s || '').trim().toLowerCase().replace(/\s+/g, ' '); }
+// Spielname und Pitwall-Name weichen oft ab („Max“ / „Max_82“, „M. Muster“ / „Max Muster“):
+// Groß/klein, Zahlen-Anhänge und Sonderzeichen zählen nicht, ein gleicher Vor- oder Nachname reicht.
+function nameKey(s) { return String(s || '').toLowerCase().replace(/[_\-.\s]*\d+$/, '').replace(/[^a-z0-9äöüß ]+/g, ' ').replace(/\s+/g, ' ').trim(); }
+function sameName(a, b) {
+  const x = nameKey(a), y = nameKey(b);
+  if (!x || !y) return false;
+  if (x === y) return true;
+  const tx = x.split(' ').filter(t => t.length >= 3), ty = y.split(' ').filter(t => t.length >= 3);
+  if (tx.length === 1 || ty.length === 1) return tx.some(t => ty.includes(t));
+  return tx[0] === ty[0] && tx[tx.length - 1] === ty[ty.length - 1];
+}
 
 // Teamauto finden. Reihenfolge: bestätigter Slot -> Fahrer-App-Slot -> Startnummer -> Namen.
 // LMU-Mischungsnamen auf Pitwall-Namen (Soft/Medium/Hard/Wet) bringen.
@@ -38,7 +49,7 @@ function findTeamCar(vehicles, standings, cfg) {
   }
   const names = (cfg.driverNames || []).map(norm).filter(Boolean);
   if (names.length) {
-    const hit = vehicles.filter(v => names.includes(norm(v.mDriverName)));
+    const hit = vehicles.filter(v => names.some(n => sameName(n, v.mDriverName)));
     if (hit.length === 1) return { slot: hit[0].mID, via: 'name', needsConfirm: true };
   }
   return null;
@@ -50,7 +61,7 @@ function candidates(vehicles, standings, cfg) {
   const num = String(cfg.carNumber || '').replace('#', '');
   const score = v => {
     const st = standings.find(s => s.slotId === v.mID) || {};
-    return (names.includes(norm(v.mDriverName)) ? 2 : 0) + (num && String(st.carNumber) === num ? 2 : 0) + (st.hasFocus ? 1 : 0) + (v.mIsPlayer ? 1 : 0);
+    return (names.some(n => sameName(n, v.mDriverName)) ? 2 : 0) + (num && String(st.carNumber) === num ? 2 : 0) + (st.hasFocus ? 1 : 0) + (v.mIsPlayer ? 1 : 0);
   };
   return vehicles.map(v => ({ v, s: score(v) })).sort((a, b) => b.s - a.s).slice(0, 3).map(({ v }) => {
     const st = standings.find(s => s.slotId === v.mID) || {};
@@ -182,4 +193,4 @@ class Tracker {
   }
 }
 
-module.exports = { Tracker, findTeamCar, candidates, PIT };
+module.exports = { sameName, Tracker, findTeamCar, candidates, PIT };

@@ -31,10 +31,14 @@ function presenceList() {
   const out = [];
   const drv = ppl.find(p => p.role === 'driver');
   const cur = curStint();
-  const driverLive = !!drv || !!(S.live && S.live.driving);
-  const dn = drv ? drv.name : (S.live && S.live.driver) || (cur ? driverName(S, cur) : '');
+  const gameDriver = S.live && S.live.driver;
+  // Spielname des Fahrers einem Pitwall-Namen zuordnen (z. B. „Max“ → „Max_82“).
+  const known = gameDriver ? (ppl.find(p => sameName(p.name, gameDriver)) || (S.members || []).find(m => sameName(m.name, gameDriver))) : null;
+  const driverLive = !!drv || !!(S.live && S.live.driving) || !!(known && ppl.includes(known));
+  // Vor dem echten Rennstart gibt es keinen Fahrer aus dem Plan, der „fehlen“ könnte.
+  const dn = drv ? drv.name : gameDriver ? (known ? known.name : gameDriver) : (S.sessionKind === 'race' && cur ? driverName(S, cur) : '');
   if (dn) out.push({ name: dn.split(' ')[0], on: driverLive, role: 'Fahrer' });
-  ppl.filter(p => p.role === 'spotter').forEach(p => out.push({ name: (p.name || '').split(' ')[0], on: true, role: 'Spotter' }));
+  ppl.filter(p => p.role === 'spotter' && !(known && p === known && !drv)).forEach(p => out.push({ name: (p.name || '').split(' ')[0], on: true, role: 'Spotter' }));
   if (!ppl.some(p => p.role === 'spotter') && cur && cur.spotter_id) out.push({ name: spotterName(S, cur).split(' ')[0], on: false, role: 'Spotter' });
   return out;
 }

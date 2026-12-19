@@ -146,10 +146,19 @@ class Engine {
     return live.laps;
   }
 
+  // Die Stoppzahl allein reicht nicht: Wechselt dieser PC vom Fahrer zum Spotter (oder findet das Auto neu),
+  // fängt der Zähler der App bei 0 an, und LMU meldet dann teils auch 0 Stopps. Deshalb springt der Stint
+  // im selben Rennen nie zurück, und die aufgezeichneten Laps (auch von anderen Apps im Team) zählen mit.
   currentStintIdx(live) {
     const list = this.stintsPlayable();
     if (!list.length) return null;
-    return Math.min(live.stops, list.length - 1);
+    let idx = live.stops || 0;
+    const rec = (this.sync.laps || []).filter(l => l.lap <= live.laps && l.stint_position > 0);
+    if (rec.length) idx = Math.max(idx, rec.reduce((a, l) => (l.lap > a.lap ? l : a)).stint_position - 1);
+    const sameRace = this.stintIdx != null && live.laps + 1 >= (this.lapsAtStintStart ?? 0);
+    if (this.stintIdx != null && !sameRace) this.minIdx = 0;
+    if (sameRace) idx = Math.max(idx, this.stintIdx, this.minIdx || 0);
+    return Math.min(idx, list.length - 1);
   }
 
   async handle({ live, events }) {
@@ -162,7 +171,8 @@ class Engine {
       this.pitFrom = { idx: this.stintIdx, endLap, laps: Math.max(0, endLap - (this.lapsAtStintStart ?? live.laps)), used: this.resourceUsed(live), resLaps: live.laps - (this.resLapStart ?? live.laps), stopped: false };
       this.stintEnd = { idx: this.stintIdx, endLap };
     }
-    if (this.pitFrom && events.some(e => e.type === 'pit_stop')) this.pitFrom.stopped = true;
+    // Ein erkannter Stopp schaltet weiter, auch wenn die Stoppzahl gerade nicht stimmt.
+    if (this.pitFrom && events.some(e => e.type === 'pit_stop')) { this.pitFrom.stopped = true; this.minIdx = Math.max(this.minIdx || 0, this.pitFrom.idx + 1); }
     const idx = this.currentStintIdx(live);
     if (idx !== this.stintIdx) {
       // Beim ersten Blick (App neu gestartet, z. B. nach einem Update) nicht bei 0 anfangen, sondern den laufenden Stint wiederfinden.

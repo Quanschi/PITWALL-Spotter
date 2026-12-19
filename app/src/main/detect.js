@@ -41,6 +41,9 @@ function damageOf(d) {
 
 function findTeamCar(vehicles, standings, cfg) {
   const bySlot = id => vehicles.find(v => v.mID === id);
+  // Dieser PC fährt selbst: Das eigene Auto ist das Teamauto – ohne Namen oder Startnummer.
+  const own = vehicles.find(v => v.mIsPlayer && v.mControl === 0);
+  if (own) return { slot: own.mID, via: 'own' };
   if (cfg.confirmedSlot != null && bySlot(cfg.confirmedSlot)) return { slot: cfg.confirmedSlot, via: 'confirmed' };
   if (cfg.driverSlot != null && bySlot(cfg.driverSlot)) return { slot: cfg.driverSlot, via: 'driver' };
   if (cfg.carNumber) {

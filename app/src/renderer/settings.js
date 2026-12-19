@@ -112,7 +112,7 @@ function renderOverlay() {
   const radio = (key, opts) => `<div class="grid3" role="radiogroup">${opts.map(([v, t, sub]) => `<label class="opt ${s[key] === v ? 'on' : ''}"><input type="radio" name="${key}" value="${v}" data-key="${key}" ${s[key] === v ? 'checked' : ''} style="margin-top:3px"><span><span class="t">${t}</span>${sub ? `<span class="s">${sub}</span>` : ''}</span></label>`).join('')}</div>`;
   const sel = (key, opts, num) => `<select data-key="${key}" ${num ? 'data-num="1"' : ''}>${opts.map(([v, l]) => `<option value="${v}" ${String(s[key]) === String(v) ? 'selected' : ''}>${l}</option>`).join('')}</select>`;
   const chk = (key, label, val) => `<label class="switch"><input type="checkbox" data-key="${key}" ${val ? 'checked' : ''}>${label}</label>`;
-  const blocks = [['live', 'Live-Leiste Fahrer und Spotter'], ['driver', 'Fahrer, Stint, Platz in der Klasse'], ['laps', 'Laps im Stint'], ['tank', 'VE, Tank, Box in'], ['tyres', 'Reifen'], ['hint', 'Hinweis Plan anpassen'], ['feed', 'Erkannt'], ['next', 'Als Nächstes']];
+  const blocks = [['live', 'Live-Leiste Fahrer und Spotter'], ['driver', 'Fahrer, Stint, Platz in der Klasse'], ['laps', 'Laps im Stint und im Rennen'], ['tank', 'VE, Tank, Schaden, Box in'], ['tyres', 'Reifen'], ['hint', 'Hinweis Plan anpassen'], ['feed', 'Erkannt'], ['next', 'Als Nächstes']];
   return `
     <div style="display:flex;align-items:center;gap:14px"><h1>Overlay</h1><div style="flex:1"></div>${chk('preview', 'Vorschau auf dem Bildschirm', s.preview)}</div>
     <div class="card"><div class="lbl" style="margin-bottom:10px">Wenn du selbst fährst</div>
@@ -120,11 +120,11 @@ function renderOverlay() {
     <div class="cols"><div>
     <div class="card"><div class="lbl" style="margin-bottom:4px">Platz und Aussehen</div>
       <div class="set"><div class="t">Position</div><div style="display:flex;align-items:center;gap:24px">${chk('rememberPos', 'merken', s.rememberPos)}${chk('lockPos', 'sperren', s.lockPos)}<button class="btn" data-act="resetpos">Zurücksetzen</button></div></div>
-      <div class="set"><div class="t">Höhe</div>${sel('overlayHeight', [['jetzt', 'Wie Reiter „Jetzt“'], ['500', '500 px'], ['620', '620 px'], ['800', '800 px'], ['full', 'Ganze Bildschirmhöhe']])}</div>
+      <div class="set"><div class="t">Höhe</div>${sel('overlayHeight', [['jetzt', 'Automatisch'], ['500', 'Kompakt'], ['620', 'Mittel'], ['800', 'Groß'], ['full', 'Volle Bildschirmhöhe']])}</div>
       <div class="set"><div class="t">Skalierung</div><div style="display:flex;align-items:center;gap:10px"><input type="range" min="70" max="150" step="5" value="${s.scale}" data-key="scale" data-num="1" aria-label="Skalierung" style="width:200px"><span class="mono" style="width:44px">${s.scale} %</span></div></div>
       <div class="set"><div class="t">Deckkraft</div><div style="display:flex;align-items:center;gap:10px"><input type="range" min="60" max="100" step="2" value="${s.opacity}" data-key="opacity" data-num="1" aria-label="Deckkraft" style="width:200px"><span class="mono" style="width:44px">${s.opacity} %</span></div></div>
       <div class="set"><div class="t">Bildschirm</div>${sel('display', (S.displays || [{ id: 0, label: 'Hauptbildschirm' }]).map((d, i) => [i, d.label || 'Bildschirm ' + (i + 1)]), true)}</div>
-      <div class="set"><div class="t">Startreiter</div>${sel('startTab', [['jetzt', 'Jetzt'], ['box', 'Box'], ['plan', 'Stintplan'], ['vorfaelle', 'Vorfälle']])}</div>
+      <div class="set"><div class="t">Startreiter</div>${sel('startTab', [['jetzt', 'Jetzt'], ['box', 'Box'], ['plan', 'Stintplan'], ['vorfaelle', 'Vorfälle'], ['toolbox', 'Toolbox']])}</div>
       <div class="set"><div class="t">Klicks gehen ins Spiel</div>${chk('clickThrough', '', s.clickThrough)}</div>
     </div>
     </div><div class="stack" style="gap:18px">

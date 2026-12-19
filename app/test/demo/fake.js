@@ -35,6 +35,26 @@
   if (q) state.status = q;
   if (q === 'no_car') state.candidates = [{ slot: 14, carNumber: '23', driver: 'Alex', carClass: 'GT3' }, { slot: 9, carNumber: '32', driver: 'A. Müller', carClass: 'GT3' }];
   if (q === 'offline') { state.status = 'ok'; state.online = false; state.pending = 3; }
+  const fin = new URLSearchParams(location.search).get('finish');
+  if (fin) {
+    state.live.finish = Number(fin);
+    state.finish = { teamId: 't1', at: now, status: Number(fin), classPosition: 3, startClassPosition: 6, place: 9, carClass: 'GT3', laps: 201, recordedLaps: 201, cleanLaps: 172, avg: 107.62, sd: 0.41, best: 106.802, stops: 6, pitTotal: 302.4, incidents: 4,
+      drivers: [{ name: 'Alex', laps: 72, avg: 107.41 }, { name: 'Chris', laps: 66, avg: 107.88 }, { name: 'Ben', laps: 63, avg: 107.59 }] };
+  }
+  // Toolbox wie aus toolbox.js (view): Klasse GT3, wir P3.
+  {
+    const mk = (pos, slot, num, name, gap, ld, ve, per, stops, reach, us) => ({ slot, carNumber: num, name, carClass: 'GT3', classPos: pos, us: !!us, gap, lapsDiff: ld, inPits: false,
+      energy: { kind: 've', pct: ve, per }, reach, stops, togo: 124, avg: 107.6, stopsDone: 2 });
+    const cars = [mk(1, 7, '7', 'Iron Lynx', -41.8, 0, 12, 3.0, 4, 4), mk(2, 91, '91', 'Manthey EMA', -12.6, 0, 71, 2.9, 3, 24), mk(3, 14, '23', 'SCC', 0, 0, 58, 2.84, 3, 20, true),
+      mk(4, 54, '54', 'AF Corse', 6.9, 0, 96, 2.8, 3, 34), mk(5, 88, '88', 'Proton Competition', 19.4, 0, 33, 3.1, 4, 10), mk(6, 12, '12', 'Rinaldi', 0, 1, 88, 2.7, 3, 32)];
+    const pc = (d) => cars.map((c, i) => ({ slot: c.slot, delta: c.us ? null : d[i], eta: c.slot === 91 && d[i] < 0 ? 12.6 / -d[i] : null }));
+    state.toolbox = { carClass: 'GT3', timeLeft: 13338, fcy: false, cars, pace: {
+      3: { n: 3, from: 91, to: 93, ourAvg: 107.71, cars: pc([0.5, -0.61, null, 0.22, -0.3, 0.9]) },
+      5: { n: 5, from: 89, to: 93, ourAvg: 107.62, cars: pc([0.31, -0.42, null, 0.18, -0.27, 0.8]) },
+      10: { n: 10, from: 84, to: 93, ourAvg: 107.66, cars: pc([0.28, -0.35, null, 0.02, -0.21, 0.75]) },
+      stint: { n: 15, from: 79, to: 93, ourAvg: 107.69, cars: pc([0.25, -0.3, null, 0.04, -0.2, 0.7]) } } };
+    if (new URLSearchParams(location.search).get('toolbox') === 'leer') state.toolbox = null;
+  }
   let cb = null;
   window.spotter = {
     onState(f) { cb = f; setTimeout(() => f(state), 0); },
@@ -42,7 +62,7 @@
     async cmd(name, args) {
       console.log('cmd', name, JSON.stringify(args || {}));
       if (name === 'setSetting') { state.settings[args.key] = args.value; cb(state); }
-      if (name === 'checks') return ['Pitwall angemeldet', 'Rennen gefunden', 'LMU läuft', 'Plugins an', 'Shared Memory lesbar', 'LMU-Seite :6397 erreichbar', 'Teamauto gefunden', 'Fahrer-App sendet', 'Spotter live', 'Overlay', 'Supabase verbunden'].map((label, i) => ({ label, state: i === 9 ? 'warn' : 'ok', detail: i === 9 ? 'LMU läuft im Vollbild · auf „Randloses Fenster“ stellen' : 'ok' }));
+      if (name === 'checks') return ['Pitwall angemeldet', 'Rennen gefunden', 'LMU läuft', 'Plugins an', 'Shared Memory lesbar', 'LMU-Seite :6397 erreichbar', 'Teamauto gefunden', 'Fahrer-App sendet', 'Spotter live', 'Overlay', 'Supabase verbunden'].map((label, i) => ({ label, state: i === 9 ? 'warn' : 'ok', detail: i === 9 ? 'LMU im Vollbild · auf „Randlos“ oder „Fenster“ stellen' : 'ok' }));
       if (name === 'proposal') return { fromIdx: 4, avgLap: 107.9, planned: 106.4, patches: [{ id: 's4', laps: 27, duration_minutes: 48 }, { id: 's7', laps: 22, duration_minutes: 40 }], newStints: [] };
       if (name === 'updateStint') { Object.assign(state.stints.find(s => s.id === args.id), args.patch); cb(state); }
       if (name === 'reorder') return { ok: true, changeId: 'x' };

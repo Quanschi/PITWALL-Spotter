@@ -73,6 +73,8 @@ def main(seconds=40):
         # Schaden: ein Einschlag bei s=30 (vorn), bei s=33 mehr (hinten) – soll ein Vorfall bleiben.
         if s >= 30: tel.mDentSeverity[0] = 1
         if s >= 33: tel.mDentSeverity[4] = 1
+        # Zieleinlauf: ab s=38 meldet LMU das Teamauto „im Ziel“.
+        team.mFinishStatus = 1 if s >= 38 else 0
         if s == 23:
             team.mDriverName = b"Ben"
             team.mNumPitstops = 1

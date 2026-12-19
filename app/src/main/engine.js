@@ -5,6 +5,7 @@ const { SharedMemory, parse, readPlayer, fineTimer } = require('./lmu/sharedmem'
 const { Training, sessionKind } = require('./training');
 const rest = require('./lmu/rest');
 const { Tracker } = require('./detect');
+const { Toolbox } = require('./toolbox');
 const P = require('./plan');
 
 const READ_MS = 200, REST_MS = 5000, DRIVER_SEND_MS = 5000, FAST_MS = 4;
@@ -17,9 +18,12 @@ class Engine {
     this.rest = null; this.restAt = 0; this.restOk = false;
     this.result = { status: 'no_lmu', events: [] };
     this.feed = [];            // „Erkannt“-Liste fürs Overlay
+    this.finish = null;        // Zusammenfassung nach dem Zieleinlauf
+    this.toolbox = new Toolbox(); // Aufholen / Stopps offen, nur lokal
     this.lapsAtStintStart = null; this.stintIdx = null;
     this.hint = null; this.ignoredAt = null; this.lastDriverSend = 0; this.lastSent = {};
     this.windowed = null; this.timer = null; this.fast = null;
+    this.lmuExclusive = null;  // LMU im exklusiven Vollbild (true/false), null = noch nicht gesehen
     this.sessionKind = null; this.scoringIdx = null;
     this.pendingEvents = []; this.pendingLive = null; this.handling = false;
     this.training = new Training({ dir: trainingDir || require('os').tmpdir() + '/pitwall-training', log });
@@ -70,6 +74,7 @@ class Engine {
     const pi = data ? data.vehicles.findIndex(v => v.mIsPlayer) : -1;
     this.scoringIdx = pi >= 0 ? pi : null;
     this.result = this.tracker.update(data, this.rest, this.cfg(), now);
+    if (data) this.toolbox.update(data, this.rest);
     if (this.result.status !== this.lastStatus) { this.lastStatus = this.result.status; this.log('status', this.result.status, data ? data.info.mTrackName + ' · ' + data.vehicles.length + ' Autos' : 'kein LMU'); }
     // Nach Pitwall geschrieben wird nur im Rennen – Training und Quali ändern den Stintplan nicht.
     if (this.result.status === 'ok' && this.sessionKind === 'quali') this.checkQualiEnd(data, now);
@@ -80,6 +85,7 @@ class Engine {
       this.pendingEvents.push(...this.result.events);
       this.pendingLive = this.result.live;
       if (!this.handling) this.drain().catch(e => this.log('handle', e.message));
+      this.checkFinish(this.result.live, now);
     }
     this.onState(this.state());
   }
@@ -116,6 +122,47 @@ class Engine {
     if (!Number.isFinite(planned) || Math.abs(now - planned) > 3 * 3600e3 || !(data.info.mEndET > 0) || !(left > 0) || left > 3 * 3600) return;
     const est = now + left * 1000;
     if (est > planned + 60000 && now - (this.raceStartSent || 0) > 60000) { this.raceStartSent = now; this.sync.reportRaceStart(Math.round(est / 60000) * 60000); }
+  }
+
+  // Zieleinlauf: Sobald LMU das Teamauto im Ziel (oder DNF/DQ) meldet, Zusammenfassung bauen.
+  // Sie bleibt stehen, auch wenn LMU danach zu ist; ein neues Rennen oder ein anderes Team löscht sie.
+  checkFinish(live, now) {
+    const teamId = this.sync.team?.id || null;
+    if (this.finish && (this.finish.teamId !== teamId || (!live.finish && live.laps < this.finish.laps))) this.finish = null;
+    if (!live.finish) return;
+    // Ein paar Sekunden nachrechnen, damit die letzte Lap und der Platz sicher drin sind; dann fest.
+    if (this.finish && (now - this.finish.at > 120000 || now - (this.finish.builtAt || 0) < 2000)) return;
+    const prev = this.finish;
+    this.finish = { ...this.buildFinish(live), teamId, at: prev ? prev.at : now, builtAt: now };
+    if (!prev) this.log('finish', live.finish, 'P' + live.classPosition, live.laps + ' L');
+  }
+
+  buildFinish(live) {
+    const all = (this.sync.laps || []).filter(l => l.lap <= live.laps && Number(l.lap_time) > 0);
+    // Konstanz: saubere Laps (ohne Box, Gelb, Vorfall, langsame Lap) ohne die Startrunde.
+    const clean = all.filter(l => l.clean && !l.pit && l.valid !== false && l.lap > 1).map(l => Number(l.lap_time));
+    const mean = a => a.reduce((x, y) => x + y, 0) / a.length;
+    const avg = clean.length ? mean(clean) : null;
+    const sd = clean.length >= 2 ? Math.sqrt(clean.reduce((x, t) => x + (t - avg) ** 2, 0) / (clean.length - 1)) : null;
+    const valid = all.filter(l => l.valid !== false && !l.pit).map(l => Number(l.lap_time));
+    const best = valid.length ? Math.min(...valid) : (live.bestLap || null);
+    // Fahrer: Laps und Ø ihrer sauberen Laps.
+    const by = {};
+    for (const l of all) {
+      const k = l.driver_name || '–';
+      const d = by[k] || (by[k] = { name: k, laps: 0, clean: [] });
+      d.laps += 1;
+      if (l.clean && !l.pit && l.valid !== false && l.lap > 1) d.clean.push(Number(l.lap_time));
+    }
+    const drivers = Object.values(by).sort((a, b) => b.laps - a.laps).map(d => ({ name: d.name, laps: d.laps, avg: d.clean.length ? mean(d.clean) : null }));
+    const list = this.stintsPlayable();
+    const pits = list.map(s => s.pit_seconds).filter(x => x != null).map(Number);
+    return {
+      status: live.finish, classPosition: live.classPosition ?? null, startClassPosition: live.startClassPosition ?? null,
+      place: live.place, carClass: live.carClass || null, laps: live.laps, recordedLaps: all.length,
+      cleanLaps: clean.length, avg, sd, best, stops: Math.max(live.stops || 0, this.stintIdx || 0),
+      pitTotal: pits.length ? pits.reduce((x, y) => x + y, 0) : null, incidents: (this.sync.incidents || []).length, drivers,
+    };
   }
 
   stintsPlayable() { return this.sync.stints.filter(s => (s.laps ?? 1) !== 0 || (s.duration_minutes ?? 1) !== 0); }
@@ -534,10 +581,16 @@ class Engine {
       ['Teamauto gefunden', res.status === 'ok', res.status === 'ok' ? `#${res.live.carNumber || '?'} · Slot ${res.live.slot}` : res.status === 'no_car' ? 'nicht eindeutig' : '–'],
       ['Fahrer-App sendet', !!st.driverData || !!res.live?.driving, res.live?.driving ? 'dieser PC fährt' : st.driverData ? 'vor ' + Math.round((Date.now() - (st.driverData.at || Date.now())) / 1000) + ' s' : 'kein Fahrer-PC'],
       ['Spotter live', spotters.length > 0, spotters.map(s => s.name).join(', ') || 'keiner'],
-      ['Overlay', this.windowed !== 0, this.windowed === 0 ? 'LMU läuft im Vollbild · auf „Randloses Fenster“ stellen' : 'sichtbar'],
+      // LMU meldet bei „Randlos“ dasselbe wie im Vollbild – deshalb fragt die App Windows, solange LMU vorne ist.
+      ['Overlay', this.lmuExclusive !== true, this.lmuExclusive === true ? 'LMU im Vollbild · auf „Randlos“ oder „Fenster“ stellen' : this.lmuExclusive === false ? 'sichtbar · Randlos oder Fenster' : 'sichtbar, sobald LMU vorne ist'],
       ['Supabase verbunden', st.online, st.online ? (st.pending ? st.pending + ' Änderungen warten' : 'verbunden') : 'offline'],
     ];
     return list.map(([label, ok, detail]) => ({ label, state: ok ? 'ok' : (label === 'Fahrer-App sendet' || label === 'Spotter live' || label === 'LMU-Seite :6397 erreichbar' || label === 'Overlay') ? 'warn' : 'fail', detail }));
+  }
+
+  // Die Toolbox darf das Overlay nie stören: Fehler dort nur loggen.
+  safeToolbox(slot) {
+    try { return this.toolbox.view(slot); } catch (e) { if (!this.tbErr) { this.tbErr = true; this.log('toolbox', e.message); } return null; }
   }
 
   state() {
@@ -552,6 +605,8 @@ class Engine {
       starts: s.team ? P.stintStarts(s.team.raceStart, s.stints) : [],
       restOk: this.restOk, windowed: this.windowed,
       sessionKind: this.sessionKind, training: this.training.state(),
+      finish: this.finish && this.finish.teamId === (s.team?.id || null) ? this.finish : null,
+      toolbox: res.status === 'ok' && res.live ? this.safeToolbox(res.live.slot) : null,
     };
   }
 }

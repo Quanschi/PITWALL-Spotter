@@ -3,15 +3,28 @@
 const ui = {
   tab: null, open: null, collapsed: false, incMenu: false, fix: null, strat: 'replan',
   tmode: 'one', tsel: 'fl', drag: null, over: null, moved: null, incKind: {}, carPick: null, plannedHeight: 0,
+  tool: null, tbWin: '5',
 };
 let S = null;
 const $root = document.getElementById('root');
 const cmd = (name, args) => window.spotter.cmd(name, args);
 
+// Beim Scrollen nicht neu zeichnen: Das Overlay ersetzt sonst jede Sekunde die Liste, während das Mausrad
+// sie noch bewegt – die Bewegung geht verloren und die Liste springt. Danach einmal nachholen.
+let scrollHold = 0, heldRender = null;
+const holdForScroll = () => { scrollHold = Date.now() + 700; };
+document.addEventListener('wheel', holdForScroll, { passive: true, capture: true });
+document.addEventListener('touchmove', holdForScroll, { passive: true, capture: true });
+function renderWhenIdle() {
+  const wait = scrollHold - Date.now();
+  if (wait <= 0) { heldRender = null; return render(); }
+  if (!heldRender) heldRender = setTimeout(() => { heldRender = null; renderWhenIdle(); }, wait);
+}
+
 window.spotter.onState(s => {
   S = s;
   if (ui.tab == null) ui.tab = s.settings.startTab || 'jetzt';
-  if (ui.drag == null) render();
+  if (ui.drag == null) renderWhenIdle();
 });
 window.spotter.onAction(a => {
   if (a.type === 'tab') { ui.tab = a.tab; ui.fix = null; render(); }
@@ -24,6 +37,22 @@ const f1 = x => (Math.round(x * 10) / 10).toFixed(1).replace('.', ',');
 function stintsP() { return S ? playable(S) : []; }
 function curIdx() { return S.stintIdx ?? null; }
 function curStint() { const i = curIdx(); return i == null ? null : stintsP()[i]; }
+// Rennende: aus der LMU-Restzeit, sonst Ende des letzten geplanten Stints.
+function finishAt() {
+  const tr = S.live && S.live.timeRemaining;
+  if (tr != null && tr >= 0) return Date.now() + tr * 1000;
+  const list = S.stints || [], last = list[list.length - 1];
+  return last && S.starts[list.length - 1] != null ? S.starts[list.length - 1] + (last.duration_minutes || 0) * 60000 : null;
+}
+// Kachel ohne weiteren Stint: Ziel in Sicht.
+function finishRow(label) {
+  const at = finishAt();
+  return `<div style="border-top:1px solid var(--line);padding-top:9px;display:flex;align-items:center;gap:10px">
+      <div style="width:4px;height:28px;border-radius:2px;background:var(--green)"></div>
+      <div style="flex:1"><div class="lbl">${label}</div><div style="font-size:14px;font-weight:600">Ziel in Sicht</div></div>
+      ${at ? `<div style="text-align:right"><div class="lbl">Ziel</div><div class="mono" style="font-size:14px;font-weight:700">~${hhmm(at)}</div></div>` : ''}
+    </div>`;
+}
 function startOf(stint) { const i = (S.stints || []).findIndex(x => x.id === stint.id); return S.starts[i]; }
 function driverData() { return S.driverData || (S.live && S.live.driving ? S.live : null); }
 
@@ -57,6 +86,9 @@ function render() {
   if (!S) return;
   const keep = saveInputs();
   const st = S.settings;
+  // Zieleinlauf: Zusammenfassung einmal von selbst zeigen (auch aufgeklappt), danach über die Flagge.
+  if (!S.finish) ui.showFinish = false;
+  else if (ui.finishKey !== S.finish.teamId + ':' + S.finish.at) { ui.finishKey = S.finish.teamId + ':' + S.finish.at; ui.showFinish = true; ui.collapsed = false; }
   $root.style.transform = `scale(${(st.scale || 100) / 100})`;
   // Eingeklappt: nur der Kopf, auch der Hintergrund schrumpft mit (keine feste Höhe).
   const fixedH = st.overlayHeight && st.overlayHeight !== 'jetzt' && !ui.collapsed;
@@ -75,19 +107,21 @@ function render() {
         <div style="display:flex;align-items:center;gap:6px;justify-content:flex-end"><span class="dot" style="width:8px;height:8px;background:${live ? 'var(--green)' : S.online ? 'var(--muted)' : 'var(--amber)'}"></span><span class="mono" style="font-size:11px;font-weight:700;color:${live ? 'var(--green)' : S.online ? 'var(--muted)' : 'var(--amber)'}">${live ? 'LIVE' : S.online ? 'BEREIT' : 'OFFLINE'}</span></div>
         <div class="mono" style="font-size:14px;font-weight:700;margin-top:1px">${remain}</div>
       </div>
+      ${S.finish ? `<button type="button" class="btn" data-act="finish" aria-label="${ui.showFinish ? 'Zusammenfassung schließen' : 'Zusammenfassung zeigen'}" aria-pressed="${!!ui.showFinish}" style="width:32px;padding:0;${ui.showFinish ? 'border-color:var(--green)' : ''}">${ICON.flag}</button>` : ''}
       <button type="button" class="btn" data-act="collapse" aria-label="${ui.collapsed ? 'Overlay aufklappen' : 'Overlay einklappen'}" style="width:32px;padding:0">${ui.collapsed ? ICON.expand : ICON.collapse}</button>
     </div>`;
   let inner;
   const special = specialState();
-  if (special) inner = special;
+  if (S.finish && ui.showFinish) inner = renderFinish();
+  else if (special) inner = special;
   else {
     const offline = !S.online ? `<div class="offline">${ICON.warn}<span style="flex:1">Pitwall nicht erreichbar${S.pending ? ' · ' + S.pending + ' Änderungen warten' : ''}</span><button class="btn" data-act="reconnect" style="min-height:26px">Neu verbinden</button></div>` : '';
     const livebar = `<div class="livebar" style="padding-top:2px">${presenceList().map(p => `<span class="p"><span class="dot" style="background:${p.on ? 'var(--green)' : 'var(--red)'}"></span><span>${esc(p.name)}</span><span class="sr">${p.role} ${p.on ? 'live' : 'aus'}</span></span>`).join('') || '<span class="p" style="color:var(--muted)">–</span>'}</div>`;
     const incCount = (S.incidents || []).filter(i => curStint() && i.stint_id === curStint().id).length;
-    const tabs = [['jetzt', 'Jetzt'], ['box', 'Box'], ['plan', 'Stintplan'], ['vorfaelle', 'Vorfälle' + (incCount ? ' ' + incCount : '')]];
+    const tabs = [['jetzt', 'Jetzt'], ['box', 'Box'], ['plan', 'Stintplan'], ['vorfaelle', 'Vorfälle' + (incCount ? ' ' + incCount : '')], ['toolbox', 'Toolbox']];
     const tabbar = `<div class="tabs" role="tablist">${tabs.map(([id, l]) => `<button type="button" role="tab" aria-selected="${ui.tab === id && !ui.fix}" class="tab ${ui.tab === id && !ui.fix ? 'on' : ''}" data-tab="${id}">${l}</button>`).join('')}</div>`;
     const showJetzt = ui.tab === 'jetzt' && !ui.fix;
-    const other = ui.fix ? renderFix() : ui.tab === 'box' ? renderBox() : ui.tab === 'plan' ? renderPlan() : ui.tab === 'vorfaelle' ? renderIncidents() : '';
+    const other = ui.fix ? renderFix() : ui.tab === 'box' ? renderBox() : ui.tab === 'plan' ? renderPlan() : ui.tab === 'vorfaelle' ? renderIncidents() : ui.tab === 'toolbox' ? renderToolbox() : '';
     const body = fixedH
       ? `<div class="body"><div class="scroll">${showJetzt ? `<div class="layer">${renderJetzt()}</div>` : other}</div></div>`
       : `<div class="body"><div class="layer ${showJetzt ? '' : 'hidden'}" ${showJetzt ? '' : 'aria-hidden="true"'}>${renderJetzt()}</div>${showJetzt ? '' : `<div class="scroll">${other}</div>`}</div>`;
@@ -123,6 +157,38 @@ function restoreInputs(k) {
 }
 
 // ---------- Sonderzustände ----------
+// Nach dem Zieleinlauf: Platz und kurze Zusammenfassung. Ein Klick irgendwo darauf zeigt wieder das normale Overlay.
+function renderFinish() {
+  const f = S.finish;
+  const ok = f.status === 1;
+  const title = ok ? 'Glückwunsch' : 'Rennen beendet';
+  const big = ok ? 'P' + (f.classPosition ?? '–') : f.status === 3 ? 'DQ' : 'DNF';
+  const d = ok && f.startClassPosition != null && f.classPosition != null ? f.startClassPosition - f.classPosition : null;
+  const sub = [f.carClass ? 'Klasse ' + esc(f.carClass) : '', f.place ? 'gesamt P' + f.place : '', f.startClassPosition != null ? 'Start P' + f.startClassPosition : ''].filter(Boolean).join(' · ');
+  // Konstanz in %: 100 − Streuung der sauberen Laps im Verhältnis zur Ø-Lap (bei ~1:47 ≈ 99,5 % für ±0,5 s).
+  const kons = f.sd != null && f.avg ? Math.max(0, 100 - f.sd / f.avg * 100) : null;
+  const sdC = kons == null ? 'var(--text)' : kons >= 99.5 ? 'var(--green)' : kons >= 99 ? 'var(--amber)' : 'var(--red)';
+  const tile = (lbl, val, small, color) => `<div class="tile"><div class="lbl">${lbl}</div><div class="big" style="${color ? 'color:' + color : ''}">${val}</div>${small ? `<div class="sub">${small}</div>` : ''}</div>`;
+  const fix2 = x => x.toFixed(2).replace('.', ',');
+  return `<div class="state finish" data-act="closefinish" role="button" tabindex="0" aria-label="Zusammenfassung schließen" style="cursor:pointer">
+    <div style="display:flex;align-items:center;gap:12px">
+      <div style="flex:1;min-width:0"><div style="font-size:16px;font-weight:700;color:${ok ? 'var(--green)' : 'var(--muted)'}">${title}</div>
+        <div class="mono" style="font-size:40px;font-weight:700;line-height:1.05">${big}</div>
+        <div style="font-size:12px;color:var(--muted)">${sub}</div></div>
+      ${d ? `<div class="mono" style="font-size:16px;font-weight:700;color:${d > 0 ? 'var(--green)' : 'var(--red)'}">${d > 0 ? '▲' : '▼'} ${Math.abs(d)}</div>` : ''}
+    </div>
+    <div class="grid3" style="grid-template-columns:repeat(3,minmax(0,1fr))">
+      ${tile('Laps', f.laps ?? '–')}
+      ${tile('Konstanz', kons != null ? kons.toFixed(1).replace('.', ',') + ' %' : '–', f.sd != null ? '±' + fix2(f.sd) + ' s · ' + f.cleanLaps + ' L' : '', sdC)}
+      ${tile('Ø', f.avg ? lapT(f.avg).slice(0, -2) : '–')}
+      ${tile('Beste', f.best ? lapT(f.best) : '–', '', 'var(--violet)')}
+      ${tile('Stopps', f.stops ?? '–', f.pitTotal ? 'Box ' + mmss(f.pitTotal) : '')}
+      ${tile('Vorfälle', f.incidents ?? 0)}
+    </div>
+    ${(f.drivers || []).length ? `<div style="display:flex;flex-direction:column;gap:5px">${f.drivers.map(x => `<div style="display:flex;align-items:center;gap:8px;font-size:12px"><span class="dot" style="background:${colorFor(S, null, x.name)}"></span><span class="ell" style="flex:1;min-width:0">${esc(x.name)}</span><span class="mono" style="color:var(--muted)">${x.laps} L</span><span class="mono" style="width:56px;text-align:right">${x.avg ? lapT(x.avg).slice(0, -2) : '–'}</span></div>`).join('')}</div>` : ''}
+  </div>`;
+}
+
 function specialState() {
   if (!S.user) return `<div class="state"><div style="font-size:15px;font-weight:600">Nicht angemeldet</div><button class="btn primary" data-act="settings" data-section="start">Anmelden</button></div>`;
   if (!S.team) {
@@ -155,9 +221,14 @@ function renderJetzt() {
   const ve = L.ve ?? d.ve;
   const fuel = d.fuel ?? L.fuel;
   const dmg = L.driving ? L.damagePct : d.damagePct ?? L.damagePct;
-  const planIn = plannedLaps ? Math.max(0, plannedLaps - lapsIn) : null;
+  const planIn = plannedLaps && next ? Math.max(0, plannedLaps - lapsIn) : null;
   const forced = L.forcedLeft ?? null;
-  const boxIn = forced != null && (planIn == null || forced < planIn) ? forced : planIn;
+  // Kein weiterer Stint: kein Stopp mehr, „Box in“ zeigt „–“.
+  const boxIn = !next ? null : forced != null && (planIn == null || forced < planIn) ? forced : planIn;
+  // Laps im Rennen und geschätzt bis zum Ende (Restzeit ÷ Ø-Lap, die angefangene Lap wird zu Ende gefahren).
+  const lapLen = L.avgLap || L.lastLap || (S.team && S.team.est_lap_time_seconds) || null;
+  const raceLaps = L.laps != null ? L.laps + (L.lapFrac || 0) : null;
+  const raceEst = raceLaps != null && lapLen && L.timeRemaining != null ? Math.ceil(raceLaps + Math.max(0, L.timeRemaining) / lapLen) : null;
   const boxForced = forced != null && boxIn === forced && forced !== planIn;
   const outAt = (S.feed || []).find(f => f.type === 'pit_out');
   const b = S.settings.blocks || {};
@@ -178,6 +249,11 @@ function renderJetzt() {
       <div class="bar"><i style="width:${pct}%"></i></div>
       <div style="display:flex;justify-content:space-between;font-size:12px;color:var(--muted);margin-top:6px"><span>${outAt ? 'raus seit ' + hhmm(outAt.at) : cur ? 'Start ' + hhmm(startOf(cur)) : ''}</span><span class="mono">Ø ${L.avgLap ? lapT(L.avgLap).slice(0, -2) : '–'} · beste ${lapT(L.bestLap)}</span></div>
     </div>`;
+  if (b.laps !== false) html += `
+    <div class="grid2" style="gap:6px">
+      <div class="tile" style="display:flex;align-items:baseline;justify-content:space-between;gap:6px"><span class="lbl">Gefahren</span><span class="mono" style="font-size:20px;font-weight:700">${L.laps ?? '–'}<small style="font-size:12px;color:var(--muted)"> L</small></span></div>
+      <div class="tile" style="display:flex;align-items:baseline;justify-content:space-between;gap:6px"><span class="lbl">Gesamt</span><span class="mono" style="font-size:20px;font-weight:700">${raceEst != null ? '~' + raceEst : '–'}<small style="font-size:12px;color:var(--muted)"> L</small></span></div>
+    </div>`;
   if (b.tank !== false) html += `
     <div class="grid3" style="grid-template-columns:repeat(4,minmax(0,1fr))">
       <div class="tile"><div class="lbl">VE</div><div class="big" style="color:var(--blue)">${ve != null ? Math.round(ve) + ' %' : '–'}</div>${L.veLapsLeft != null ? `<div class="sub">~${L.veLapsLeft.toFixed(1).replace('.', ',')} L</div>` : ''}</div>
@@ -187,16 +263,12 @@ function renderJetzt() {
     </div>`;
   if (b.tyres !== false && d.tyres) {
     const C19 = 2 * Math.PI * 19;
-    html += `<div class="tile" style="padding:10px"><div class="lbl">Reifen · ${esc(d.tyres[0].compound || '')}</div>
-      <div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;margin-top:6px">${d.tyres.map((w, k) => {
+    html += `<div class="tile" style="padding:6px 8px 8px"><div style="display:flex;justify-content:space-between"><span class="lbl">Reifen</span><span class="lbl">${esc(d.tyres[0].compound || '')}</span></div>
+      <div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;margin-top:4px">${d.tyres.map((w, k) => {
         const wc = w.wear < 50 ? '#E85C4A' : w.wear < 70 ? '#FFB020' : '#22c55e';
-        // Kalt/heiß gemessen an der Wohlfühltemperatur der Mischung (±10 °C), sonst 75–95 °C.
-        const lo = w.optimal != null ? w.optimal - 10 : 75, hi = w.optimal != null ? w.optimal + 10 : 95;
-        const tc = w.temp < lo ? '#6E9FDB' : w.temp > hi ? '#E85C4A' : '#22c55e';
-        return `<div style="display:flex;flex-direction:column;align-items:center;gap:1px"><span class="mono" style="font-size:10px;color:var(--muted)">${CORNERS[k][1]}</span>
-          <div style="position:relative;width:58px;height:58px" role="img" aria-label="${CORNERS[k][2]}: ${w.wear} %, ${w.temp} °C"><svg aria-hidden="true" width="58" height="58" viewBox="0 0 58 58" style="position:absolute;inset:0"><circle cx="29" cy="29" r="26" fill="none" stroke="${tc}" stroke-width="3"/><circle cx="29" cy="29" r="19" fill="#111317" stroke="#2E333C" stroke-width="5"/><circle cx="29" cy="29" r="19" fill="none" stroke="${wc}" stroke-width="5" stroke-linecap="round" stroke-dasharray="${(C19 * w.wear / 100).toFixed(1)} ${C19.toFixed(1)}" transform="rotate(-90 29 29)"/></svg>
-          <div class="mono" style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:700;color:${wc}">${w.wear}%</div></div>
-          <span class="mono" style="font-size:11px;font-weight:600;color:${tc}">${w.temp}°</span></div>`;
+        return `<div style="display:flex;justify-content:center">
+          <div style="position:relative;width:50px;height:50px" role="img" aria-label="${CORNERS[k][2]}: ${w.wear} %"><svg aria-hidden="true" width="50" height="50" viewBox="4 4 50 50" style="position:absolute;inset:0"><circle cx="29" cy="29" r="19" fill="#111317" stroke="#2E333C" stroke-width="5"/><circle cx="29" cy="29" r="19" fill="none" stroke="${wc}" stroke-width="5" stroke-linecap="round" stroke-dasharray="${(C19 * w.wear / 100).toFixed(1)} ${C19.toFixed(1)}" transform="rotate(-90 29 29)"/></svg>
+          <div class="mono" style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:700;color:${wc};flex-direction:column;line-height:1">${w.wear}%<span style="font-size:8px;font-weight:600;color:var(--muted);margin-top:2px">${CORNERS[k][1]}</span></div></div></div>`;
       }).join('')}</div></div>`;
   }
   if (b.hint !== false && S.hint) {
@@ -209,10 +281,11 @@ function renderJetzt() {
       <div style="flex:1;font-size:12px;line-height:1.45"><b>${pace ? (h.delta < 0 ? 'Schneller als geplant' : 'Langsamer als geplant') : 'Vorfall?'}</b><br><span style="color:var(--muted)">${pace ? `Ø ${lapT(h.avgLap).slice(0, -2)} statt ${lapT(h.planned).slice(0, -2)} (${h.delta < 0 ? '−' : '+'}${String(Math.abs(h.delta)).replace('.', ',')} s). Plan anpassen?` : esc(h.text)}</span></div></div>
       <div class="grid2" style="margin-top:8px;gap:6px"><button class="btn primary" data-act="fix">Ansehen</button><button class="btn" data-act="ignore">Ignorieren</button></div></div>`;
   }
-  if (b.feed !== false && (S.feed || []).length) {
+  if (b.feed !== false) {
     const dot = { pit_stop: '#FFB020', driver_change: '#A78BFA', pit_out: '#22c55e', pit_in: '#FFB020', pit_request: '#FFB020', slow_lap: '#E85C4A', impact: '#E85C4A' };
-    html += `<div class="feed"><div class="lbl" style="margin-bottom:6px;padding:0">Erkannt</div>${S.feed.slice(0, 4).map(f => `<div><span class="mono" style="color:var(--muted);width:40px">${hhmm(f.at)}</span><span class="dot" style="width:8px;height:8px;background:${dot[f.type] || '#8B9099'};margin-top:4px"></span><span>${esc(f.text)}</span></div>`).join('')}</div>`;
+    html += `<div class="feed"><div class="lbl" style="margin-bottom:6px;padding:0">Erkannt</div>${(S.feed || []).length ? '' : '<div style="color:var(--muted)">–</div>'}${(S.feed || []).slice(0, 4).map(f => `<div><span class="mono" style="color:var(--muted);width:40px">${hhmm(f.at)}</span><span class="dot" style="width:8px;height:8px;background:${dot[f.type] || '#8B9099'};margin-top:4px"></span><span>${esc(f.text)}</span></div>`).join('')}</div>`;
   }
+  if (b.next !== false && !next) html += finishRow(i != null ? 'Kein Stint mehr geplant' : 'Als Nächstes');
   if (b.next !== false && next) html += `
     <div style="border-top:1px solid var(--line);padding-top:9px;display:flex;align-items:center;gap:10px">
       <div style="width:4px;height:28px;border-radius:2px;background:${colorFor(S, next.user_id, next.driver_name)}"></div>
@@ -269,6 +342,7 @@ function renderBox() {
       <div style="display:flex;justify-content:space-between;gap:10px;font-size:13px"><span style="color:var(--muted)">Reifen</span><span style="font-weight:600">${(() => { const n = CORNERS.filter(([k]) => next['tire_' + k]).length; return n ? n + '× ' + (next.tire_fl || next.tire_rl || next.tire_fr || next.tire_rr) : 'kein Wechsel'; })()}</span></div>
       ${need('VE', L.vePerLap)}${need('Sprit', L.fuelPerLap)}
     </div>` : ''}
+    ${!next && !pitting ? `<div class="tile" style="padding:12px;display:flex;align-items:center;gap:10px"><div style="flex:1"><div class="lbl">Nächster Stopp</div><div style="font-size:15px;font-weight:600;margin-top:3px">Kein Stopp mehr geplant</div></div>${finishAt() ? `<div style="text-align:right"><div class="lbl">Ziel</div><div class="mono" style="font-size:13px;font-weight:700;margin-top:3px">~${hhmm(finishAt())}</div></div>` : ''}</div>` : ''}
     <div><div class="lbl" style="margin-bottom:6px">Letzte Stopps</div>
       ${stops.length ? stops.map(x => `<div style="display:grid;grid-template-columns:24px 1fr auto;gap:8px;font-size:12px;padding:6px 0;border-bottom:1px solid var(--panel2)"><span class="mono" style="color:var(--muted)">${x.k}</span><span class="ell">${esc([hhmm(startOf(x.s)), tires(x.s), driverName(S, list[x.k - 1]) !== driverName(S, x.s) ? driverName(S, list[x.k - 1]) + ' → ' + driverName(S, x.s) : ''].filter(Boolean).join(' · '))}</span><span class="mono">${x.s.pit_seconds != null ? secs(x.s.pit_seconds) : '–'}</span></div>`).join('') : '<div style="font-size:12px;color:var(--muted)">–</div>'}
       ${timed.length ? `<div style="font-size:12px;color:var(--muted);margin-top:6px">Boxenzeit gesamt ${mmss(total)} · Ø ${secs(total / timed.length)}${S.team && S.team.pit_delta_seconds ? ' · Plan ' + Math.round(S.team.pit_delta_seconds) + ' s' : ''}</div>` : ''}
@@ -389,6 +463,89 @@ function renderIncidents() {
 }
 
 // ---------- Plan anpassen ----------
+// ---------- Toolbox ----------
+// Tools für das ganze Feld der eigenen Klasse. Die Werte rechnet die App nur aus LMU (toolbox.js).
+const TB_ICON = {
+  gap: '<svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#FFB020" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/></svg>',
+  stops: '<svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#FFB020" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="13" r="8"/><path d="M12 13V9M9 2h6"/></svg>',
+  back: '<svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3L5 8l5 5"/></svg>',
+};
+const dec = (v, d) => Math.abs(v).toFixed(d).replace('.', ',');
+// Δ s/Lap = unsere Ø minus ihre Ø: negativ = wir sind schneller.
+const fmtDelta = d => d == null ? '–' : Math.abs(d) < 0.005 ? '±0,00' : (d < 0 ? '−' : '+') + dec(d, 2);
+const deltaInk = d => d == null || Math.abs(d) < 0.05 ? 'var(--muted)' : d < 0 ? 'var(--green)' : 'var(--red)';
+const fmtGap = c => c.us ? '' : c.lapsDiff ? (c.lapsDiff < 0 ? '−' : '+') + Math.abs(c.lapsDiff) + ' L' : c.gap == null ? '–' : (c.gap < 0 ? '−' : '+') + dec(c.gap, 1);
+const carLabel = c => `${c.carNumber ? `<span class="mono" style="font-size:11px;color:var(--muted)">#${esc(c.carNumber)}</span> ` : ''}<span style="font-size:12.5px;font-weight:${c.us ? 700 : 500}">${esc(c.name || 'Auto ' + c.slot)}</span>`;
+function renderToolbox() {
+  const T = S.toolbox;
+  if (ui.tool === 'gap') return renderTbGap(T);
+  if (ui.tool === 'stops') return renderTbStops(T);
+  const us = T && T.cars.find(c => c.us);
+  let gapVal = '–', gapInk = 'var(--muted)', stopVal = '–', stopInk = 'var(--muted)';
+  if (us) {
+    const other = T.cars.find(c => c.classPos === us.classPos - 1) || T.cars.find(c => c.classPos === us.classPos + 1);
+    const d = other && T.pace['5'].cars.find(x => x.slot === other.slot);
+    if (d && d.delta != null) { gapVal = `P${other.classPos} · ${fmtDelta(d.delta)} s/L`; gapInk = deltaInk(d.delta); }
+    if (us.stops != null) {
+      const n = T.cars.filter(c => !c.us && c.stops != null && c.stops > us.stops).length;
+      stopVal = n ? `${n} ${n === 1 ? 'Auto' : 'Autos'} +1` : 'keins mit +1'; stopInk = n ? 'var(--amber)' : 'var(--muted)';
+    }
+  }
+  const tile = (id, icon, name, val, ink) => `<button type="button" class="tbtool" data-act="tool" data-tool="${id}">${icon}<span style="font-size:13px;font-weight:600">${name}</span><span class="mono" style="font-size:11px;color:${ink}">${esc(val)}</span></button>`;
+  return `<div class="tbgrid">${tile('gap', TB_ICON.gap, 'Aufholen', gapVal, gapInk)}${tile('stops', TB_ICON.stops, 'Stopps offen', stopVal, stopInk)}<div class="tbslot"></div><div class="tbslot"></div></div>`;
+}
+function tbHead(name) {
+  return `<div style="display:flex;align-items:center;gap:10px"><button type="button" class="btn" data-act="tool" data-tool="" aria-label="Zurück zur Toolbox" style="width:40px;min-height:40px;padding:0">${TB_ICON.back}</button><div style="flex:1;font-family:'Rajdhani',sans-serif;font-size:19px;font-weight:700">${name}</div></div>`;
+}
+const tbEmpty = () => `<div class="state" style="color:var(--muted);font-size:13px;padding:24px 0">Keine LMU-Daten</div>`;
+function renderTbGap(T) {
+  const wins = [['3', '3 L'], ['5', '5 L'], ['10', '10 L'], ['stint', 'Stint']];
+  const seg = `<div class="tbseg">${wins.map(([k, l]) => `<button type="button" data-act="tbwin" data-win="${k}" aria-pressed="${ui.tbWin === k}">${l}</button>`).join('')}</div>`;
+  if (!T) return `<div class="tbwrap">${tbHead('Aufholen')}${seg}${tbEmpty()}</div>`;
+  const P = T.pace[ui.tbWin] || T.pace['5'];
+  const us = T.cars.find(c => c.us);
+  const range = P.from != null ? `Lap ${P.from}–${P.to}` : `${P.n || 0} saubere Laps nötig`;
+  const rows = T.cars.map(c => {
+    const d = P.cars.find(x => x.slot === c.slot) || {};
+    return `<div class="tbrow gap ${c.us ? 'us' : ''}"><span class="mono" style="font-size:12px;font-weight:700;color:var(--muted)">P${c.classPos}</span>
+      <span class="ell">${carLabel(c)}${d.eta != null ? `<div class="mono" style="font-size:10.5px;color:var(--green)">holt ein in ~${Math.ceil(d.eta)} L</div>` : ''}</span>
+      <span class="mono" style="font-size:12px;text-align:right;color:var(--muted)">${fmtGap(c)}</span>
+      <span class="mono" style="font-size:13px;font-weight:700;text-align:right;color:${deltaInk(d.delta)}">${c.us ? '' : fmtDelta(d.delta)}</span></div>`;
+  }).join('');
+  return `<div class="tbwrap">${tbHead('Aufholen')}${seg}
+    <div class="lbl" style="display:flex;justify-content:space-between;gap:8px"><span>${esc(T.carClass)} · ${range}${T.fcy ? ' · <span style="color:var(--amber)">FCY</span>' : ''}</span><span>Abstand · s/Lap</span></div>
+    <div style="display:flex;flex-direction:column;gap:4px">${rows}</div>
+    <div class="tile" style="display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:8px 10px">
+      <div><div class="lbl">Unser Ø</div><div class="mono" style="font-size:15px;font-weight:700">${P.ourAvg ? lapT(P.ourAvg) : '–'}</div></div>
+      <div><div class="lbl">Noch im Rennen</div><div class="mono" style="font-size:15px;font-weight:700">${us && us.togo != null ? '~' + Math.ceil(us.togo) + ' L' : '–'}</div></div></div></div>`;
+}
+function renderTbStops(T) {
+  if (!T) return `<div class="tbwrap">${tbHead('Stopps offen')}${tbEmpty()}</div>`;
+  const us = T.cars.find(c => c.us);
+  const rows = T.cars.map(c => {
+    const e = c.energy;
+    const reach = c.reach != null ? Math.floor(c.reach) : null;
+    const ink = reach == null ? 'var(--muted)' : reach <= 5 ? 'var(--red)' : reach <= 10 ? 'var(--amber)' : 'var(--green)';
+    const pct = e && e.pct != null ? Math.max(0, Math.min(100, e.pct)) : null;
+    let badge = '<span></span>';
+    if (!c.us && c.stops != null && us && us.stops != null) {
+      const d = c.stops - us.stops;
+      badge = d > 0 ? `<span class="tbbadge" style="color:var(--red);background:rgba(232,92,74,.15)">+${d}</span>` : d < 0 ? `<span class="tbbadge" style="color:var(--green);background:rgba(34,197,94,.12)">−${-d}</span>` : '<span class="tbbadge" style="color:var(--muted)">=</span>';
+    }
+    const sub = c.inPits ? 'in der Box' : reach != null ? `Box in ~${reach} L` : '–';
+    return `<div class="tbrow stops ${c.us ? 'us' : ''}"><span class="mono" style="font-size:12px;font-weight:700;color:var(--muted)">P${c.classPos}</span>
+      <span class="ell">${carLabel(c)}<div class="mono" style="font-size:10.5px;color:${c.inPits ? 'var(--amber)' : ink}">${sub}</div></span>
+      <span style="display:flex;flex-direction:column;gap:3px"><span class="mono" style="font-size:12px;font-weight:700;text-align:right">${pct != null ? Math.round(pct) + ' %' : '–'}</span><span style="height:4px;border-radius:2px;background:#22262E">${pct != null ? `<span style="display:block;height:4px;border-radius:2px;width:${pct}%;background:${ink}"></span>` : ''}</span></span>
+      <span class="mono" style="font-size:17px;font-weight:700;text-align:center">${c.stops ?? '–'}</span>${badge}</div>`;
+  }).join('');
+  return `<div class="tbwrap">${tbHead('Stopps offen')}
+    <div class="lbl tbrow stops" style="min-height:0"><span></span><span>${esc(T.carClass)}</span><span style="text-align:right">${us && us.energy && us.energy.kind === 'fuel' ? 'Sprit' : 'VE'}</span><span style="text-align:center">Stopps</span><span style="text-align:right">zu uns</span></div>
+    <div style="display:flex;flex-direction:column;gap:4px">${rows}</div>
+    <div class="tile" style="display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:8px 10px">
+      <div><div class="lbl">Wir noch</div><div class="mono" style="font-size:15px;font-weight:700">${us && us.stops != null ? us.stops + (us.stops === 1 ? ' Stopp' : ' Stopps') : '–'}</div></div>
+      <div><div class="lbl">Restzeit</div><div class="mono" style="font-size:15px;font-weight:700">${T.timeLeft != null ? clock(T.timeLeft) : '–'}</div></div></div></div>`;
+}
+
 function renderFix() {
   const f = ui.fix;
   if (!f || !f.proposal) return `<div class="layer"><button class="btn" data-act="back" style="width:32px;padding:0" aria-label="Zurück">${ICON.back}</button><div style="color:var(--muted)">–</div></div>`;
@@ -455,11 +612,15 @@ async function newIncident() {
 $root.addEventListener('click', async e => {
   const t = e.target.closest('[data-act],[data-tab]');
   if (!t || t.disabled) return;
-  if (t.dataset.tab) { ui.tab = t.dataset.tab; ui.fix = null; ui.incMenu = false; cmd('openStint', { id: ui.tab === 'plan' ? ui.open : null }); return render(); }
+  if (t.dataset.tab) { ui.showFinish = false; ui.tab = t.dataset.tab; ui.fix = null; ui.incMenu = false; cmd('openStint', { id: ui.tab === 'plan' ? ui.open : null }); return render(); }
   const a = t.dataset.act, id = t.dataset.id;
   const st = id ? (S.stints || []).find(s => s.id === id) : null;
   switch (a) {
     case 'collapse': ui.collapsed = !ui.collapsed; break;
+    case 'tool': ui.tool = t.dataset.tool || null; break;
+    case 'tbwin': ui.tbWin = t.dataset.win; break;
+    case 'finish': ui.showFinish = !ui.showFinish; break;
+    case 'closefinish': ui.showFinish = false; break;
     case 'settings': cmd('openSettings', { section: t.dataset.section }); break;
     case 'reconnect': cmd('reconnect'); break;
     case 'pickcar': ui.carPick = Number(t.dataset.slot); break;

@@ -146,7 +146,9 @@ function shouldShowOverlay() {
   // Im Training kein Renn-Overlay, dort gibt es nur den kleinen Aufnahme-Hinweis.
   if (engine?.sessionKind === 'training') return false;
   const driving = st?.live?.driving || settings.get('mode') === 'driver';
-  if (driving && settings.get('mode') !== 'spotter') {
+  // Nach dem Zieleinlauf (Teamauto im Ziel) auch für den Fahrer zeigen: Ergebnis und Zusammenfassung.
+  const finished = !!(st?.finish && st?.live?.finish);
+  if (driving && !finished && settings.get('mode') !== 'spotter') {
     const w = settings.get('whenDriving');
     if (w === 'hide') return false;
     if (w === 'box') return !!st?.live?.inPits;
@@ -309,6 +311,8 @@ app.whenReady().then(async () => {
   setInterval(() => {
     let front = false;
     try { front = fg.isLmu(fg.foreground()); } catch (e) { front = true; }
+    // Fenstermodus von LMU merken (lässt sich nur prüfen, solange LMU vorne ist).
+    if (front && engine) { try { const ex = fg.exclusiveFullscreen(); if (ex != null) engine.lmuExclusive = ex; } catch {} }
     // Jedes Mal prüfen: Auch ein Klick ins Overlay und danach weg-tabben soll es ausblenden.
     if (front !== lmuFront) { lmuFront = front; if (lastState) updatePill(lastState); }
     updateOverlayVisibility();

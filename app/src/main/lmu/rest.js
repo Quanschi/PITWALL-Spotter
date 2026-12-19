@@ -27,6 +27,8 @@ async function poll() {
       veFraction: typeof e.veFraction === 'number' ? e.veFraction : null, hasFocus: !!e.hasFocus, player: !!e.player,
       penalties: typeof e.penalties === 'number' ? e.penalties : null,
       qualification: typeof e.qualification === 'number' && e.qualification > 0 ? e.qualification : null,
+      timeBehindClassLeader: typeof e.timeBehindClassLeader === 'number' ? e.timeBehindClassLeader : null,
+      lapsBehindClassLeader: typeof e.lapsBehindClassLeader === 'number' ? e.lapsBehindClassLeader : null,
     })),
   };
 }

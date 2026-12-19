@@ -204,6 +204,8 @@ class Tracker {
       timeRemaining: data.info.mSessionTimeRemaining > 0 ? data.info.mSessionTimeRemaining : Math.max(0, data.info.mEndET - et),
       track: data.info.mTrackName, session: data.info.mSession, phase: data.info.mGamePhase,
       focus: standings.find(s => s.hasFocus)?.slotId ?? null, penalties: st.penalties ?? null,
+      // Zielstatus des Teamautos: 0 fährt noch, 1 im Ziel, 2 DNF, 3 DQ. place = Platz gesamt.
+      finish: car.mFinishStatus || 0, place: car.mPlace || null,
     };
     // Anteil der laufenden Lap (aus Zeit seit Lap-Start / Ø-Lap), für Lap-Angaben mit Nachkommastelle.
     const ref = live.avgLap || live.lastLap;

@@ -38,6 +38,8 @@ const iv = setInterval(() => {
 setTimeout(() => {
   clearInterval(iv); eng.stop();
   console.log('FEED', JSON.stringify(eng.feed.map(f => f.text)));
+  console.log('FINISH', JSON.stringify(last.finish && { ...last.finish, drivers: last.finish.drivers.map(d => d.name + ' ' + d.laps) }));
+  const T = last.toolbox; console.log('TOOLBOX', T ? JSON.stringify({ cls: T.carClass, left: Math.round(T.timeLeft), cars: T.cars.map(c => [c.classPos, c.slot, c.us, c.avg && +c.avg.toFixed(2), c.energy && c.energy.kind, c.energy && +c.energy.per.toFixed(2), c.stops]) }) : null);
   console.log('WRITES', JSON.stringify(writes));
   process.exit(0);
 }, Number(process.argv[2] || 32) * 1000);

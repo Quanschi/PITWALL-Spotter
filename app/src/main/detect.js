@@ -197,6 +197,9 @@ class Tracker {
       track: data.info.mTrackName, session: data.info.mSession, phase: data.info.mGamePhase,
       focus: standings.find(s => s.hasFocus)?.slotId ?? null, penalties: st.penalties ?? null,
     };
+    // Anteil der laufenden Lap (aus Zeit seit Lap-Start / Ø-Lap), für Lap-Angaben mit Nachkommastelle.
+    const ref = live.avgLap || live.lastLap;
+    live.lapFrac = ref && car.mLapStartET > 0 && et >= car.mLapStartET && !car.mInPits ? Math.min(0.99, (et - car.mLapStartET) / ref) : 0;
     // Sprit/Reifen/Schaden nur vom eigenen Auto – bei fremden Autos sind das Ersatzwerte von LMU.
     if (tel) {
       live.fuel = tel.mFuelCapacity > 0 ? Math.round(tel.mFuel / tel.mFuelCapacity * 1000) / 10 : null;

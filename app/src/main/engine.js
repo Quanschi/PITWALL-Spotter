@@ -254,14 +254,14 @@ class Engine {
     const vePer = this.perLap('ve') ?? (team.resource_type === 've' && Number(team.consumption_per_lap) > 0 ? Number(team.consumption_per_lap) : null);
     const fuelPer = this.perLap('fuel');
     const left = [];
-    if (ve != null && vePer) left.push(Math.floor(ve / vePer));
-    if (fuel != null && fuelPer) left.push(Math.floor(fuel / fuelPer));
+    if (ve != null && vePer) left.push(Math.floor(ve / vePer * 10) / 10);
+    if (fuel != null && fuelPer) left.push(Math.floor(fuel / fuelPer * 10) / 10);
     // Anzeige „reicht ~N L“ nur aus mindestens 3 selbst gemessenen Laps dieses Stints.
     const veSure = this.perLap('ve', 3), fuelSure = this.perLap('fuel', 3);
     const sure = { veLapsLeft: ve != null && veSure ? Math.floor(ve / veSure * 10) / 10 : null, fuelLapsLeft: fuel != null && fuelSure ? Math.floor(fuel / fuelSure * 10) / 10 : null };
     if (!left.length || live.inPits) return { forcedLeft: null, boxByLap: null, vePerLap: vePer, fuelPerLap: fuelPer, ...sure };
     const n = Math.max(0, Math.min(...left));
-    return { forcedLeft: n, boxByLap: live.laps + n, vePerLap: vePer, fuelPerLap: fuelPer, ...sure };
+    return { forcedLeft: n, boxByLap: live.laps + Math.floor(n + (live.lapFrac || 0)), vePerLap: vePer, fuelPerLap: fuelPer, ...sure };
   }
 
   async checkDamageAndPenalties(live, cur) {
@@ -421,7 +421,7 @@ class Engine {
       ...s, status: res.status, live: res.live || null, candidates: res.candidates || null,
       dbLive: s.live, feed: this.feed, hint: this.hint && this.hint.kind ? this.hint : null,
       stintIdx: this.stintIdx, currentStintId: this.stintIdx != null ? list[this.stintIdx]?.id : null,
-      lapsInStint: res.live && this.lapsAtStintStart != null ? res.live.laps - this.lapsAtStintStart : null,
+      lapsInStint: res.live && this.lapsAtStintStart != null ? Math.round((res.live.laps - this.lapsAtStintStart + (res.live.lapFrac || 0)) * 10) / 10 : null,
       starts: s.team ? P.stintStarts(s.team.raceStart, s.stints) : [],
       restOk: this.restOk, windowed: this.windowed,
       sessionKind: this.sessionKind, training: this.training.state(),

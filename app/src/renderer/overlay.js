@@ -20,6 +20,7 @@ window.spotter.onAction(a => {
 });
 
 // ---------- Hilfen ----------
+const f1 = x => (Math.round(x * 10) / 10).toFixed(1).replace('.', ',');
 function stintsP() { return S ? playable(S) : []; }
 function curIdx() { return S.stintIdx ?? null; }
 function curStint() { const i = curIdx(); return i == null ? null : stintsP()[i]; }
@@ -172,7 +173,7 @@ function renderJetzt() {
     </div>`;
   if (b.laps !== false) html += `
     <div>
-      <div style="display:flex;justify-content:space-between;font-size:12px;color:var(--muted)"><span>L ${lapsIn} von ~${plannedLaps || '–'}</span><span class="mono">letzte ${lapT(L.lastLap)}</span></div>
+      <div style="display:flex;justify-content:space-between;font-size:12px;color:var(--muted)"><span>L ${f1(lapsIn)} von ~${plannedLaps || '–'}</span><span class="mono">letzte ${lapT(L.lastLap)}</span></div>
       <div class="bar"><i style="width:${pct}%"></i></div>
       <div style="display:flex;justify-content:space-between;font-size:12px;color:var(--muted);margin-top:6px"><span>${outAt ? 'raus seit ' + hhmm(outAt.at) : cur ? 'Start ' + hhmm(startOf(cur)) : ''}</span><span class="mono">Ø ${L.avgLap ? lapT(L.avgLap).slice(0, -2) : '–'} · beste ${lapT(L.bestLap)}</span></div>
     </div>`;
@@ -181,7 +182,7 @@ function renderJetzt() {
       <div class="tile"><div class="lbl">VE</div><div class="big" style="color:var(--blue)">${ve != null ? Math.round(ve) + ' %' : '–'}</div>${L.veLapsLeft != null ? `<div class="sub">~${L.veLapsLeft.toFixed(1).replace('.', ',')} L</div>` : ''}</div>
       <div class="tile"><div class="lbl">Tank</div><div class="big" style="color:${fuel != null && fuel < 15 ? 'var(--red)' : 'var(--text)'}">${fuel != null ? Math.round(fuel) + ' %' : '–'}</div>${L.fuelLapsLeft != null ? `<div class="sub">~${L.fuelLapsLeft.toFixed(1).replace('.', ',')} L</div>` : ''}</div>
       <div class="tile"><div class="lbl">Schaden</div><div class="big" style="color:${dmg == null ? 'var(--text)' : dmg >= 40 ? 'var(--red)' : dmg > 0 ? 'var(--amber)' : 'var(--green)'}">${dmg != null ? dmg + ' %' : '–'}</div></div>
-      <div class="tile"><div class="lbl">Box in</div><div class="big" style="color:${boxForced ? 'var(--red)' : 'var(--amber)'}">${boxIn != null ? (boxForced ? '' : '~') + boxIn + ' L' : '–'}</div></div>
+      <div class="tile"><div class="lbl">Box in</div><div class="big" style="color:${boxForced ? 'var(--red)' : 'var(--amber)'}">${boxIn != null ? (boxForced ? '' : '~') + f1(boxIn) + '<small>L</small>' : '–'}</div></div>
     </div>`;
   if (b.tyres !== false && d.tyres) {
     const C19 = 2 * Math.PI * 19;
@@ -199,7 +200,7 @@ function renderJetzt() {
     const h = S.hint;
     const pace = h.kind === 'pace';
     if (h.kind === 'box') html += `<div class="hint incident"><div style="display:flex;gap:8px;align-items:flex-start"><span style="color:var(--red);margin-top:2px">${ICON.warn}</span>
-      <div style="flex:1;font-size:12px;line-height:1.45"><b>Box spätestens Lap ${h.lap}</b><br><span style="color:var(--muted)">${h.left === 0 ? 'Energie reicht nicht für eine weitere Lap' : `Energie reicht noch ${h.left} ${h.left === 1 ? 'Lap' : 'Laps'}`}</span></div></div>
+      <div style="flex:1;font-size:12px;line-height:1.45"><b>Box spätestens Lap ${h.lap}</b><br><span style="color:var(--muted)">${h.left < 1 ? 'Energie reicht nicht für eine weitere Lap' : `Energie reicht noch ${f1(h.left)} Laps`}</span></div></div>
       <div style="margin-top:8px"><button class="btn" style="width:100%" data-act="ignore">OK</button></div></div>`;
     else html += `<div class="hint ${h.kind}"><div style="display:flex;gap:8px;align-items:flex-start"><span style="color:${pace ? 'var(--amber)' : 'var(--red)'};margin-top:2px">${ICON.warn}</span>
       <div style="flex:1;font-size:12px;line-height:1.45"><b>${pace ? (h.delta < 0 ? 'Schneller als geplant' : 'Langsamer als geplant') : 'Vorfall?'}</b><br><span style="color:var(--muted)">${pace ? `Ø ${lapT(h.avgLap).slice(0, -2)} statt ${lapT(h.planned).slice(0, -2)} (${h.delta < 0 ? '−' : '+'}${String(Math.abs(h.delta)).replace('.', ',')} s). Plan anpassen?` : esc(h.text)}</span></div></div>
@@ -242,7 +243,7 @@ function renderBox() {
     <div><div class="lbl" style="margin-bottom:8px">Boxenstatus · live</div><div class="steps">${steps.map(([k, l]) => `<div class="${L.pitState === k ? 'on' : ''}">${l}</div>`).join('')}</div></div>
     ${next ? `<div class="tile" style="padding:12px;display:flex;flex-direction:column;gap:8px">
       <div style="display:flex;justify-content:space-between;align-items:baseline"><div class="lbl">Nächster Stopp · Stopp ${(L.stops ?? 0) + 1}</div><div class="mono" style="font-size:13px;font-weight:700">~${hhmm(startOf(next))}</div></div>
-      <div style="display:flex;align-items:baseline;gap:8px"><span class="mono" style="font-size:22px;font-weight:700;color:var(--amber);line-height:1">in ${Math.max(0, planned - lapsIn)} L</span><span style="flex:1"></span><span class="mono" style="font-size:12px;color:var(--muted)">L ${lapsIn} / ${planned}</span></div>
+      <div style="display:flex;align-items:baseline;gap:8px"><span class="mono" style="font-size:22px;font-weight:700;color:var(--amber);line-height:1">in ${f1(Math.max(0, planned - lapsIn))} L</span><span style="flex:1"></span><span class="mono" style="font-size:12px;color:var(--muted)">L ${f1(lapsIn)} / ${planned}</span></div>
       <div role="progressbar" aria-label="Stint bis zum nächsten Stopp" aria-valuemin="0" aria-valuemax="${planned}" aria-valuenow="${lapsIn}" style="height:6px;border-radius:3px;background:var(--line);overflow:hidden"><div style="width:${planned ? Math.min(100, lapsIn / planned * 100) : 0}%;height:100%;border-radius:3px;background:var(--amber)"></div></div>
       <div style="height:1px;background:var(--line);margin:2px 0"></div>
       <div style="display:flex;justify-content:space-between;gap:10px;font-size:13px"><span style="color:var(--muted)">Fahrer</span><span style="font-weight:600">${esc(driverName(S, next))}</span></div>

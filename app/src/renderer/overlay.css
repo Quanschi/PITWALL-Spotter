@@ -25,7 +25,8 @@ html,body{background:transparent;overflow:hidden}
 .bar>i{display:block;height:100%;border-radius:3px;background:var(--green)}
 .grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
 .grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
-.big{font:700 15px 'JetBrains Mono',monospace}
+.big{font:700 15px 'JetBrains Mono',monospace;white-space:nowrap;letter-spacing:-0.02em}
+.big small{font-size:11px;font-weight:600;margin-left:2px}
 .hint{border-radius:8px;padding:8px 10px}
 .hint.pace{background:rgba(255,176,32,.1);border:1px solid rgba(255,176,32,.45)}
 .hint.incident{background:rgba(232,92,74,.1);border:1px solid rgba(232,92,74,.5)}

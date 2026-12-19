@@ -110,13 +110,19 @@ class Engine {
   resumeLapsAtStart(live, idx, list) {
     if (idx == null || !live.laps) return live.laps || 0;
     if (idx === 0) return 0;
-    // Am genauesten: die aufgezeichneten Laps dieses Stints in Pitwall.
-    const mine = (this.sync.laps || []).filter(l => l.stint_position === idx + 1).map(l => l.lap);
-    if (mine.length) return Math.max(0, Math.min(...mine) - 1);
+    // Am genauesten: die erfassten Laps aller Stints davor.
     const before = list.slice(0, idx);
     if (before.every(s => s.laps_by_app && s.laps > 0)) {
       const sum = before.reduce((a, s) => a + s.laps, 0);
       if (sum <= live.laps) return sum;
+    }
+    // Sonst die aufgezeichneten Laps – aber nur, wenn die Aufzeichnung den Stintbeginn enthält
+    // (die Lap davor gehört zum vorigen Stint). Startete die Aufzeichnung mitten im Stint, wäre das falsch.
+    const rec = this.sync.laps || [];
+    const mine = rec.filter(l => l.stint_position === idx + 1).map(l => l.lap);
+    if (mine.length) {
+      const first = Math.min(...mine);
+      if (rec.some(l => l.lap === first - 1 && l.stint_position === idx)) return first - 1;
     }
     const team = this.sync.team, lap = live.avgLap || live.lastLap || team?.est_lap_time_seconds;
     const start = team?.raceStart ? P.stintStarts(team.raceStart, list)[idx] : null;

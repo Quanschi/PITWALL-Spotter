@@ -160,7 +160,7 @@ class Engine {
     // Fahrer-PC: alle 5 s Sprit, VE, Reifen, Schaden an die Spotter.
     if (live.driving && Date.now() - this.lastDriverSend > DRIVER_SEND_MS) {
       this.lastDriverSend = Date.now();
-      const payload = { slot: live.slot, fuel: live.fuel, fuelLiters: live.fuelLiters, ve: live.ve, tyres: live.tyres, damage: live.damage };
+      const payload = { slot: live.slot, fuel: live.fuel, fuelLiters: live.fuelLiters, ve: live.ve, tyres: live.tyres, damage: live.damage, damagePct: live.damagePct };
       const changed = Object.fromEntries(Object.entries(payload).filter(([k, v]) => JSON.stringify(v) !== JSON.stringify(this.lastSent[k])));
       this.lastSent = payload;
       this.sync.sendDriver({ ...changed, slot: live.slot });
@@ -182,8 +182,8 @@ class Engine {
     return {
       slot_id: live.slot, car_number: live.carNumber || null, driver_name: live.driver, pit_state: live.pitState, laps: live.laps,
       last_lap_seconds: live.lastLap, avg_lap_seconds: live.avgLap, best_lap_seconds: live.bestLap, class_position: live.classPosition,
-      ve_percent: live.ve ?? d.ve ?? null, fuel_percent: live.fuel ?? d.fuel ?? null, tyres: live.tyres || d.tyres || null,
-      damage: live.damage || d.damage || null, pit_seconds_total: live.pitTotal, stops: live.stops,
+      ve_percent: live.ve ?? d.ve ?? null, fuel_percent: (live.driving ? live.fuel : d.fuel ?? live.fuel) ?? null, tyres: live.tyres || d.tyres || null,
+      damage: (live.driving ? live.damage : d.damage || live.damage) || null, pit_seconds_total: live.pitTotal, stops: live.stops,
     };
   }
 

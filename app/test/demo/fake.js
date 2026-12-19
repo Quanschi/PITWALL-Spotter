@@ -13,7 +13,7 @@
     event: { name: '6h Watkins Glen', track: 'Watkins Glen', tyre_sets: 12 },
     stints, members, starts, stintIdx: 3, lapsInStint: 12,
     status: 'ok',
-    live: { slot: 14, carNumber: '23', driver: 'Alex', vehicle: 'BMW M4 GT3', carClass: 'GT3', driving: false, pitState: 'none', laps: 94, lastLap: 107.381, bestLap: 106.802, avgLap: 107.9, classPosition: 3, stops: 3, ve: 52, timeRemaining: 3 * 3600 + 42 * 60 + 18 },
+    live: { slot: 14, carNumber: '23', driver: 'Alex', vehicle: 'BMW M4 GT3', carClass: 'GT3', driving: false, pitState: 'none', laps: 94, lastLap: 107.381, bestLap: 106.802, avgLap: 107.9, classPosition: 3, startClassPosition: 6, damagePct: 19, fuel: 45, stops: 3, ve: 52, timeRemaining: 3 * 3600 + 42 * 60 + 18 },
     driverData: { at: now - 2000, fuel: 61, ve: 52, tyres: [['fl', 78, 88], ['fr', 64, 99], ['rl', 83, 84], ['rr', 81, 72]].map(([pos, wear, temp]) => ({ pos, wear, temp, compound: 'Medium' })), damage: {} },
     presence: [{ user_id: 'u1', name: 'Alex', role: 'driver' }, { user_id: 'u2', name: 'Chris', role: 'spotter' }, { user_id: 'u3', name: 'Ben', role: 'spotter', openStint: 's5' }],
     feed: [{ at: now - 60000, type: 'pit_out', text: 'Box raus' }, { at: now - 100000, type: 'driver_change', text: 'Fahrerwechsel Chris → Alex' }, { at: now - 120000, type: 'pit_stop', text: 'Stopp 3 · 51.2 s' }],

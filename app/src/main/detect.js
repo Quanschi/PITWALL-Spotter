@@ -29,14 +29,29 @@ function compound(name) {
   return name || '';
 }
 
-// mDentSeverity: 8 Stellen rund ums Auto (0 = keiner, 1 = leicht, 2 = stark).
-// Annahme zur Reihenfolge: vorn-links, vorn, vorn-rechts, rechts, hinten-rechts, hinten, hinten-links, links.
+// mDentSeverity: 8 Stellen rund ums Auto (0 = keiner, 1 = leicht, 2 = stark), im Uhrzeigersinn ab vorn:
+// vorn, vorn-rechts, rechts, hinten-rechts, hinten, hinten-links, links, vorn-links.
+// Geprüft am 19.12. im Rennen: [1,1,0,1,0,0,0,0] = Schaden vorne und hinten.
 function damageOf(d) {
   if (!d) return null;
   const lvl = (...i) => Math.max(...i.map(k => d[k] || 0));
   const out = {};
-  for (const [k, v] of [['front', lvl(0, 1, 2)], ['right', lvl(2, 3, 4)], ['rear', lvl(4, 5, 6)], ['left', lvl(6, 7, 0)]]) if (v) out[k] = v === 1 ? 'leicht' : 'stark';
+  for (const [k, v] of [['front', lvl(7, 0, 1)], ['right', lvl(2)], ['rear', lvl(3, 4, 5)], ['left', lvl(6)]]) if (v) out[k] = v === 1 ? 'leicht' : 'stark';
   return out;
+}
+
+// Schaden in Prozent: 8 Stellen × Stufe 0–2.
+function damagePct(d) {
+  if (!d) return null;
+  let sum = 0;
+  for (let i = 0; i < 8; i++) sum += Math.min(2, d[i] || 0);
+  return Math.round(sum / 16 * 100);
+}
+
+// Startplatz in der Klasse aus der LMU-Startaufstellung (Qualifying-Platz gesamt -> Klasse).
+function classQualiPos(standings, st) {
+  if (!st || st.qualification == null) return null;
+  return 1 + standings.filter(s => s.carClass === st.carClass && s.qualification != null && s.qualification < st.qualification).length;
 }
 
 function findTeamCar(vehicles, standings, cfg) {
@@ -87,7 +102,7 @@ class Tracker {
     this.slot = null; this.prev = null; this.lastET = null; this.lastETChange = 0;
     this.stopStart = null; this.lapFlags = { pit: false, yellow: false, incident: false };
     this.laps = []; this.pitTotal = 0; this.stops = 0; this.lastStopSeconds = null;
-    this.wearBeforeStop = null; this.compoundsBeforeStop = null;
+    this.wearBeforeStop = null; this.compoundsBeforeStop = null; this.startClassPos = null;
   }
 
   // data: Ergebnis von sharedmem.parse(); rest: Ergebnis von rest.poll() (darf alt sein)
@@ -142,15 +157,20 @@ class Tracker {
       }
       if (p.inPits && !car.mInPits) events.push({ type: 'pit_out', lap: car.mTotalLaps });
       if (p.driver && car.mDriverName && norm(p.driver) !== norm(car.mDriverName)) events.push({ type: 'driver_change', from: p.driver, to: car.mDriverName });
-      if (car.mTotalLaps > p.laps && car.mLastLapTime > 0) {
+      // Jede gefahrene Lap zählt, auch mit Cut/Track Limits: Sie kostet Sprit und Reifen.
+      // Bei ungültigen Laps schreibt LMU keine neue Rundenzeit, dann gilt die Zeit zwischen den Lap-Starts.
+      const fresh = car.mLastLapTime > 0 && car.mLastLapTime !== p.lastLap;
+      const byET = car.mTotalLaps === p.laps + 1 && p.lapStartET != null && car.mLapStartET > p.lapStartET ? car.mLapStartET - p.lapStartET : null;
+      const lapTime = fresh ? car.mLastLapTime : byET;
+      if (car.mTotalLaps > p.laps && lapTime > 0) {
         const clean = !this.lapFlags.pit && !this.lapFlags.yellow && !this.lapFlags.incident;
-        const lap = { lap: car.mTotalLaps, time: car.mLastLapTime, clean };
+        const lap = { lap: car.mTotalLaps, time: Math.round(lapTime * 1000) / 1000, clean };
         this.laps.push(lap);
         const ref = this.avgClean(this.cleanLaps, true);
         // Deutlich langsamer ohne Box -> möglicher Vorfall; die Lap zählt nicht für den Schnitt.
-        if (!this.lapFlags.pit && ref && car.mLastLapTime - ref > this.slowLapSeconds) {
+        if (!this.lapFlags.pit && ref && lap.time - ref > this.slowLapSeconds) {
           lap.clean = false;
-          events.push({ type: 'slow_lap', lap: car.mTotalLaps, time: car.mLastLapTime, lost: Math.round((car.mLastLapTime - ref) * 10) / 10 });
+          events.push({ type: 'slow_lap', lap: car.mTotalLaps, time: lap.time, lost: Math.round((lap.time - ref) * 10) / 10 });
         }
         events.push({ type: 'lap', ...lap });
         this.lapFlags = { pit: !!car.mInPits, yellow: !!car.mUnderYellow, incident: false };
@@ -161,14 +181,16 @@ class Tracker {
       events.push({ type: 'impact', lap: car.mTotalLaps + 1, magnitude: Math.round(tel.mLastImpactMagnitude), damage: damageOf(tel.mDentSeverity) });
     }
 
-    this.prev = { pitState, inPits: car.mInPits, laps: car.mTotalLaps, driver: car.mDriverName, impactET: tel ? tel.mLastImpactET : null };
+    this.prev = { pitState, inPits: car.mInPits, laps: car.mTotalLaps, driver: car.mDriverName, impactET: tel ? tel.mLastImpactET : null, lastLap: car.mLastLapTime, lapStartET: car.mLapStartET };
+    // Startplatz in der Klasse: beim Start (grüne Flagge, noch keine Lap gefahren).
+    if (this.startClassPos == null && data.info.mGamePhase === 5 && car.mTotalLaps === 0) this.startClassPos = classPosition(data.vehicles, car);
 
     const live = {
       slot: this.slot, via: found.via, needsConfirm: !!found.needsConfirm,
       carNumber: st.carNumber || cfg.carNumber || '', driver: car.mDriverName, vehicle: car.mVehicleName, carClass: car.mVehicleClass,
       driving, pitState, inPits: car.mInPits, laps: car.mTotalLaps, lapStartET: car.mLapStartET,
       lastLap: car.mLastLapTime > 0 ? car.mLastLapTime : null, bestLap: car.mBestLapTime > 0 ? car.mBestLapTime : null,
-      avgLap: this.avgClean(this.cleanLaps), classPosition: classPosition(data.vehicles, car),
+      avgLap: this.avgClean(this.cleanLaps), classPosition: classPosition(data.vehicles, car), startClassPosition: this.startClassPos ?? classQualiPos(standings, st),
       stops: Math.max(this.stops, car.mNumPitstops), pitTotal: Math.round(this.pitTotal * 10) / 10, lastStop: this.lastStopSeconds,
       ve: st.veFraction != null ? Math.round(st.veFraction * 1000) / 10 : (tel ? Math.round(tel.mVirtualEnergy * 1000) / 10 : null),
       timeRemaining: data.info.mSessionTimeRemaining > 0 ? data.info.mSessionTimeRemaining : Math.max(0, data.info.mEndET - et),
@@ -184,6 +206,12 @@ class Tracker {
         pressure: Math.round(w.mPressure), flat: w.mFlat, compound: compound(i < 2 ? tel.mFrontTireCompoundName : tel.mRearTireCompoundName),
       }));
       live.damage = damageOf(tel.mDentSeverity);
+      live.damagePct = damagePct(tel.mDentSeverity);
+    } else {
+      // Zuschauer/Spotter: Tankstand in % (Scoring, 0–255) und Schaden liefert LMU auch für fremde Autos echt.
+      if (car.mFuelFraction > 0) live.fuel = Math.round(car.mFuelFraction / 255 * 1000) / 10;
+      const dents = data.remoteDents ? data.remoteDents(car.mID) : null;
+      if (dents) { live.damage = damageOf(dents); live.damagePct = damagePct(dents); }
     }
     return { status: 'ok', live, events };
   }

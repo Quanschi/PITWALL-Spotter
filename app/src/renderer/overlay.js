@@ -26,6 +26,14 @@ function curStint() { const i = curIdx(); return i == null ? null : stintsP()[i]
 function startOf(stint) { const i = (S.stints || []).findIndex(x => x.id === stint.id); return S.starts[i]; }
 function driverData() { return S.driverData || (S.live && S.live.driving ? S.live : null); }
 
+// Plätze seit dem Start: ▲ gewonnen (grün), ▼ verloren (rot).
+function posDelta(L) {
+  if (L.startClassPosition == null || L.classPosition == null) return '';
+  const d = L.startClassPosition - L.classPosition;
+  if (!d) return '';
+  return `<div class="mono" style="font-size:11px;font-weight:600;color:${d > 0 ? 'var(--green)' : 'var(--red)'}">${d > 0 ? '▲' : '▼'} ${Math.abs(d)}</div>`;
+}
+
 function presenceList() {
   const ppl = (S.presence || []).slice();
   const out = [];
@@ -137,7 +145,8 @@ function renderJetzt() {
   const pct = plannedLaps ? Math.min(100, Math.round(lapsIn / plannedLaps * 100)) : 0;
   const d = driverData() || {};
   const ve = L.ve ?? d.ve;
-  const fuel = d.fuel;
+  const fuel = d.fuel ?? L.fuel;
+  const dmg = L.driving ? L.damagePct : d.damagePct ?? L.damagePct;
   const boxIn = plannedLaps ? Math.max(0, plannedLaps - lapsIn) : null;
   const outAt = (S.feed || []).find(f => f.type === 'pit_out');
   const b = S.settings.blocks || {};
@@ -150,7 +159,7 @@ function renderJetzt() {
         <div style="font-size:16px;font-weight:600;margin-top:1px" class="ell">${esc(L.driver || (cur ? driverName(S, cur) : '–'))}</div>
         <div style="font-size:12px;color:var(--muted)" class="ell">Spotter ${esc(cur ? spotterName(S, cur) : '–')} · Stopps ${L.stops ?? 0}</div>
       </div>
-      <div style="text-align:right"><div class="lbl">Klasse</div><div class="mono" style="font-size:16px;font-weight:700">P${L.classPosition ?? '–'}</div></div>
+      <div style="text-align:right"><div class="lbl">Klasse</div><div class="mono" style="font-size:16px;font-weight:700">P${L.classPosition ?? '–'}</div>${posDelta(L)}</div>
     </div>`;
   if (b.laps !== false) html += `
     <div>
@@ -159,9 +168,10 @@ function renderJetzt() {
       <div style="display:flex;justify-content:space-between;font-size:12px;color:var(--muted);margin-top:6px"><span>${outAt ? 'raus seit ' + hhmm(outAt.at) : cur ? 'Start ' + hhmm(startOf(cur)) : ''}</span><span class="mono">Ø ${L.avgLap ? lapT(L.avgLap).slice(0, -2) : '–'} · beste ${lapT(L.bestLap)}</span></div>
     </div>`;
   if (b.tank !== false) html += `
-    <div class="grid3">
+    <div class="grid3" style="grid-template-columns:repeat(4,minmax(0,1fr))">
       <div class="tile"><div class="lbl">VE</div><div class="big" style="color:var(--blue)">${ve != null ? Math.round(ve) + ' %' : '–'}</div></div>
       <div class="tile"><div class="lbl">Tank</div><div class="big" style="color:${fuel != null && fuel < 15 ? 'var(--red)' : 'var(--text)'}">${fuel != null ? Math.round(fuel) + ' %' : '–'}</div></div>
+      <div class="tile"><div class="lbl">Schaden</div><div class="big" style="color:${dmg == null ? 'var(--text)' : dmg >= 40 ? 'var(--red)' : dmg > 0 ? 'var(--amber)' : 'var(--green)'}">${dmg != null ? dmg + ' %' : '–'}</div></div>
       <div class="tile"><div class="lbl">Box in</div><div class="big" style="color:var(--amber)">${boxIn != null ? '~' + boxIn + ' L' : '–'}</div></div>
     </div>`;
   if (b.tyres !== false && d.tyres) {

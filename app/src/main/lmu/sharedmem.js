@@ -101,7 +101,15 @@ function parse(buf) {
     player = t;
   }
   const windowed = buf.readUInt32LE(L.appWindowed);
-  return { info: si, vehicles, activeVehicles: active, playerHasVehicle, player, windowed };
+  // Schaden (8 Stufen ums Auto) liefert LMU auch für fremde Autos echt – Reifen/Sprit dort nicht.
+  const remoteDents = id => {
+    for (let i = 0; i < Math.min(active, L.maxVehicles); i++) {
+      const base = L.telemInfo + i * L.telemInfoSize;
+      if (readField(buf, base, L.TI.mID) === id) return readField(buf, base, L.TI.mDentSeverity);
+    }
+    return null;
+  };
+  return { info: si, vehicles, activeVehicles: active, playerHasVehicle, player, windowed, remoteDents };
 }
 
 // Schneller Weg fürs Training: nur Sitzung, eigener Scoring-Eintrag und eigene Telemetrie.

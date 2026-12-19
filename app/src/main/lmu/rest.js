@@ -25,6 +25,7 @@ async function poll() {
       slotId: e.slotID, carNumber: e.carNumber != null ? String(e.carNumber) : '', driverName: e.driverName || '',
       carClass: e.carClass || '', vehicleName: e.vehicleName || '', teamName: e.fullTeamName || '',
       veFraction: typeof e.veFraction === 'number' ? e.veFraction : null, hasFocus: !!e.hasFocus, player: !!e.player,
+      qualification: typeof e.qualification === 'number' && e.qualification > 0 ? e.qualification : null,
     })),
   };
 }

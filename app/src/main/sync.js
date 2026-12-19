@@ -261,14 +261,14 @@ class Sync {
   }
 
   // Planänderung mit Sicherung für Rückgängig.
-  async applyPlanChange({ reason, patches, newStints = [], from_position = null, to_position = null }) {
+  async applyPlanChange({ reason, patches, newStints = [], from_position = null, to_position = null, lap_time = null }) {
     if (!this.team) return false;
     const ids = new Set(patches.map(p => p.id));
     // Format wie Pitwall: Array ganzer Stint-Zeilen vor der Änderung, from_position immer gesetzt.
     const before = this.stints.filter(s => ids.has(s.id));
     const fromPos = from_position ?? Math.min(...before.map(s => s.position), ...newStints.map(s => s.position ?? Infinity));
     const { data: change } = await this.db.from('team_plan_changes')
-      .insert({ team_id: this.team.id, created_by: this.user.id, reason, from_position: Number.isFinite(fromPos) ? fromPos : null, to_position, stints_before: before })
+      .insert({ team_id: this.team.id, created_by: this.user.id, reason, from_position: Number.isFinite(fromPos) ? fromPos : null, to_position, stints_before: before, ...(lap_time ? { lap_time } : {}) })
       .select().maybeSingle();
     for (const p of patches) { const { id, ...patch } = p; await this.updateStint(id, patch, reason); }
     if (newStints.length) await this.db.from('team_stints').insert(newStints);

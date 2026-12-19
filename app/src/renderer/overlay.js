@@ -178,8 +178,8 @@ function renderJetzt() {
     </div>`;
   if (b.tank !== false) html += `
     <div class="grid3" style="grid-template-columns:repeat(4,minmax(0,1fr))">
-      <div class="tile"><div class="lbl">VE</div><div class="big" style="color:var(--blue)">${ve != null ? Math.round(ve) + ' %' : '–'}</div></div>
-      <div class="tile"><div class="lbl">Tank</div><div class="big" style="color:${fuel != null && fuel < 15 ? 'var(--red)' : 'var(--text)'}">${fuel != null ? Math.round(fuel) + ' %' : '–'}</div></div>
+      <div class="tile"><div class="lbl">VE</div><div class="big" style="color:var(--blue)">${ve != null ? Math.round(ve) + ' %' : '–'}</div>${L.veLapsLeft != null ? `<div class="sub">~${L.veLapsLeft.toFixed(1).replace('.', ',')} L</div>` : ''}</div>
+      <div class="tile"><div class="lbl">Tank</div><div class="big" style="color:${fuel != null && fuel < 15 ? 'var(--red)' : 'var(--text)'}">${fuel != null ? Math.round(fuel) + ' %' : '–'}</div>${L.fuelLapsLeft != null ? `<div class="sub">~${L.fuelLapsLeft.toFixed(1).replace('.', ',')} L</div>` : ''}</div>
       <div class="tile"><div class="lbl">Schaden</div><div class="big" style="color:${dmg == null ? 'var(--text)' : dmg >= 40 ? 'var(--red)' : dmg > 0 ? 'var(--amber)' : 'var(--green)'}">${dmg != null ? dmg + ' %' : '–'}</div></div>
       <div class="tile"><div class="lbl">Box in</div><div class="big" style="color:${boxForced ? 'var(--red)' : 'var(--amber)'}">${boxIn != null ? (boxForced ? '' : '~') + boxIn + ' L' : '–'}</div></div>
     </div>`;
@@ -202,7 +202,7 @@ function renderJetzt() {
       <div style="flex:1;font-size:12px;line-height:1.45"><b>Box spätestens Lap ${h.lap}</b><br><span style="color:var(--muted)">${h.left === 0 ? 'Energie reicht nicht für eine weitere Lap' : `Energie reicht noch ${h.left} ${h.left === 1 ? 'Lap' : 'Laps'}`}</span></div></div>
       <div style="margin-top:8px"><button class="btn" style="width:100%" data-act="ignore">OK</button></div></div>`;
     else html += `<div class="hint ${h.kind}"><div style="display:flex;gap:8px;align-items:flex-start"><span style="color:${pace ? 'var(--amber)' : 'var(--red)'};margin-top:2px">${ICON.warn}</span>
-      <div style="flex:1;font-size:12px;line-height:1.45"><b>${pace ? 'Langsamer als geplant' : 'Vorfall?'}</b><br><span style="color:var(--muted)">${pace ? `Ø ${lapT(h.avgLap).slice(0, -2)} statt ${lapT(h.planned).slice(0, -2)} (+${String(h.delta).replace('.', ',')} s). Plan anpassen?` : esc(h.text)}</span></div></div>
+      <div style="flex:1;font-size:12px;line-height:1.45"><b>${pace ? (h.delta < 0 ? 'Schneller als geplant' : 'Langsamer als geplant') : 'Vorfall?'}</b><br><span style="color:var(--muted)">${pace ? `Ø ${lapT(h.avgLap).slice(0, -2)} statt ${lapT(h.planned).slice(0, -2)} (${h.delta < 0 ? '−' : '+'}${String(Math.abs(h.delta)).replace('.', ',')} s). Plan anpassen?` : esc(h.text)}</span></div></div>
       <div class="grid2" style="margin-top:8px;gap:6px"><button class="btn primary" data-act="fix">Ansehen</button><button class="btn" data-act="ignore">Ignorieren</button></div></div>`;
   }
   if (b.feed !== false && (S.feed || []).length) {
@@ -380,7 +380,7 @@ function renderFix() {
   });
   p.newStints.forEach((s, k) => { rows.push({ n: list.length + k + 1, s, who: 'offen', oldT: null, newT: t, oldL: null, newL: s.laps, isNew: true }); t += s.duration_minutes * 60000; });
   const incident = S.hint && S.hint.kind === 'incident';
-  const reason = incident ? S.hint.text : `Ø der letzten ${S.settings.replanCleanLaps || 5} sauberen Laps ${lapT(p.avgLap).slice(0, -2)} statt ${lapT(p.planned).slice(0, -2)} (+${(p.avgLap - (p.planned || p.avgLap)).toFixed(1).replace('.', ',')} s)`;
+  const reason = incident ? S.hint.text : `Ø der letzten ${S.settings.replanCleanLaps || 5} sauberen Laps ${lapT(p.avgLap).slice(0, -2)} statt ${lapT(p.planned).slice(0, -2)} (${p.avgLap < (p.planned || p.avgLap) ? '−' : '+'}${Math.abs(p.avgLap - (p.planned || p.avgLap)).toFixed(1).replace('.', ',')} s)`;
   const opts = [['replan', 'Neu rechnen', 'empfohlen', 'Startzeiten und Laps ab dem nächsten Stint mit der gemessenen Lapzeit'], ['wait', incident ? 'Weiterfahren' : 'Abwarten', '', incident ? 'Plan bleibt' : 'weiter messen']];
   const others = (S.presence || []).filter(x => x.openStint === 'plan' && x.user_id !== (S.user && S.user.id));
   return `<div class="layer">

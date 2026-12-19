@@ -233,7 +233,7 @@ class Engine {
   resourceUsed(live) { const now = this.resource(live); return this.resStart != null && now != null ? this.resStart - now : null; }
 
   // Verbrauch pro Lap aus den aufgezeichneten Laps des laufenden Stints (letzte 5, ohne Box-Laps und Nachtanken).
-  perLap(key) {
+  perLap(key, min = 1) {
     const rows = (this.sync.laps || []).filter(l => l.lap > (this.lapsAtStintStart ?? 0) && l[key] != null).sort((a, b) => a.lap - b.lap);
     const d = [];
     for (let i = 1; i < rows.length; i++) {
@@ -243,7 +243,7 @@ class Engine {
       if (used > 0 && used < 25) d.push(used);
     }
     const last = d.slice(-5);
-    return last.length ? last.reduce((x, y) => x + y, 0) / last.length : null;
+    return last.length >= min ? last.reduce((x, y) => x + y, 0) / last.length : null;
   }
 
   // Box zwingend: wie viele Laps reichen VE und Sprit noch, und in welcher Lap muss das Auto spätestens rein.
@@ -256,9 +256,12 @@ class Engine {
     const left = [];
     if (ve != null && vePer) left.push(Math.floor(ve / vePer));
     if (fuel != null && fuelPer) left.push(Math.floor(fuel / fuelPer));
-    if (!left.length || live.inPits) return { forcedLeft: null, boxByLap: null, vePerLap: vePer, fuelPerLap: fuelPer };
+    // Anzeige „reicht ~N L“ nur aus mindestens 3 selbst gemessenen Laps dieses Stints.
+    const veSure = this.perLap('ve', 3), fuelSure = this.perLap('fuel', 3);
+    const sure = { veLapsLeft: ve != null && veSure ? Math.floor(ve / veSure * 10) / 10 : null, fuelLapsLeft: fuel != null && fuelSure ? Math.floor(fuel / fuelSure * 10) / 10 : null };
+    if (!left.length || live.inPits) return { forcedLeft: null, boxByLap: null, vePerLap: vePer, fuelPerLap: fuelPer, ...sure };
     const n = Math.max(0, Math.min(...left));
-    return { forcedLeft: n, boxByLap: live.laps + n, vePerLap: vePer, fuelPerLap: fuelPer };
+    return { forcedLeft: n, boxByLap: live.laps + n, vePerLap: vePer, fuelPerLap: fuelPer, ...sure };
   }
 
   async checkDamageAndPenalties(live, cur) {
@@ -313,7 +316,7 @@ class Engine {
     }
     if (this.hint?.kind === 'box') this.hint = null;
     const team = this.sync.team;
-    const planned = team?.est_lap_time_seconds;
+    const planned = this.plannedLap();
     const threshold = this.settings.get('replanThreshold') ?? 1.0;
     const again = this.settings.get('replanAgain') ?? 1.0;
     const lastIncident = this.feed.find(f => (f.type === 'slow_lap' || f.type === 'impact') && Date.now() - f.at < 5 * 60000);
@@ -321,10 +324,26 @@ class Engine {
       this.hint = { kind: 'incident', text: lastIncident.text, lap: lastIncident.lap };
       return;
     }
-    if (!planned || !live.avgLap || idx == null) { if (this.hint?.kind === 'pace') this.hint = null; return; }
-    const delta = live.avgLap - planned;
-    const limit = this.ignoredAt != null ? this.ignoredAt + again : threshold;
-    this.hint = delta >= limit ? { kind: 'pace', avgLap: live.avgLap, planned, delta: Math.round(delta * 10) / 10 } : null;
+    const avg = this.stintAvg(live);
+    if (!planned || !avg || idx == null) { if (this.hint?.kind === 'pace') this.hint = null; return; }
+    const delta = avg - planned;
+    // Langsamer oder schneller als geplant – beides ändert, wie viele Laps in die restliche Zeit passen.
+    const limit = this.ignoredAt != null ? Math.abs(this.ignoredAt) + again : threshold;
+    this.hint = Math.abs(delta) >= limit ? { kind: 'pace', avgLap: avg, planned, delta: Math.round(delta * 10) / 10 } : null;
+  }
+
+  // Lapzeit, mit der der Plan zuletzt gerechnet wurde: letzte (nicht rückgängig gemachte) Anpassung, sonst die geplante.
+  plannedLap() {
+    const ch = (this.sync.planChanges || []).find(c => !c.undone_at && Number(c.lap_time) > 0);
+    return ch ? Number(ch.lap_time) : this.sync.team?.est_lap_time_seconds;
+  }
+
+  // Ø der letzten sauberen Laps nur im laufenden Stint (anderer Fahrer = anderes Tempo).
+  stintAvg(live) {
+    const n = this.settings.get('replanCleanLaps') || 5;
+    const rows = (this.sync.laps || []).filter(l => l.lap > (this.lapsAtStintStart ?? 0) && l.clean && Number(l.lap_time) > 0).slice(-n);
+    if (rows.length >= Math.min(3, n)) return Math.round(rows.reduce((a, l) => a + Number(l.lap_time), 0) / rows.length * 1000) / 1000;
+    return null;
   }
 
   ignoreHint() {
@@ -339,17 +358,18 @@ class Engine {
     const live = this.result.live, team = this.sync.team;
     if (!live || !team || this.stintIdx == null) return null;
     const list = this.stintsPlayable();
-    const avg = live.avgLap || team.est_lap_time_seconds;
+    const avg = this.stintAvg(live) || live.avgLap || this.plannedLap();
     if (!avg) return null;
     const r = P.proposeReplan({ team, stints: list, currentIdx: this.stintIdx, timeRemainingSeconds: live.timeRemaining, avgLap: avg, lapsDoneInStint: live.laps - (this.lapsAtStintStart ?? live.laps) });
-    return { ...r, avgLap: avg, planned: team.est_lap_time_seconds, fromIdx: this.stintIdx + 1 };
+    return { ...r, avgLap: avg, planned: this.plannedLap(), fromIdx: this.stintIdx + 1 };
   }
 
   async applyProposal() {
     const p = this.proposal();
     if (!p) return false;
-    const reason = this.hint?.kind === 'incident' ? `Vorfall L ${this.hint.lap}` : `Rundenzeit +${(p.avgLap - (p.planned || p.avgLap)).toFixed(1)} s`;
-    const id = await this.sync.applyPlanChange({ reason, patches: p.patches, newStints: p.newStints });
+    const dd = p.avgLap - (p.planned || p.avgLap);
+    const reason = this.hint?.kind === 'incident' ? `Vorfall L ${this.hint.lap}` : `Rundenzeit ${dd >= 0 ? '+' : '−'}${Math.abs(dd).toFixed(1)} s`;
+    const id = await this.sync.applyPlanChange({ reason, patches: p.patches, newStints: p.newStints, lap_time: Math.round(p.avgLap * 1000) / 1000 });
     this.hint = null; this.ignoredAt = null;
     return id;
   }

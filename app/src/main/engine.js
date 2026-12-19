@@ -105,6 +105,22 @@ class Engine {
   stintsPlayable() { return this.sync.stints.filter(s => (s.laps ?? 1) !== 0 || (s.duration_minutes ?? 1) !== 0); }
 
   // Laufender Stint: Zahl der Stopps im Rennen (jeder Stopp beendet einen Stint).
+  // Laps beim Start des laufenden Stints, wenn die App mitten im Rennen startet:
+  // Stint 1 beginnt bei 0; sonst Summe der von der App erfassten Laps davor, sonst aus der Zeit geschätzt.
+  resumeLapsAtStart(live, idx, list) {
+    if (idx == null || !live.laps) return live.laps || 0;
+    if (idx === 0) return 0;
+    const before = list.slice(0, idx);
+    if (before.every(s => s.laps_by_app && s.laps > 0)) {
+      const sum = before.reduce((a, s) => a + s.laps, 0);
+      if (sum <= live.laps) return sum;
+    }
+    const team = this.sync.team, lap = live.avgLap || live.lastLap || team?.est_lap_time_seconds;
+    const start = team?.raceStart ? P.stintStarts(team.raceStart, list)[idx] : null;
+    if (start != null && lap > 0) return Math.max(0, live.laps - Math.max(0, Math.floor((Date.now() - start) / 1000 / lap)));
+    return live.laps;
+  }
+
   currentStintIdx(live) {
     const list = this.stintsPlayable();
     if (!list.length) return null;
@@ -115,11 +131,15 @@ class Engine {
     const list = this.stintsPlayable();
     // Stint beim Reinfahren merken: LMU zählt die Stopps schon während des Stopps hoch.
     if (events.some(e => e.type === 'pit_in' || e.type === 'pit_request') && !this.pitFrom && this.stintIdx != null) {
-      this.pitFrom = { idx: this.stintIdx, laps: Math.max(0, live.laps - (this.lapsAtStintStart ?? live.laps)), used: this.resourceUsed(live) };
+      this.pitFrom = { idx: this.stintIdx, laps: Math.max(0, live.laps - (this.lapsAtStintStart ?? live.laps)), used: this.resourceUsed(live), resLaps: live.laps - (this.resLapStart ?? live.laps) };
     }
     const idx = this.currentStintIdx(live);
-    if (idx !== this.stintIdx) { this.stintIdx = idx; this.lapsAtStintStart = live.laps; this.resStart = null; }
-    if (this.resStart == null && !live.inPits) this.resStart = this.resource(live);
+    if (idx !== this.stintIdx) {
+      // Beim ersten Blick (App neu gestartet, z. B. nach einem Update) nicht bei 0 anfangen, sondern den laufenden Stint wiederfinden.
+      this.lapsAtStintStart = this.stintIdx == null || live.laps < (this.lapsAtStintStart ?? 0) ? this.resumeLapsAtStart(live, idx, list) : live.laps;
+      this.stintIdx = idx; this.resStart = null;
+    } else if (live.laps < (this.lapsAtStintStart ?? 0)) this.lapsAtStintStart = this.resumeLapsAtStart(live, idx, list);
+    if (this.resStart == null && !live.inPits) { this.resStart = this.resource(live); this.resLapStart = live.laps; }
     const cur = idx != null ? list[idx] : null;
     const writer = this.sync.isWriter(cur);
 
@@ -134,7 +154,7 @@ class Engine {
         const done = list[from.idx], next = list[from.idx + 1];
         if (done && from.laps > 0) {
           // Gemessener Verbrauch pro Lap (VE in %, bei Sprit-Teams Liter) für Pitwall „Gemessen übernehmen“.
-          const cons = from.used != null && from.used > 0 ? Math.round(from.used / from.laps * 100) / 100 : null;
+          const cons = from.used != null && from.used > 0 && from.resLaps > 0 ? Math.round(from.used / from.resLaps * 100) / 100 : null;
           // Echte Dauer des Stints (Start bis Ende des Stopps), damit sich die Uhrzeiten der folgenden Stints sofort verschieben.
           const team = this.sync.team;
           const start = team?.raceStart ? P.stintStarts(team.raceStart, list)[from.idx] : null;

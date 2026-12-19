@@ -107,11 +107,17 @@ function saveInputs() {
   const a = document.activeElement;
   const vals = {};
   $root.querySelectorAll('input[data-key]').forEach(i => { vals[i.dataset.key] = i.value; });
-  return { vals, focus: a && a.dataset ? a.dataset.key : null, sel: a && a.selectionStart != null ? [a.selectionStart, a.selectionEnd] : null };
+  // Scrollposition merken: Das Overlay zeichnet sich laufend neu, sonst springt die Liste an den Anfang.
+  const sc = $root.querySelector('.scroll, .jetzt-scroll');
+  const view = ui.fix ? 'fix' : ui.tab;
+  return { vals, focus: a && a.dataset ? a.dataset.key : null, sel: a && a.selectionStart != null ? [a.selectionStart, a.selectionEnd] : null, scroll: sc ? { view: ui.scrollView, top: sc.scrollTop } : null, view };
 }
 function restoreInputs(k) {
   $root.querySelectorAll('input[data-key]').forEach(i => { if (k.vals[i.dataset.key] != null) i.value = k.vals[i.dataset.key]; });
-  if (k.focus) { const i = $root.querySelector(`input[data-key="${k.focus}"]`); if (i) { i.focus(); if (k.sel) i.setSelectionRange(k.sel[0], k.sel[1]); } }
+  if (k.focus) { const i = $root.querySelector(`input[data-key="${k.focus}"]`); if (i) { i.focus({ preventScroll: true }); if (k.sel) i.setSelectionRange(k.sel[0], k.sel[1]); } }
+  const sc = $root.querySelector('.scroll, .jetzt-scroll');
+  if (sc && k.scroll && k.scroll.view === k.view) sc.scrollTop = k.scroll.top;
+  ui.scrollView = k.view;
 }
 
 // ---------- Sonderzustände ----------

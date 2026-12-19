@@ -1,7 +1,7 @@
 {
   "name": "pitwall-spotter",
   "productName": "Pitwall Spotter",
-  "version": "0.6.1",
+  "version": "0.6.2",
   "description": "Pitwall Spotter",
   "main": "src/main/main.js",
   "author": "Pitwall",

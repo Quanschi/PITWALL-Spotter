@@ -249,21 +249,36 @@ class Sync {
     return this.write('Live', () => this.db.from('team_live').upsert({ team_id: this.team.id, updated_at: new Date().toISOString(), updated_by: this.user.id, ...row }));
   }
 
-  addIncident(row) {
-    if (!this.team) return;
-    return this.write('Vorfall', () => this.db.from('team_incidents').insert({ team_id: this.team.id, created_by: this.user.id, ...row }));
+  // Automatische Vorfälle: Gibt es schon einen aus der App in derselben Lap (±1) und den letzten 90 s –
+  // auch von einer anderen App im Team –, wird er ergänzt statt doppelt angelegt.
+  findAppIncident(lap, at = Date.now()) {
+    return this.incidents.filter(i => i.source === 'app' && i.lap != null && Math.abs(i.lap - lap) <= 1 && Math.abs(at - new Date(i.occurred_at).getTime()) < 90000)
+      .sort((x, y) => new Date(y.occurred_at) - new Date(x.occurred_at))[0] || null;
   }
 
-  updateIncident(id, patch) { return this.write('Vorfall', () => this.db.from('team_incidents').update(patch).eq('id', id)); }
+  // Legt den Vorfall mit eigener ID an und merkt ihn sofort lokal (für Ergänzungen und gegen Doppelte).
+  addIncident(row) {
+    if (!this.team) return null;
+    const full = { id: require('crypto').randomUUID(), team_id: this.team.id, created_by: this.user.id, ...row };
+    this.incidents.push(full); this.emit();
+    this.write('Vorfall', () => this.db.from('team_incidents').insert(full));
+    return full;
+  }
+
+  updateIncident(id, patch) {
+    const loc = this.incidents.find(i => i.id === id);
+    if (loc) Object.assign(loc, patch);
+    return this.write('Vorfall', () => this.db.from('team_incidents').update(patch).eq('id', id));
+  }
 
   addComment(stintId, body, incidentId = null) {
     return this.write('Kommentar', () => this.db.from('team_stint_comments').insert({ stint_id: stintId, user_id: this.user.id, body, incident_id: incidentId }));
   }
 
   // Planänderung mit Sicherung für Rückgängig.
-  async applyPlanChange({ reason, patches, newStints = [], from_position = null, to_position = null, lap_time = null }) {
+  async applyPlanChange({ reason, patches, newStints = [], deletes = [], from_position = null, to_position = null, lap_time = null }) {
     if (!this.team) return false;
-    const ids = new Set(patches.map(p => p.id));
+    const ids = new Set([...patches.map(p => p.id), ...deletes]);
     // Format wie Pitwall: Array ganzer Stint-Zeilen vor der Änderung, from_position immer gesetzt.
     const before = this.stints.filter(s => ids.has(s.id));
     const fromPos = from_position ?? Math.min(...before.map(s => s.position), ...newStints.map(s => s.position ?? Infinity));
@@ -272,6 +287,8 @@ class Sync {
       .select().maybeSingle();
     for (const p of patches) { const { id, ...patch } = p; await this.updateStint(id, patch, reason); }
     if (newStints.length) await this.db.from('team_stints').insert(newStints);
+    // Gelöschte Stints liegen in stints_before, Rückgängig legt sie wieder an.
+    if (deletes.length) await this.db.from('team_stints').delete().in('id', deletes);
     await this.loadTeam(this.team.id);
     return change ? change.id : true;
   }

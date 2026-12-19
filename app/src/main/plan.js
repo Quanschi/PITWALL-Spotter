@@ -49,10 +49,19 @@ function stintStarts(raceStartMs, stints) {
 
 // Neu planen ab dem Stint nach `idx`, wie „Ist-Rest“ in Pitwall:
 // verbleibende Zeit / Lapzeit = Laps, volle Stints zuerst, der letzte endet mit dem Rennen.
-// Gibt { patches, newStints, dropped } zurück, ohne etwas zu speichern.
-function replanAfter({ team, stints, idx, remainingMinutes, lapTime }) {
+// Ein Stint kommt nur dazu, wenn es wirklich nicht anders geht: Erst wird der laufende Stint
+// bis zur Reichweite verlängert (curSpare Laps), und auf 0 gesetzte Stints (spare) werden wiederverwendet.
+// Gibt { patches, newStints, dropped, added, curExtended } zurück, ohne etwas zu speichern.
+function replanAfter({ team, stints, idx, remainingMinutes, lapTime, spare = [], curSpare = 0 }) {
   const following = stints.slice(idx + 1);
   const maxLaps = computeMaxLapsPerStint(team, lapTime);
+  const cur = stints[idx];
+  let extend = 0;
+  if (maxLaps && remainingMinutes > 0 && lapTime > 0 && cur) {
+    const total = Math.ceil((remainingMinutes * 60) / lapTime);
+    const over = total - following.length * maxLaps;
+    if (over > 0 && over <= curSpare) { extend = over; remainingMinutes -= (extend * lapTime) / 60; }
+  }
   let lapsPlan = [];
   if (remainingMinutes > 0 && lapTime > 0) {
     if (maxLaps) {
@@ -69,29 +78,39 @@ function replanAfter({ team, stints, idx, remainingMinutes, lapTime }) {
     const before = minutes.slice(0, -1).reduce((a, b) => a + b, 0);
     minutes[minutes.length - 1] = Math.max(1, Math.round(remainingMinutes - before));
   }
-  const patches = [], newStints = [], dropped = [];
-  let nextPosition = stints.length ? Math.max(...stints.map(s => s.position)) + 1 : 0;
+  const patches = [], newStints = [], dropped = [], added = [];
+  if (extend) patches.push({ id: cur.id, laps: (cur.laps ?? 0) + extend, duration_minutes: (cur.duration_minutes || 0) + Math.round((extend * lapTime) / 60), laps_increased: true, edited: true });
+  const reuse = spare.slice();
+  let nextPosition = stints.concat(spare).length ? Math.max(...stints.concat(spare).map(s => s.position)) + 1 : 0;
   lapsPlan.forEach((l, k) => {
     if (k < following.length) {
       const s = following[k];
       if (s.laps !== l || s.duration_minutes !== minutes[k]) patches.push({ id: s.id, laps: l, duration_minutes: minutes[k], laps_increased: l > (s.laps ?? 0), edited: true });
+    } else if (reuse.length) {
+      const s = reuse.shift();
+      patches.push({ id: s.id, laps: l, duration_minutes: minutes[k], laps_increased: true, edited: true });
+      added.push({ id: s.id, laps: l, duration_minutes: minutes[k], user_id: s.user_id, driver_name: s.driver_name, spotter_id: s.spotter_id, spotter_name: s.spotter_name });
     } else {
-      newStints.push({ team_id: team.id, position: nextPosition++, laps: l, duration_minutes: minutes[k], laps_increased: true, ist_added: true });
+      const row = { team_id: team.id, position: nextPosition++, laps: l, duration_minutes: minutes[k], laps_increased: true, ist_added: true };
+      newStints.push(row); added.push(row);
     }
   });
   following.slice(lapsPlan.length).forEach(s => {
     if (s.laps !== 0 || s.duration_minutes !== 0) { patches.push({ id: s.id, laps: 0, duration_minutes: 0, edited: true }); dropped.push(s.id); }
   });
-  return { patches, newStints, dropped };
+  return { patches, newStints, dropped, added, curExtended: extend };
 }
 
-// Vorschlag „Plan anpassen“: aktueller Stint bleibt, ab dem nächsten wird mit
-// der gemessenen Lapzeit gerechnet. lapsDoneInStint = Laps im laufenden Stint.
-function proposeReplan({ team, stints, currentIdx, timeRemainingSeconds, avgLap, lapsDoneInStint }) {
+// Vorschlag „Plan anpassen“: ab dem nächsten Stint wird mit der gemessenen Lapzeit gerechnet;
+// der laufende Stint wird nur verlängert, wenn sonst ein Stopp dazukäme. lapsDoneInStint = Laps im laufenden Stint.
+// spare = auf 0 gesetzte Stints nach dem laufenden (werden vor neuen Stints wiederverwendet).
+function proposeReplan({ team, stints, currentIdx, timeRemainingSeconds, avgLap, lapsDoneInStint, spare = [] }) {
   const cur = stints[currentIdx];
   const lapsLeftInStint = Math.max(0, (cur?.laps ?? 0) - lapsDoneInStint);
   const remainingMinutes = Math.max(0, timeRemainingSeconds - lapsLeftInStint * avgLap) / 60;
-  return replanAfter({ team, stints, idx: currentIdx, remainingMinutes, lapTime: avgLap });
+  const maxLaps = computeMaxLapsPerStint(team, avgLap);
+  const curSpare = maxLaps && cur ? Math.max(0, maxLaps - (cur.laps ?? 0)) : 0;
+  return replanAfter({ team, stints, idx: currentIdx, remainingMinutes, lapTime: avgLap, spare, curSpare });
 }
 
 // Drag-and-Drop im Overlay: Fahrer/Spotter wandern mit, Zeit, Laps und Reifen bleiben am Platz.

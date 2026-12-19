@@ -66,8 +66,13 @@ def main(seconds=40):
             tel.mWheel[w].mWear = 0.02 * (s % 25)
             tel.mWheel[w].mTemperature[1] = 273.15 + 85
         # Boxenstopp bei s=20..25, dabei Fahrerwechsel
-        team.mPitState = {20: 1, 21: 2, 22: 3, 23: 3, 24: 4}.get(s, 0)
+        # LMU meldet „steht“ (3) nicht immer – hier nur über die Geschwindigkeit erkennbar.
+        team.mPitState = {20: 1, 21: 2, 22: 2, 23: 2, 24: 4}.get(s, 0)
         team.mInPits = 21 <= s <= 24
+        team.mLocalVel.z = 0.0 if s in (22, 23) else (20.0 if 21 <= s <= 24 else 60.0)
+        # Schaden: ein Einschlag bei s=30 (vorn), bei s=33 mehr (hinten) – soll ein Vorfall bleiben.
+        if s >= 30: tel.mDentSeverity[0] = 1
+        if s >= 33: tel.mDentSeverity[4] = 1
         if s == 23:
             team.mDriverName = b"Ben"
             team.mNumPitstops = 1

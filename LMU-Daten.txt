@@ -1,0 +1,217 @@
+LMU – WAS MAN AUSLESEN KANN (Stand 19.12.2026)
+=============================================
+
+Zwei Quellen, beide nur lesend und nur lokal auf dem eigenen PC:
+  A) Shared Memory "LMU_Data" (Plugin-Schnittstelle, ca. 5x pro Sekunde, im Training schneller)
+  B) Lokale LMU-Seite http://127.0.0.1:6397 (/rest/watch/sessionInfo und /rest/watch/standings, alle 5 s)
+
+Spalten:  Feldname | Typ | Einheit/Format | Beispiel | Wofür / Hinweise
+Markierung:  [*] = Spotter-App nutzt das heute
+             [alle] = auch für fremde Autos echt (Spotter schaut zu)
+             [eigen] = nur echt, wenn dieser PC selbst fährt (sonst Ersatz-/Nullwerte)
+
+
+1. SITZUNG (Shared Memory, ScoringInfo)
+---------------------------------------
+mTrackName [*]               | Text (64)   | Name                         | "Watkins Glen International"
+mSession [*]                 | Ganzzahl    | 0 Testtag, 1–4 Training, 5–8 Quali, 9 Warm-up, 10–13 Rennen | 10
+mCurrentET [*]               | Kommazahl   | Sekunden seit Sitzungsstart  | 5640.0
+mEndET [*]                   | Kommazahl   | Sekunden, Sitzungsende       | 21630.0
+mSessionTimeRemaining [*]    | Kommazahl   | Sekunden Restzeit            | 15990.9
+mMaxLaps                     | Ganzzahl    | Runden (bei Zeitrennen riesig) | 4294967295
+mLapDist                     | Kommazahl   | Meter, Streckenlänge         | 5454.87
+mNumVehicles [*]             | Ganzzahl    | Autos in der Sitzung         | 31
+mGamePhase [*]               | 0–9         | 0 vor Start, 1 Rückkehr Box, 2 Startaufstellung, 3 Formation, 4 Countdown, 5 grün, 6 Full Course Yellow, 7 Unterbrechung, 8 vorbei, 9 Pause | 5
+mYellowFlagState             | -1–7        | Gelbphase-Stufe              | 0
+mSectorFlag[3]               | je Sektor   | Gelb pro Sektor              | [0,0,1]
+mStartLight / mNumRedLights  | Ganzzahl    | Startampel                   | 5
+mInRealtime [*]              | ja/nein     | im Auto (nicht im Menü)      | true
+mPlayerName [*]              | Text (32)   | Name am PC                   | "Arved Gruen"
+mDarkCloud / mRaining        | 0–1         | Bewölkung / Regen            | 0.0
+mAmbientTemp / mTrackTemp    | Kommazahl   | °C Luft / Strecke            | 27.0 / 45.8
+mWind                        | x,y,z       | m/s                          | {0,0,0}
+mMin/Max/AvgPathWetness      | 0–1         | Nässe der Ideallinie         | 0.0
+mGameMode [*]                | Ganzzahl    | Spielmodus                   | 2
+mServerName [*]              | Text (32)   | Servername                   | ""
+mMaxPlayers                  | Ganzzahl    |                              | 34
+mStartET                     | Kommazahl   | Sekunden                     | 30.0
+mTimeOfDay                   | Kommazahl   | Tageszeit im Spiel           |
+mIsFixedSetup                | ja/nein     | Fixed Setup                  |
+mTrackGripLevel              | Stufe       | Grip der Strecke             |
+mCloudCoverage               | Stufe       | Wolken                       |
+mTrackLimitsStepsPerPenalty / PerPoint | Zahl | Track-Limits-Regel         |
+
+
+2. JEDES AUTO – WERTUNG (Shared Memory, VehicleScoring)  [alle]
+---------------------------------------------------------------
+mID [*]                      | Ganzzahl    | Slot-Nummer                  | 15
+mDriverName [*]              | Text (32)   | aktueller Fahrer             | "Tobias Lauterbach"
+mVehicleName [*]             | Text (64)   | Auto + Startnummer           | "BMW GT3 Custom Team 2026 #47"
+mVehicleClass [*]            | Text (32)   | Klasse                       | "GT3"
+mPitGroup                    | Text (24)   | Teamname                     | "Group99"
+mTotalLaps [*]               | Ganzzahl    | fertige Runden               | 157
+mSector                      | 0–2         | aktueller Sektor (0 = S3)    | 1
+mFinishStatus                | 0–3         | 0 –, 1 im Ziel, 2 DNF, 3 DQ  | 0
+mLapDist                     | Kommazahl   | Meter in der Runde           | 2310.4
+mPathLateral / mTrackEdge    | Kommazahl   | Meter seitlich / Streckenrand |
+mBestLapTime [*]             | Kommazahl   | Sekunden (-1 = keine)        | 107.488
+mLastLapTime [*]             | Kommazahl   | Sekunden (-1 = keine/ungültig) | 107.943
+mBest/Last/CurSector1/2      | Kommazahl   | Sekunden (kumuliert S1, S1+S2) | 33.21 / 71.80
+mBestLapSector1/2            | Kommazahl   | Sektoren der besten Runde    |
+mNumPitstops [*]             | Ganzzahl    | Stopps bisher                | 4
+mNumPenalties [*]            | Ganzzahl    | offene Strafen               | 0
+mIsPlayer [*]                | ja/nein     | Auto dieses PCs              | true
+mControl [*]                 | -1–3        | 0 Spieler, 1 KI, 2 remote, 3 Replay | 2
+mInPits [*]                  | ja/nein     | in der Boxengasse            | false
+mPlace [*]                   | Ganzzahl    | Platz gesamt                 | 20
+mTimeBehindNext / Leader     | Kommazahl   | Sekunden Abstand             | 1.84
+mLapsBehindNext / Leader     | Ganzzahl    | Runden Abstand               | 0
+mLapStartET [*]              | Kommazahl   | Sitzungszeit beim Rundenstart | 18432.6
+mPos / mLocalVel / mLocalAccel | x,y,z     | Meter, m/s, m/s²             |
+mOri / mLocalRot             | Matrix/Vektor | Ausrichtung, Drehung       |
+mHeadlights                  | ja/nein     | Licht an                     |
+mPitState [*]                | 0–5         | 0 nichts, 1 angefragt, 2 fährt rein, 3 steht, 4 fährt raus, 5 Garage (5 nur so beobachtet) | 3
+mServerScored                | ja/nein     |                              |
+mIndividualPhase             | wie GamePhase, pro Auto |                     |
+mQualification               | Ganzzahl    | Startplatz                   | 12
+mTimeIntoLap [*]             | Kommazahl   | Sekunden in der laufenden Runde | 54.3
+mEstimatedLapTime [*]        | Kommazahl   | Sekunden, Schätzung          | 108.2
+mFlag [*] / mUnderYellow [*] | Zahl / ja-nein | Flagge fürs Auto, Gelb    | 0 / false
+mCountLapFlag                | 0–2         | Runde zählt / Zeit zählt     |
+mInGarageStall [*]           | ja/nein     | in der Garage                | false
+mUpgradePack                 | 16 Byte     | Upgrades                     |
+mPitLapDist                  | Kommazahl   | Meter, Lage der Box          |
+mSteamID                     | Zahl        | Steam-Kennung                |
+mVehFilename                 | Text        | Fahrzeugdatei                |
+mAttackMode                  | Zahl        | (nur Formel E/Hypercar-Modus) |
+mFuelFraction [*]            | 0–255       | Tank in 255-teln (255 = voll) | 95 ≈ 37 %
+mDRSState                    | ja/nein     |                              |
+
+
+3. JEDES AUTO – TELEMETRIE (Shared Memory, TelemInfo)
+-----------------------------------------------------
+Für das eigene Auto alles echt. Für fremde Autos sind nur Position, Runde, Schaden
+(mDentSeverity) und teils Reifenmischung echt – Sprit/Reifen/Druck sind dort Ersatzwerte.
+
+mID [*]                      | Ganzzahl    | Slot                         | 15
+mDeltaTime / mElapsedTime [*]| Kommazahl   | Sekunden                     |
+mLapNumber [*]               | Ganzzahl    | laufende Runde               | 158
+mLapStartET [*]              | Kommazahl   | Sekunden                     |
+mVehicleName / mTrackName [*]| Text        |                              |
+mPos [*] / mLocalVel [*] / mLocalAccel | x,y,z | Meter / m/s / m/s²       | Geschwindigkeit = Länge von mLocalVel
+mOri / mLocalRot / mLocalRotAccel | Vektoren | Ausrichtung              |
+mGear [*]                    | -1–8        | -1 R, 0 N                    | 4
+mEngineRPM [*] / mEngineMaxRPM | U/min     |                              | 7420
+mEngineWaterTemp / mEngineOilTemp | °C     |                              | 88 / 102
+mClutchRPM                   | U/min       |                              |
+mUnfilteredThrottle/Brake/Steering/Clutch [*] | 0–1, Lenkung -1–1 | Rohwerte vom Lenkrad |
+mFilteredThrottle/Brake/Steering/Clutch | 0–1 | nach Fahrhilfen         |
+mSteeringShaftTorque         | Nm          | Lenkmoment                   |
+mFront3rd/Rear3rdDeflection  | Meter       | Third Spring                 |
+mFrontWingHeight / mFrontRideHeight / mRearRideHeight | Meter | Fahrhöhe |
+mDrag / mFrontDownforce / mRearDownforce | Newton | Aero                 |
+mFuel [*] [eigen]            | Kommazahl   | Liter                        | 33.7
+mFuelCapacity [*] [eigen]    | Kommazahl   | Liter Tankgröße              | 90.0
+mScheduledStops [*]          | Zahl        | geplante Stopps (Pitmenü)    | 0
+mOverheating [*]             | ja/nein     | Motor überhitzt              | false
+mDetached [*]                | ja/nein     | Teile abgefallen             | false
+mHeadlights                  | ja/nein     |                              |
+mDentSeverity[8] [*] [alle]  | je 0/1/2    | 8 Stellen ums Auto: vorn, vorn-rechts, rechts, hinten-rechts, hinten, hinten-links, links, vorn-links; 0 heil, 1 leicht, 2 stark | [1,1,0,1,0,0,0,0]
+mLastImpactET [*]            | Kommazahl   | Sekunden, letzter Einschlag  | 18511.2
+mLastImpactMagnitude [*]     | Kommazahl   | Stärke                       | 3120
+mLastImpactPos               | x,y,z       | Meter                        |
+mEngineTorque                | Nm          |                              |
+mCurrentSector [*]           | Zahl        | Sektor, oberstes Bit = in der Boxengasse |
+mSpeedLimiter / Available / Active | Zahl/ja-nein | Pit-Limiter           |
+mMaxGears                    | Zahl        |                              | 6
+mFront/RearTireCompoundIndex | Zahl        | Mischung als Nummer          | 1
+mFront/RearTireCompoundName [*] | Text (18) | Mischung                   | "Medium"
+mFront/RearFlapActivated, mRearFlapLegalStatus | DRS              |
+mIgnitionStarter             | 0–2         | Zündung                      |
+mAntiStallActivated          | ja/nein     |                              |
+mRearBrakeBias               | 0–1         | Bremsbalance hinten          | 0.44
+mTurboBoostPressure          | Pascal      |                              |
+mPhysicalSteeringWheelRange / mVisualSteeringWheelRange | Grad |          | 540
+mDeltaBest                   | Sekunden    | Delta zur besten Runde       | -0.31
+mBatteryChargeFraction [*]   | 0–1         | Hybrid-Batterie              | 0.62
+mElectricBoostMotorTorque / RPM / Temperature / WaterTemperature / State | Hybrid |
+mLapInvalidated [*]          | ja/nein     | Runde ungültig               | false
+mABSActive / mTCActive       | ja/nein     | greift gerade                |
+mTC / mTCMax / mTCSlip / mTCCut / mABS / mMotorMap / mMigration (+Max) | Stufen | Einstellungen im Auto | TC 4 / 11
+mFrontAntiSway / mRearAntiSway (+Max) | Stufe | Stabi                    |
+mLiftAndCoastProgress        | 0–255       | Lift & Coast-Anzeige         |
+mTrackLimitsSteps            | Zahl        | Track-Limits-Punkte          | 2
+mWiperState                  | Stufe       | Scheibenwischer              |
+mRegen                       | kW          | Rekuperation                 |
+mSoC                         | 0–1         | Batterie-Ladestand           |
+mVirtualEnergy [*]           | 0–1         | VE (0.45 = 45 %)             | 0.45
+mTimeGapCarAhead / Behind    | Sekunden    | Abstand zum Auto vor/hinter  | 1.2
+mTimeGapPlaceAhead / Behind  | Sekunden    | Abstand nach Platz           |
+mVehicleModel                | Text (30)   | Modell                       | "BMW M4 GT3"
+mVehicleClass / mVehicleChampionship | Zahl | Klasse als Nummer          |
+
+
+4. REIFEN JE RAD (in TelemInfo, Reihenfolge VL, VR, HL, HR)  [eigen]
+--------------------------------------------------------------------
+mSuspensionDeflection        | Meter       | Federweg                     |
+mRideHeight                  | Meter       | Fahrhöhe am Rad              |
+mSuspForce                   | Newton      |                              |
+mBrakeTemp                   | °C          | Bremsscheibe                 | 420
+mBrakePressure               | 0–1         |                              |
+mRotation                    | rad/s       | Raddrehung                   |
+mLateral/LongitudinalPatchVel, mLateral/LongitudinalGroundVel | m/s | Schlupf |
+mCamber / mToe               | rad         | Sturz / Spur                 |
+mLateralForce / mLongitudinalForce / mTireLoad | Newton |               |
+mGripFract                   | 0–1         | Anteil am Grip-Limit         |
+mPressure [*]                | kPa         | Reifendruck                  | 175
+mTemperature[3] [*]          | Kelvin      | Lauffläche links/Mitte/rechts (minus 273,15 = °C) | [345.2, 343.1, 341.0] = 72/70/68 °C
+mWear [*]                    | 0–1         | 1 = neu, 0 = abgefahren      | 0.84 = 84 %
+mTerrainName / mSurfaceType  | Text / Zahl | Untergrund (Asphalt, Kerb, Gras) |
+mFlat [*] / mDetached [*]    | ja/nein     | platt / Rad ab               |
+mStaticUndeflectedRadius     | cm          |                              |
+mVerticalTireDeflection      | Meter       |                              |
+mWheelYLocation              | Meter       |                              |
+mTireCarcassTemperature      | Kelvin      | Karkasse (innen, träge)      | 355 = 82 °C
+mTireInnerLayerTemperature[3]| Kelvin      | Innenschicht links/Mitte/rechts |
+mOptimalTemp                 | Kelvin      | Wohlfühltemperatur der Mischung |
+mCompoundIndex / mCompoundType | Zahl      | Mischung                     |
+
+
+5. ALLGEMEIN (Shared Memory, Generic)
+-------------------------------------
+gameVersion [*]              | Zahl        | Spielversion                 | 15000
+FFBTorque                    | Kommazahl   | Force Feedback               |
+mWidth / mHeight / mRefreshRate | Pixel/Hz | Spielfenster                 | 2560 / 1440 / 144
+mWindowed [*]                | 0/1         | 0 = Vollbild (Overlay unsichtbar) | 1
+mOptionsLocation / mOptionsPage | Zahl/Text | wo man im Menü ist          |
+paths (userData, playerProfile, pluginsFolder …) | Text | Ordnerpfade     |
+
+
+6. LOKALE LMU-SEITE /rest/watch/sessionInfo
+-------------------------------------------
+trackName, session ("PRACTICE1", "RACE1" …), gamePhase (5), currentEventTime / endEventTime / startEventTime (Sekunden),
+maxTime (21600 = 6 h), timeRemainingInGamePhase (15990.9), raceCompletion.timeCompletion (0.26 = 26 %),
+ambientTemp / trackTemp (°C), raining, darkCloud, Min/Max/averagePathWetness, windSpeed {velocity,x,y,z},
+numberOfVehicles / numberOfPlayers / maxPlayers, lapDistance (m), maximumLaps, yellowFlagState ("NONE"),
+sectorFlag (["UNKNOWN", …]), numRedLights, playerName, serverName, serverPort, passwordProtected, gameMode, inRealtime
+
+
+7. LOKALE LMU-SEITE /rest/watch/standings (ein Eintrag pro Auto)  [alle]
+------------------------------------------------------------------------
+slotID [*] (15), carNumber [*] ("47"), driverName [*], fullTeamName [*], vehicleName [*], vehicleFilename, carClass [*] ("GT3"), carId,
+position (20), qualification [*] (Startplatz), lapsCompleted (157), lapDistance (m), sector, lapStartET, timeIntoLap, estimatedLapTime,
+lastLapTime / bestLapTime (s), last/current/bestSectorTime1/2, bestLapSectorTime1/2 (s),
+timeBehindNext / timeBehindLeader / timeBehindClassLeader (s), lapsBehindNext / lapsBehindLeader / lapsBehindClassLeader,
+pitState ("NONE", "REQUEST", "ENTERING", "STOPPED", "EXITING"), pitting (ja/nein), pitstops (Anzahl), pitGroup, pitLapDistance,
+inGarageStall, penalties [*] (offene Strafen), veFraction [*] (0–1, VE auch für fremde Autos), fuelFraction (0–1),
+finishStatus, flag, underYellow, countLapFlag, inControl, player [*], hasFocus [*] (Kamera zeigt auf dieses Auto), focus,
+carPosition {x,y,z}, carVelocity (m/s), carAcceleration, pathLateral, trackEdge, headlights, drsActive, attackMode, serverScored, steamID, upgradePack, gamePhase
+
+
+HINWEISE
+--------
+- Tankstand fremder Autos nur grob (mFuelFraction / fuelFraction), Liter nur vom eigenen Auto.
+- Reifen (Verschleiß, Temperatur, Druck) gibt es nur vom Fahrer-PC; der Spotter bekommt sie per Pitwall-Live-Kanal alle 5 s.
+- Temperaturen im Shared Memory sind Kelvin, nicht °C.
+- Zeiten sind Sekunden als Kommazahl; -1 heißt "noch keine".
+- LMU verbietet Stat-Tracker (04.11.): nur lesen, nur lokal, nur das Teamauto auswerten.

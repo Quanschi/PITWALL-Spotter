@@ -22,7 +22,7 @@ VS = ["mID","mDriverName","mVehicleName","mTotalLaps","mFinishStatus","mBestLapT
       "mNumPitstops","mNumPenalties","mIsPlayer","mControl","mInPits","mPlace","mVehicleClass",
       "mTimeBehindNext","mLapStartET","mPitState","mTimeIntoLap","mEstimatedLapTime","mFlag",
       "mUnderYellow","mInGarageStall","mFuelFraction","mLapDist",
-      "mSector","mLastSector1","mLastSector2","mCurSector1","mCurSector2","mBestSector1","mBestSector2"]
+      "mSector","mLastSector1","mLastSector2","mCurSector1","mCurSector2","mBestSector1","mBestSector2","mLocalVel"]
 SI = ["mTrackName","mSession","mCurrentET","mEndET","mNumVehicles","mGamePhase","mInRealtime",
       "mPlayerName","mGameMode","mSessionTimeRemaining","mServerName"]
 TI = ["mID","mLapNumber","mFuel","mFuelCapacity","mDentSeverity","mLastImpactET","mLastImpactMagnitude",
@@ -30,7 +30,7 @@ TI = ["mID","mLapNumber","mFuel","mFuelCapacity","mDentSeverity","mLastImpactET"
       "mOverheating","mDetached","mScheduledStops","mVehicleName","mWheel",
       "mElapsedTime","mLapStartET","mPos","mLocalVel","mGear","mEngineRPM",
       "mUnfilteredThrottle","mUnfilteredBrake","mUnfilteredSteering","mLapInvalidated","mCurrentSector","mTrackName"]
-TW = ["mPressure","mTemperature","mWear","mFlat","mDetached","mTireCarcassTemperature","mCompoundIndex"]
+TW = ["mPressure","mTemperature","mWear","mFlat","mDetached","mTireCarcassTemperature","mCompoundIndex","mOptimalTemp"]
 
 L = S.LMUData
 layout = {

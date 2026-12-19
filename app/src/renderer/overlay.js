@@ -58,7 +58,8 @@ function render() {
   const keep = saveInputs();
   const st = S.settings;
   $root.style.transform = `scale(${(st.scale || 100) / 100})`;
-  const fixedH = st.overlayHeight && st.overlayHeight !== 'jetzt';
+  // Eingeklappt: nur der Kopf, auch der Hintergrund schrumpft mit (keine feste Höhe).
+  const fixedH = st.overlayHeight && st.overlayHeight !== 'jetzt' && !ui.collapsed;
   const h = fixedH ? (st.overlayHeight === 'full' ? window.screen.availHeight / ((st.scale || 100) / 100) - 24 : Number(st.overlayHeight)) : null;
   const ev = S.event || {};
   const sub = [ev.name || ev.track, S.team && S.team.name, S.live && S.live.carNumber ? '#' + S.live.carNumber : (S.team && S.team.car_number ? '#' + S.team.car_number : ''), S.live && S.live.carClass].filter(Boolean).join(' · ');
@@ -189,7 +190,9 @@ function renderJetzt() {
     html += `<div class="tile" style="padding:10px"><div class="lbl">Reifen · ${esc(d.tyres[0].compound || '')}</div>
       <div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;margin-top:6px">${d.tyres.map((w, k) => {
         const wc = w.wear < 50 ? '#E85C4A' : w.wear < 70 ? '#FFB020' : '#22c55e';
-        const tc = w.temp < 75 ? '#6E9FDB' : w.temp > 95 ? '#E85C4A' : '#22c55e';
+        // Kalt/heiß gemessen an der Wohlfühltemperatur der Mischung (±10 °C), sonst 75–95 °C.
+        const lo = w.optimal != null ? w.optimal - 10 : 75, hi = w.optimal != null ? w.optimal + 10 : 95;
+        const tc = w.temp < lo ? '#6E9FDB' : w.temp > hi ? '#E85C4A' : '#22c55e';
         return `<div style="display:flex;flex-direction:column;align-items:center;gap:1px"><span class="mono" style="font-size:10px;color:var(--muted)">${CORNERS[k][1]}</span>
           <div style="position:relative;width:58px;height:58px" role="img" aria-label="${CORNERS[k][2]}: ${w.wear} %, ${w.temp} °C"><svg aria-hidden="true" width="58" height="58" viewBox="0 0 58 58" style="position:absolute;inset:0"><circle cx="29" cy="29" r="26" fill="none" stroke="${tc}" stroke-width="3"/><circle cx="29" cy="29" r="19" fill="#111317" stroke="#2E333C" stroke-width="5"/><circle cx="29" cy="29" r="19" fill="none" stroke="${wc}" stroke-width="5" stroke-linecap="round" stroke-dasharray="${(C19 * w.wear / 100).toFixed(1)} ${C19.toFixed(1)}" transform="rotate(-90 29 29)"/></svg>
           <div class="mono" style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:700;color:${wc}">${w.wear}%</div></div>
@@ -236,22 +239,39 @@ function renderBox() {
   const lapsIn = S.lapsInStint ?? 0;
   const planned = cur ? cur.laps || 0 : 0;
   const next = i != null ? list[i + 1] : null;
-  const stops = list.map((s, k) => ({ s, k })).filter(x => x.k > 0 && x.s.pit_seconds != null).reverse();
-  const total = stops.reduce((a, x) => a + Number(x.s.pit_seconds), 0);
+  // Alle Stopps bis jetzt (Stint k beginnt mit Stopp k), auch ohne gemessene Standzeit.
+  const stops = list.map((s, k) => ({ s, k })).filter(x => x.k > 0 && i != null && x.k <= i).reverse();
+  const timed = stops.filter(x => x.s.pit_seconds != null);
+  const total = timed.reduce((a, x) => a + Number(x.s.pit_seconds), 0);
   const tires = s => { const t = s.tires_actual; if (!t) return ''; const n = CORNERS.filter(([k]) => t[k]).length; return n ? (n === 4 ? '4× ' : n + '× ') + (t.fl || t.rl || t.fr || t.rr) + ' neu' : 'Reifen bleiben'; };
+  // Box spätestens: VE/Sprit reichen nicht bis zum geplanten Stopp.
+  const planIn = Math.max(0, planned - lapsIn);
+  const forced = L.forcedLeft != null && L.forcedLeft < planIn;
+  const boxIn = forced ? L.forcedLeft : planIn;
+  const pitting = L.inPits && L.pitState !== 'garage';
+  // VE und Sprit für den nächsten Stint: geplante Laps × Verbrauch pro Lap, aufgerundet, höchstens 100 %.
+  const need = (label, per) => {
+    per = Number(per) || null;
+    if (!next || !per || !next.laps) return '';
+    const n = Math.ceil(next.laps * per), short = n > 100;
+    return `<div style="display:flex;justify-content:space-between;gap:10px;font-size:13px"><span style="color:var(--muted)">${label}</span><span style="font-weight:600;${short ? 'color:var(--red)' : ''}"><span class="mono">${short ? 100 : n} %</span> <span style="color:var(--muted);font-weight:400">· ${short ? 'reicht ' + Math.floor(100 / per) + ' von ' + next.laps + ' L' : next.laps + ' L × ' + per.toFixed(2).replace('.', ',') + ' %'}</span></span></div>`;
+  };
   return `<div class="layer">
-    <div><div class="lbl" style="margin-bottom:8px">Boxenstatus · live</div><div class="steps">${steps.map(([k, l]) => `<div class="${L.pitState === k ? 'on' : ''}">${l}</div>`).join('')}</div></div>
-    ${next ? `<div class="tile" style="padding:12px;display:flex;flex-direction:column;gap:8px">
+    <div><div class="lbl" style="margin-bottom:8px">Boxenstatus · live</div><div class="steps">${steps.map(([k, l]) => `<div class="${L.pitState === k ? 'on' : ''}">${l}</div>`).join('')}</div>
+      ${L.standingFor != null ? `<div style="display:flex;align-items:baseline;gap:8px;margin-top:8px"><span class="lbl" style="flex:1">Steht</span><span class="mono" style="font-size:22px;font-weight:700;color:var(--amber)">${f1(L.standingFor)} s</span></div>` : ''}</div>
+    ${next && !pitting ? `<div class="tile" style="padding:12px;display:flex;flex-direction:column;gap:8px">
       <div style="display:flex;justify-content:space-between;align-items:baseline"><div class="lbl">Nächster Stopp · Stopp ${(L.stops ?? 0) + 1}</div><div class="mono" style="font-size:13px;font-weight:700">~${hhmm(startOf(next))}</div></div>
-      <div style="display:flex;align-items:baseline;gap:8px"><span class="mono" style="font-size:22px;font-weight:700;color:var(--amber);line-height:1">in ${f1(Math.max(0, planned - lapsIn))} L</span><span style="flex:1"></span><span class="mono" style="font-size:12px;color:var(--muted)">L ${f1(lapsIn)} / ${planned}</span></div>
+      <div style="display:flex;align-items:baseline;gap:8px"><span class="mono" style="font-size:22px;font-weight:700;color:${forced ? 'var(--red)' : 'var(--amber)'};line-height:1">in ${f1(boxIn)} L</span><span style="flex:1"></span><span class="mono" style="font-size:12px;color:var(--muted)">L ${f1(lapsIn)} / ${planned}</span></div>
+      ${forced && L.boxByLap != null ? `<div style="font-size:12px;color:var(--red)">spätestens Lap ${L.boxByLap}</div>` : ''}
       <div role="progressbar" aria-label="Stint bis zum nächsten Stopp" aria-valuemin="0" aria-valuemax="${planned}" aria-valuenow="${lapsIn}" style="height:6px;border-radius:3px;background:var(--line);overflow:hidden"><div style="width:${planned ? Math.min(100, lapsIn / planned * 100) : 0}%;height:100%;border-radius:3px;background:var(--amber)"></div></div>
       <div style="height:1px;background:var(--line);margin:2px 0"></div>
       <div style="display:flex;justify-content:space-between;gap:10px;font-size:13px"><span style="color:var(--muted)">Fahrer</span><span style="font-weight:600">${esc(driverName(S, next))}</span></div>
       <div style="display:flex;justify-content:space-between;gap:10px;font-size:13px"><span style="color:var(--muted)">Reifen</span><span style="font-weight:600">${(() => { const n = CORNERS.filter(([k]) => next['tire_' + k]).length; return n ? n + '× ' + (next.tire_fl || next.tire_rl || next.tire_fr || next.tire_rr) : 'kein Wechsel'; })()}</span></div>
+      ${need('VE', L.vePerLap)}${need('Sprit', L.fuelPerLap)}
     </div>` : ''}
     <div><div class="lbl" style="margin-bottom:6px">Letzte Stopps</div>
-      ${stops.length ? stops.slice(0, 5).map(x => `<div style="display:grid;grid-template-columns:24px 1fr auto;gap:8px;font-size:12px;padding:6px 0;border-bottom:1px solid var(--panel2)"><span class="mono" style="color:var(--muted)">${x.k}</span><span class="ell">${esc([tires(x.s), driverName(S, list[x.k - 1]) !== driverName(S, x.s) ? driverName(S, list[x.k - 1]) + ' → ' + driverName(S, x.s) : ''].filter(Boolean).join(' · ') || '–')}</span><span class="mono">${secs(x.s.pit_seconds)}</span></div>`).join('') : '<div style="font-size:12px;color:var(--muted)">–</div>'}
-      ${stops.length ? `<div style="font-size:12px;color:var(--muted);margin-top:6px">Boxenzeit gesamt ${mmss(total)} · Ø ${secs(total / stops.length)}${S.team && S.team.pit_delta_seconds ? ' · Plan ' + Math.round(S.team.pit_delta_seconds) + ' s' : ''}</div>` : ''}
+      ${stops.length ? stops.map(x => `<div style="display:grid;grid-template-columns:24px 1fr auto;gap:8px;font-size:12px;padding:6px 0;border-bottom:1px solid var(--panel2)"><span class="mono" style="color:var(--muted)">${x.k}</span><span class="ell">${esc([hhmm(startOf(x.s)), tires(x.s), driverName(S, list[x.k - 1]) !== driverName(S, x.s) ? driverName(S, list[x.k - 1]) + ' → ' + driverName(S, x.s) : ''].filter(Boolean).join(' · '))}</span><span class="mono">${x.s.pit_seconds != null ? secs(x.s.pit_seconds) : '–'}</span></div>`).join('') : '<div style="font-size:12px;color:var(--muted)">–</div>'}
+      ${timed.length ? `<div style="font-size:12px;color:var(--muted);margin-top:6px">Boxenzeit gesamt ${mmss(total)} · Ø ${secs(total / timed.length)}${S.team && S.team.pit_delta_seconds ? ' · Plan ' + Math.round(S.team.pit_delta_seconds) + ' s' : ''}</div>` : ''}
     </div></div>`;
 }
 
@@ -292,7 +312,7 @@ function renderPlan() {
         <span class="mono" style="font-size:12px;color:var(--muted);text-align:right;white-space:nowrap">${laps}</span>
         <span class="tdots" role="img" aria-label="${CORNERS.map(([c, , nm]) => nm + ': ' + (s['tire_' + c] || 'kein Wechsel')).join(', ')}">${dots}</span>
         <span class="grip" aria-hidden="true" style="opacity:${canDrag ? 1 : 0}">${'<i></i>'.repeat(6)}</span>
-      </button>${open ? renderStintEdit(s, canEdit && !locked[s.id]) : ''}</div>`;
+      </button>${open ? renderStintEdit(s, canEdit && !locked[s.id], canEdit && k > curPos && !locked[s.id]) : ''}</div>`;
   }).join('');
   return `<div style="padding:8px 4px 10px"><div class="lbl" style="display:grid;grid-template-columns:20px 4px 1fr 46px 62px 22px 12px;gap:7px;padding:0 12px 6px"><span>#</span><span></span><span>Fahrer</span><span>Start</span><span style="text-align:right">L</span><span></span><span></span></div>${rows}
     ${ui.moved ? `<div class="undo" role="status"><span style="flex:1">${esc(ui.moved.text)}</span><button class="btn" data-act="undomove" style="min-height:28px">Rückgängig</button></div>` : ''}</div>`;
@@ -308,7 +328,7 @@ function tireBudget() {
   return total - quali - used;
 }
 
-function renderStintEdit(s, canEdit) {
+function renderStintEdit(s, canEdit, canDelete) {
   const people = (S.members || []).map(m => m);
   const dis = canEdit ? '' : 'disabled';
   const set = { fl: s.tire_fl || '', fr: s.tire_fr || '', rl: s.tire_rl || '', rr: s.tire_rr || '' };
@@ -325,7 +345,8 @@ function renderStintEdit(s, canEdit) {
       <span style="background:var(--line)"></span>
       <div style="display:flex;flex-direction:column;gap:4px;min-width:0"><div style="display:flex;gap:6px;flex-wrap:wrap">${['Soft', 'Medium', 'Hard', 'Wet', ''].map(nm => `<button type="button" class="comp" title="${nm || 'Kein Wechsel'}" aria-label="${nm || 'Kein Wechsel'}${nm === 'Wet' ? ', unbegrenzt' : ''}" data-act="tset" data-id="${s.id}" data-v="${nm}" ${dis}><span class="c" style="background:${TC[nm] || 'transparent'};color:${nm ? '#111317' : '#8B9099'};box-shadow:${TC[nm] ? 'none' : 'inset 0 0 0 1.5px #8B9099'}${cur === nm ? ',0 0 0 2px #1B1E24,0 0 0 4px #A78BFA' : ''}">${SHORT[nm] || '–'}</span><span class="mono" style="font-size:10px;color:${nm === 'Wet' ? '#3B82C4' : '#8B9099'}">${nm === 'Wet' ? '∞' : '·'}</span></button>`).join('')}</div>
         <label style="display:flex;align-items:center;gap:4px;font-size:10px;color:var(--muted);margin-top:auto"><input type="checkbox" data-act="quali" data-id="${s.id}" ${s.tires_from_quali ? 'checked' : ''} ${dis} style="width:12px;height:12px;accent-color:#FFB020;margin:0">aus dem Quali-Satz</label></div>
-    </div></div>`;
+    </div>
+    ${canDelete ? `<button type="button" class="btn danger" data-act="delstint" data-id="${s.id}">Stint löschen</button>` : ''}</div>`;
 }
 
 // ---------- Vorfälle ----------
@@ -333,7 +354,11 @@ function renderIncidents() {
   const cur = curStint();
   const list = S.incidents || [];
   const mine = list.filter(i => !cur || i.stint_id === cur.id).slice().reverse();
-  const older = list.filter(i => cur && i.stint_id !== cur.id).slice().reverse().slice(0, 3);
+  // Ganze Historie: alle früheren Vorfälle, nach Stint gruppiert, neueste zuerst.
+  const all = stintsP();
+  const groups = all.map((s, k) => ({ s, k, items: list.filter(i => i.stint_id === s.id && (!cur || s.id !== cur.id)).slice().reverse() }))
+    .filter(g => g.items.length).reverse();
+  const loose = cur ? list.filter(i => !i.stint_id || !all.some(s => s.id === i.stint_id)).slice().reverse() : [];
   const comments = (S.comments || []).filter(c => cur && c.stint_id === cur.id && !c.incident_id).slice().reverse();
   const canEdit = S.isMember;
   const kinds = ['Kontakt', 'Dreher', 'Abflug', 'Strafe', 'Technik', 'Sonstiges'];
@@ -355,10 +380,11 @@ function renderIncidents() {
   return `<div class="layer">
     <div style="display:flex;align-items:center;gap:8px"><div class="lbl" style="flex:1">${cur ? 'Stint ' + ((curIdx() ?? 0) + 1) + ' · ' : ''}${mine.length} Vorfälle</div>${canEdit ? `<button type="button" class="btn danger" data-act="newinc">+ Vorfall melden</button>` : ''}</div>
     ${mine.map((v, k) => card(v, k === 0 && Date.now() - new Date(v.occurred_at).getTime() < 10 * 60000)).join('')}
-    ${older.map(v => card(v, false)).join('')}
     <div class="lbl" style="margin-top:2px">Kommentare</div>
     ${comments.map(c => `<div class="card" style="gap:3px;padding:8px 10px"><div style="display:flex;align-items:center;gap:8px;font-size:11px"><span class="dot" style="background:${colorFor(S, c.user_id)}"></span><span style="font-weight:600">${esc(nameOf(S, c.user_id, ''))}</span><span class="mono" style="color:var(--muted);margin-left:auto">${hhmm(new Date(c.created_at).getTime())}</span></div><div style="font-size:12px;line-height:1.4">${esc(c.body)}</div></div>`).join('')}
     ${canEdit && cur ? `<input type="text" data-key="note" data-act="stintcomment" data-stint="${cur.id}" aria-label="Kommentar zum Stint" placeholder="Kommentar zu Stint ${(curIdx() ?? 0) + 1}…">` : ''}
+    ${groups.map(g => `<div class="lbl" style="margin-top:4px">Stint ${g.k + 1} · ${esc(driverName(S, g.s))} · ${g.items.length}</div>${g.items.map(v => card(v, false)).join('')}`).join('')}
+    ${loose.length ? `<div class="lbl" style="margin-top:4px">Ohne Stint · ${loose.length}</div>${loose.map(v => card(v, false)).join('')}` : ''}
   </div>`;
 }
 
@@ -372,14 +398,18 @@ function renderFix() {
   let t = S.starts[(S.stints || []).findIndex(s => s.id === (list[p.fromIdx] || {}).id)] || Date.now();
   const rows = [];
   const changed = Object.fromEntries(p.patches.map(x => [x.id, x]));
-  list.slice(p.fromIdx).forEach((s, k) => {
+  // Wird der laufende Stint verlängert, steht er mit in der Liste.
+  const from = p.curExtended ? p.fromIdx - 1 : p.fromIdx;
+  if (p.curExtended) t = S.starts[(S.stints || []).findIndex(s => s.id === (list[from] || {}).id)] || t;
+  list.slice(from).forEach((s, k) => {
     const n = changed[s.id];
     const newLaps = n ? n.laps : s.laps, newMin = n ? n.duration_minutes : s.duration_minutes;
     const oldStart = S.starts[(S.stints || []).findIndex(x => x.id === s.id)];
-    rows.push({ n: p.fromIdx + k + 1, s, who: driverName(S, s) + ' · ' + spotterName(S, s), oldT: oldStart, newT: t, oldL: s.laps, newL: newLaps, drop: newLaps === 0 });
+    rows.push({ n: from + k + 1, s, who: driverName(S, s) + ' · ' + spotterName(S, s), oldT: oldStart, newT: t, oldL: s.laps, newL: newLaps, drop: newLaps === 0 });
     t += (newMin || 0) * 60000;
   });
-  p.newStints.forEach((s, k) => { rows.push({ n: list.length + k + 1, s, who: 'offen', oldT: null, newT: t, oldL: null, newL: s.laps, isNew: true }); t += s.duration_minutes * 60000; });
+  const added = p.added || p.newStints;
+  added.forEach((s, k) => { rows.push({ n: list.length + k + 1, s, who: s.driver_name ? driverName(S, s) : 'offen', oldT: null, newT: t, oldL: null, newL: s.laps, isNew: true }); t += s.duration_minutes * 60000; });
   const incident = S.hint && S.hint.kind === 'incident';
   const reason = incident ? S.hint.text : `Ø der letzten ${S.settings.replanCleanLaps || 5} sauberen Laps ${lapT(p.avgLap).slice(0, -2)} statt ${lapT(p.planned).slice(0, -2)} (${p.avgLap < (p.planned || p.avgLap) ? '−' : '+'}${Math.abs(p.avgLap - (p.planned || p.avgLap)).toFixed(1).replace('.', ',')} s)`;
   const opts = [['replan', 'Neu rechnen', 'empfohlen', 'Startzeiten und Laps ab dem nächsten Stint mit der gemessenen Lapzeit'], ['wait', incident ? 'Weiterfahren' : 'Abwarten', '', incident ? 'Plan bleibt' : 'weiter messen']];
@@ -394,7 +424,7 @@ function renderFix() {
       ${rows.map(r => `<div class="fixrow" style="${r.isNew ? 'background:rgba(255,176,32,.08)' : r.drop ? 'opacity:.5' : ''}"><span class="mono" style="color:var(--muted)">${r.n}</span><span style="height:20px;border-radius:2px;background:${r.isNew ? 'var(--amber)' : colorFor(S, r.s.user_id, r.s.driver_name)}"></span><span class="ell">${esc(r.who)}</span>
         <span class="mono" style="text-align:right">${r.oldT && Math.abs(r.oldT - r.newT) > 30000 ? `<span style="color:var(--muted);text-decoration:line-through">${hhmm(r.oldT)}</span> ` : ''}<span style="color:${r.oldT && Math.abs(r.oldT - r.newT) > 30000 || r.isNew ? 'var(--amber)' : 'var(--text)'}">${hhmm(r.newT)}</span></span>
         <span class="mono" style="text-align:right">${r.oldL != null && r.oldL !== r.newL ? `<span style="color:var(--muted);text-decoration:line-through">${r.oldL}</span> ` : ''}<span style="color:${r.oldL !== r.newL ? 'var(--amber)' : 'var(--text)'}">${r.newL}</span></span></div>`).join('')}</div>
-    ${p.newStints.length ? `<div class="hint pace" style="display:flex;gap:8px;font-size:12px;line-height:1.45"><span style="color:var(--amber)">${ICON.plus}</span><span><b>Neuer Stint ${list.length + 1} nötig</b> · ${p.newStints[0].laps} L</span></div>` : ''}` : ''}
+    ${added.length ? `<div class="hint pace" style="display:flex;gap:8px;font-size:12px;line-height:1.45"><span style="color:var(--amber)">${ICON.plus}</span><span><b>Neuer Stint ${list.length + 1} nötig</b> · ${added[0].laps} L</span></div>` : ''}` : ''}
     ${others.length ? `<div style="display:flex;align-items:center;gap:6px;font-size:11px;color:var(--muted)"><span class="dot" style="width:6px;height:6px;background:var(--violet)"></span><span style="color:var(--text)">${esc(others[0].name)}</span> sieht sich das auch gerade an</div>` : ''}
     <div class="grid2"><button type="button" class="btn primary" data-act="applyfix" ${S.isMember ? '' : 'disabled'}>Übernehmen</button><button type="button" class="btn" data-act="back">Später</button></div>
   </div>`;
@@ -457,6 +487,12 @@ $root.addEventListener('click', async e => {
       cmd('updateStint', { id, patch }); break;
     }
     case 'inckind': cmd('updateIncident', { id, patch: { kind: t.dataset.k } }); break;
+    case 'delstint': {
+      const k = S.stints.findIndex(x => x.id === id);
+      const r = await cmd('deleteStint', { id });
+      if (r && r.changeId) { ui.open = null; cmd('openStint', { id: null }); ui.moved = { changeId: r.changeId, text: `Stint ${k + 1} gelöscht · ${driverName(S, st)}` }; }
+      break;
+    }
     case 'undomove': if (ui.moved && ui.moved.changeId) await cmd('undo', { changeId: ui.moved.changeId }); ui.moved = null; break;
   }
   render();

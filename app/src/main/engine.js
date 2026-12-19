@@ -21,6 +21,7 @@ class Engine {
     this.hint = null; this.ignoredAt = null; this.lastDriverSend = 0; this.lastSent = {};
     this.windowed = null; this.timer = null; this.fast = null;
     this.sessionKind = null; this.scoringIdx = null;
+    this.pendingEvents = []; this.pendingLive = null; this.handling = false;
     this.training = new Training({ dir: trainingDir || require('os').tmpdir() + '/pitwall-training', log });
   }
 
@@ -74,9 +75,24 @@ class Engine {
     if (this.result.status === 'ok' && this.sessionKind === 'quali') this.checkQualiEnd(data, now);
     if (this.result.status === 'ok' && this.sessionKind === 'race') {
       this.checkRaceStart(data, now);
-      await this.handle(this.result);
+      // Lesen läuft weiter alle 200 ms, Schreiben nach Pitwall strikt nacheinander:
+      // Sonst überholen sich die Durchläufe, solange ein Schreiben wartet, und dasselbe Ereignis landet mehrfach in Pitwall.
+      this.pendingEvents.push(...this.result.events);
+      this.pendingLive = this.result.live;
+      if (!this.handling) this.drain().catch(e => this.log('handle', e.message));
     }
     this.onState(this.state());
+  }
+
+  async drain() {
+    this.handling = true;
+    try {
+      while (this.pendingLive) {
+        const live = this.pendingLive, events = this.pendingEvents;
+        this.pendingLive = null; this.pendingEvents = [];
+        await this.handle({ live, events });
+      }
+    } finally { this.handling = false; }
   }
 
   // Rennen läuft wirklich (grüne Flagge, Gelbphase, rote Flagge, Pause oder vorbei).
@@ -139,9 +155,14 @@ class Engine {
   async handle({ live, events }) {
     const list = this.stintsPlayable();
     // Stint beim Reinfahren merken: LMU zählt die Stopps schon während des Stopps hoch.
-    if (events.some(e => e.type === 'pit_in' || e.type === 'pit_request') && !this.pitFrom && this.stintIdx != null) {
-      this.pitFrom = { idx: this.stintIdx, laps: Math.max(0, live.laps - (this.lapsAtStintStart ?? live.laps)), used: this.resourceUsed(live), resLaps: live.laps - (this.resLapStart ?? live.laps) };
+    // Die Einfahrrunde (die Runde, in der das Auto in die Boxengasse fährt) gehört noch zum alten Stint –
+    // egal ob die Ziellinie vor oder hinter der Box liegt. Die Box-Anfrage zählt nicht: Sie kommt oft Runden vorher.
+    if (events.some(e => e.type === 'pit_in') && !this.pitFrom && this.stintIdx != null) {
+      const endLap = live.laps + 1;
+      this.pitFrom = { idx: this.stintIdx, endLap, laps: Math.max(0, endLap - (this.lapsAtStintStart ?? live.laps)), used: this.resourceUsed(live), resLaps: live.laps - (this.resLapStart ?? live.laps), stopped: false };
+      this.stintEnd = { idx: this.stintIdx, endLap };
     }
+    if (this.pitFrom && events.some(e => e.type === 'pit_stop')) this.pitFrom.stopped = true;
     const idx = this.currentStintIdx(live);
     if (idx !== this.stintIdx) {
       // Beim ersten Blick (App neu gestartet, z. B. nach einem Update) nicht bei 0 anfangen, sondern den laufenden Stint wiederfinden.
@@ -150,11 +171,14 @@ class Engine {
         // App startet mitten im Stopp (z. B. Update): der Stint davor endet jetzt, beim Rausfahren wird er nachgetragen.
         this.lapsAtStintStart = live.laps;
         this.pitFrom = { idx: idx - 1, laps: Math.max(0, live.laps - this.resumeLapsAtStart(live, idx - 1, list)), used: null, resLaps: 0 };
+      } else if (first || live.laps + 1 < (this.lapsAtStintStart ?? 0)) {
+        this.lapsAtStintStart = this.resumeLapsAtStart(live, idx, list);
       } else {
-        this.lapsAtStintStart = first || live.laps < (this.lapsAtStintStart ?? 0) ? this.resumeLapsAtStart(live, idx, list) : live.laps;
+        // Neuer Stint beginnt nach der Einfahrrunde des alten.
+        this.lapsAtStintStart = this.stintEnd && this.stintEnd.idx === idx - 1 ? this.stintEnd.endLap : live.laps;
       }
       this.stintIdx = idx; this.resStart = null;
-    } else if (live.laps < (this.lapsAtStintStart ?? 0)) this.lapsAtStintStart = this.resumeLapsAtStart(live, idx, list);
+    } else if (live.laps + 1 < (this.lapsAtStintStart ?? 0)) this.lapsAtStintStart = this.resumeLapsAtStart(live, idx, list);
     if (this.resStart == null && !live.inPits) { this.resStart = this.resource(live); this.resLapStart = live.laps; }
     const cur = idx != null ? list[idx] : null;
     const writer = this.sync.isWriter(cur);
@@ -172,6 +196,8 @@ class Engine {
       this.push(ev, live);
       // Stopp ohne erkannte Standzeit (App lief erst ab Mitte des Stopps): beim Rausfahren trotzdem eintragen.
       const missed = ev.type === 'pit_out' && this.pitFrom && idx > this.pitFrom.idx;
+      // Durchfahrt (Strafe) ohne Stopp: kein Stintende.
+      if (ev.type === 'pit_out' && this.pitFrom && idx === this.pitFrom.idx && !this.pitFrom.stopped) { this.pitFrom = null; this.stintEnd = null; }
       if (ev.type === 'pit_stop' || missed) {
         const from = this.pitFrom || { idx: Math.max(0, (idx ?? 1) - 1), laps: 0 };
         this.pitFrom = null;
@@ -195,20 +221,23 @@ class Engine {
         const d = this.sync.state().driverData || {};
         await this.sync.addLap({
           lap: ev.lap, lap_time: ev.time, valid: ev.valid, clean: ev.clean, pit: !!ev.pit, yellow: !!ev.yellow,
-          stint_position: idx != null ? idx + 1 : null, driver_name: live.driver || null,
+          // Einfahrrunde, die erst nach dem Stopp über die Linie geht, gehört noch zum alten Stint.
+          stint_position: idx != null ? (idx > 0 && ev.lap <= (this.lapsAtStintStart ?? 0) ? idx : idx + 1) : null, driver_name: live.driver || null,
           ve: live.ve ?? d.ve ?? null, fuel: (live.driving ? live.fuel : d.fuel ?? live.fuel) ?? null,
           class_position: live.classPosition ?? null, damage_pct: (live.driving ? live.damagePct : d.damagePct ?? live.damagePct) ?? null,
         });
       }
       if (ev.type === 'slow_lap' || ev.type === 'impact') {
-        const recent = this.sync.incidents.find(i => i.lap === ev.lap && i.source === 'app');
+        const body = ev.type === 'slow_lap' ? `Lap ${ev.lap}: ${fmtLap(ev.time)} (+${ev.lost.toFixed(1)} s)` : null;
+        const recent = this.sync.findAppIncident(ev.lap);
         if (!recent) {
-          await this.sync.addIncident({
+          this.sync.addIncident({
             stint_id: cur?.id || null, lap: ev.lap, driver_name: live.driver, source: 'app', occurred_at: new Date().toISOString(),
-            kind: ev.type === 'impact' ? 'Kontakt' : 'Langsame Lap',
-            body: ev.type === 'slow_lap' ? `Lap ${ev.lap}: ${fmtLap(ev.time)} (+${ev.lost.toFixed(1)} s)` : null,
-            damage: ev.damage || null,
+            kind: ev.type === 'impact' ? 'Kontakt' : 'Langsame Lap', body, damage: ev.damage || null,
           });
+        } else if (body && !(recent.body || '').includes(body)) {
+          // Kontakt und danach langsame Lap = ein Vorfall.
+          this.sync.updateIncident(recent.id, { body: recent.body ? recent.body + ' · ' + body : body });
         }
       }
       if (ev.type === 'lap' || ev.type === 'pit_stop' || ev.type === 'pit_out' || ev.type === 'driver_change') {
@@ -287,8 +316,7 @@ class Engine {
       if (incs.some(x => x.lap != null && Math.abs(x.lap - b.lap) <= 1)) continue;
       const row = { stint_id: list[(b.stint_position || 1) - 1]?.id || null, lap: b.lap, driver_name: b.driver_name || null, source: 'app',
         occurred_at: b.recorded_at, kind: 'Schaden', body: `Schaden ${Math.round(a.damage_pct)} % → ${Math.round(b.damage_pct)} % (nachgetragen)`, damage: null };
-      await this.sync.addIncident(row);
-      incs.push({ ...row, id: null });
+      this.sync.addIncident(row);
     }
   }
 
@@ -297,8 +325,11 @@ class Engine {
     const team = this.sync.team || {};
     const d = this.sync.state().driverData || {};
     const ve = live.ve ?? d.ve, fuel = live.driving ? live.fuel : d.fuel ?? live.fuel;
-    const vePer = this.perLap('ve') ?? (team.resource_type === 've' && Number(team.consumption_per_lap) > 0 ? Number(team.consumption_per_lap) : null);
-    const fuelPer = this.perLap('fuel');
+    // Ersatz aus Pitwall (resource_type 'VE' oder 'Fuel'): VE in % pro Lap, Sprit in Litern pro Lap → % vom Tank.
+    const cons = Number(team.consumption_per_lap) > 0 ? Number(team.consumption_per_lap) : null;
+    const isFuel = team.resource_type === 'Fuel';
+    const vePer = this.perLap('ve') ?? (!isFuel ? cons : null);
+    const fuelPer = this.perLap('fuel') ?? (isFuel && cons && Number(team.tank_liters) > 0 ? cons / Number(team.tank_liters) * 100 : null);
     const left = [];
     if (ve != null && vePer) left.push(Math.floor(ve / vePer * 10) / 10);
     if (fuel != null && fuelPer) left.push(Math.floor(fuel / fuelPer * 10) / 10);
@@ -320,20 +351,24 @@ class Engine {
         this.lastDamagePct = prev ? Number(prev.damage_pct) : pct;
       }
       if (pct > this.lastDamagePct) {
+        const from = this.lastDamagePct;
+        // Gleich merken, bevor geschrieben wird – sonst meldet der nächste Durchlauf denselben Sprung noch einmal.
+        this.lastDamagePct = pct;
         const damage = (live.driving ? live.damage : d.damage || live.damage) || null;
-        // Gibt es schon einen Vorfall aus den letzten 2 Minuten (z. B. von Hand gemeldet)? Dann dort den Schaden eintragen.
-        const recent = (this.sync.incidents || []).filter(i => Date.now() - new Date(i.occurred_at).getTime() < 120000)
+        const text = `Schaden ${from} % → ${pct} %`;
+        // Gibt es schon einen Vorfall dazu (Kontakt, langsame Lap, von Hand oder von einer anderen App)? Dann dort ergänzen.
+        const recent = this.sync.findAppIncident(live.laps + 1) || (this.sync.incidents || []).filter(i => i.source !== 'app' && Date.now() - new Date(i.occurred_at).getTime() < 120000)
           .sort((x, y) => new Date(y.occurred_at) - new Date(x.occurred_at))[0];
         if (recent) {
           const patch = { damage };
-          if (recent.source === 'app' && recent.kind === 'Schaden') patch.body = recent.body.replace(/→ \d+ %$/, `→ ${pct} %`);
-          if (recent.id) await this.sync.updateIncident(recent.id, patch);
-          Object.assign(recent, patch);
+          const b = recent.body || '';
+          if (/Schaden \d+ % → \d+ %/.test(b)) patch.body = b.replace(/→ \d+ %/, `→ ${pct} %`);
+          else if (recent.source === 'app') patch.body = b ? b + ' · ' + text : text;
+          if (recent.id) this.sync.updateIncident(recent.id, patch);
+          else Object.assign(recent, patch);
         } else {
-          const row = { stint_id: cur?.id || null, lap: live.laps + 1, driver_name: live.driver, source: 'app', occurred_at: new Date().toISOString(),
-            kind: 'Schaden', body: `Schaden ${this.lastDamagePct} % → ${pct} %`, damage };
-          await this.sync.addIncident(row);
-          (this.sync.incidents ||= []).push({ ...row, id: null });
+          this.sync.addIncident({ stint_id: cur?.id || null, lap: live.laps + 1, driver_name: live.driver, source: 'app', occurred_at: new Date().toISOString(),
+            kind: 'Schaden', body: text, damage });
           this.push({ type: 'impact', lap: live.laps + 1 }, live);
         }
       }
@@ -341,7 +376,7 @@ class Engine {
     }
     if (live.penalties != null) {
       if (this.lastPenalties != null && live.penalties > this.lastPenalties) {
-        await this.sync.addIncident({ stint_id: cur?.id || null, lap: live.laps + 1, driver_name: live.driver, source: 'app', occurred_at: new Date().toISOString(),
+        this.sync.addIncident({ stint_id: cur?.id || null, lap: live.laps + 1, driver_name: live.driver, source: 'app', occurred_at: new Date().toISOString(),
           kind: 'Strafe', body: `Offene Strafen: ${live.penalties}`, damage: null });
       }
       this.lastPenalties = live.penalties;
@@ -424,11 +459,18 @@ class Engine {
     const list = this.stintsPlayable();
     const avg = this.stintAvg(live) || live.avgLap || this.plannedLap();
     if (!avg) return null;
-    const r = P.proposeReplan({ team, stints: list, currentIdx: this.stintIdx, timeRemainingSeconds: live.timeRemaining, avgLap: avg, lapsDoneInStint: live.laps - (this.lapsAtStintStart ?? live.laps) });
+    const cur = list[this.stintIdx];
+    const spare = cur ? this.sync.stints.filter(s => s.position > cur.position && s.laps === 0 && s.duration_minutes === 0) : [];
+    const r = P.proposeReplan({ team, stints: list, currentIdx: this.stintIdx, timeRemainingSeconds: live.timeRemaining, avgLap: avg, lapsDoneInStint: Math.max(0, live.laps - (this.lapsAtStintStart ?? live.laps)), spare });
     return { ...r, avgLap: avg, planned: this.plannedLap(), fromIdx: this.stintIdx + 1 };
   }
 
   async applyProposal() {
+    // Erst frisch laden: Hat gerade jemand anderes im Team den Plan angepasst (zweiter Spotter),
+    // nicht noch einmal darüber rechnen – sonst kommen doppelte Stints dazu.
+    if (this.sync.team) await this.sync.loadTeam(this.sync.team.id);
+    const other = (this.sync.planChanges || []).find(c => !c.undone_at && c.created_by !== this.sync.user?.id && Date.now() - new Date(c.created_at).getTime() < 3 * 60000);
+    if (other) { this.hint = null; this.feed.unshift({ at: Date.now(), type: 'plan', text: 'Plan wurde gerade schon angepasst', lap: this.result.live?.laps }); return false; }
     const p = this.proposal();
     if (!p) return false;
     const dd = p.avgLap - (p.planned || p.avgLap);
@@ -450,6 +492,17 @@ class Engine {
     const patches = P.reorderPeople(list, movable, from, to);
     if (!patches.length) return null;
     return this.sync.applyPlanChange({ reason: 'Stint verschoben', patches, from_position: from + 1, to_position: to + 1 });
+  }
+
+  // Stint löschen: nur geplante Stints nach dem laufenden, die gerade niemand anders bearbeitet.
+  async deleteStint(id) {
+    const list = this.sync.stints;
+    const locked = new Set(Object.values(this.sync.presence).filter(p => p.user_id !== this.sync.user?.id && p.openStint).map(p => p.openStint));
+    const curId = this.stintsPlayable()[this.stintIdx ?? -1]?.id;
+    const curPos = curId ? list.findIndex(s => s.id === curId) : -1;
+    const k = list.findIndex(s => s.id === id);
+    if (k < 0 || k <= curPos || locked.has(id)) return null;
+    return this.sync.applyPlanChange({ reason: 'Stint gelöscht', patches: [], deletes: [id], from_position: list[k].position });
   }
 
   // Status-Prüfung für die App (Liste mit ok/warn/fail).
@@ -485,7 +538,7 @@ class Engine {
       ...s, status: res.status, live: res.live || null, candidates: res.candidates || null,
       dbLive: s.live, feed: this.feed, hint: this.hint && this.hint.kind ? this.hint : null,
       stintIdx: this.stintIdx, currentStintId: this.stintIdx != null ? list[this.stintIdx]?.id : null,
-      lapsInStint: res.live && this.lapsAtStintStart != null ? Math.round((res.live.laps - this.lapsAtStintStart + (res.live.lapFrac || 0)) * 10) / 10 : null,
+      lapsInStint: res.live && this.lapsAtStintStart != null ? Math.max(0, Math.round((res.live.laps - this.lapsAtStintStart + (res.live.lapFrac || 0)) * 10) / 10) : null,
       starts: s.team ? P.stintStarts(s.team.raceStart, s.stints) : [],
       restOk: this.restOk, windowed: this.windowed,
       sessionKind: this.sessionKind, training: this.training.state(),

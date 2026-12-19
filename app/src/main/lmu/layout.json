@@ -162,6 +162,10 @@
    256,
    "c_double"
   ],
+  "mLocalVel": [
+   288,
+   "vec3"
+  ],
   "mPitState": [
    457,
    "c_ubyte"
@@ -339,6 +343,10 @@
   "mTireCarcassTemperature": [
    204,
    "c_double"
+  ],
+  "mOptimalTemp": [
+   236,
+   "c_float"
   ],
   "mCompoundIndex": [
    240,

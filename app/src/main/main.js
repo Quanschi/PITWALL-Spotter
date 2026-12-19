@@ -3,6 +3,7 @@ const path = require('path');
 const fs = require('fs');
 const { Sync } = require('./sync');
 const { Engine } = require('./engine');
+const fg = require('./foreground');
 
 if (!app.requestSingleInstanceLock()) { app.quit(); process.exit(0); }
 
@@ -57,7 +58,7 @@ const secureStorage = {
 
 let pillWin = null, pillStatus = null;
 let settingsWin = null, overlayWin = null, tray = null, sync = null, engine = null;
-let overlayOn = true, overlayInteractive = true, settingsSection = 'start', lastState = null;
+let overlayOn = true, overlayInteractive = true, settingsSection = 'start', lastState = null, lmuFront = false;
 const log = (...a) => { try { fs.appendFileSync(path.join(DATA, 'spotter.log'), new Date().toISOString() + ' ' + a.join(' ') + '\n'); } catch {} };
 
 function createSettings() {
@@ -123,8 +124,8 @@ function updatePill(st) {
   const status = settings.get('trainingRecord') !== false ? st?.training?.status || null : null;
   if (!pillWin) { if (!status) return; createPill(); }
   if (status !== pillStatus) { pillStatus = status; pillWin.webContents.send('state', { status }); }
-  if (status && !pillWin.isVisible()) pillWin.showInactive();
-  if (!status && pillWin.isVisible()) pillWin.hide();
+  if (status && lmuFront && !pillWin.isVisible()) pillWin.showInactive();
+  if ((!status || !lmuFront) && pillWin.isVisible()) pillWin.hide();
 }
 
 function applyClickThrough() {
@@ -140,6 +141,8 @@ function shouldShowOverlay() {
   const preview = settings.get('preview') && settingsWin && settingsWin.isVisible() && settingsSection === 'overlay';
   if (preview) return true;
   if (!overlayOn) return false;
+  // Nur solange LMU vorne ist (oder man gerade ins Overlay klickt) – raus getabbt = weg.
+  if (!lmuFront && !overlayWin.isFocused()) return false;
   // Im Training kein Renn-Overlay, dort gibt es nur den kleinen Aufnahme-Hinweis.
   if (engine?.sessionKind === 'training') return false;
   const driving = st?.live?.driving || settings.get('mode') === 'driver';
@@ -269,6 +272,7 @@ const commands = {
   addComment: async ({ stintId, body, incidentId }) => ({ ok: await sync.addComment(stintId, body, incidentId) }),
   updateStint: async ({ id, patch }) => ({ ok: await sync.updateStint(id, patch) }),
   reorder: async ({ fromId, toId }) => ({ ok: true, changeId: await engine.reorder(fromId, toId) }),
+  deleteStint: async ({ id }) => ({ ok: true, changeId: await engine.deleteStint(id) }),
   undo: async ({ changeId }) => ({ ok: await sync.undoPlanChange(changeId) }),
   proposal: async () => engine.proposal(),
   applyProposal: async () => ({ ok: !!(await engine.applyProposal()) }),
@@ -301,6 +305,14 @@ app.whenReady().then(async () => {
   if (settings.get('tray')) createTray();
   registerShortcuts();
   engine.start();
+  // Vordergrund 4× pro Sekunde prüfen: Overlay und Aufnahme-Hinweis nur, wenn LMU vorne ist.
+  setInterval(() => {
+    let front = false;
+    try { front = fg.isLmu(fg.foreground()); } catch (e) { front = true; }
+    // Jedes Mal prüfen: Auch ein Klick ins Overlay und danach weg-tabben soll es ausblenden.
+    if (front !== lmuFront) { lmuFront = front; if (lastState) updatePill(lastState); }
+    updateOverlayVisibility();
+  }, 250);
   if (await sync.init()) await chooseRace();
   setInterval(() => { if (sync.user) sync.loadRaces().then(chooseRace).catch(() => {}); }, 10 * 60000);
   if (app.isPackaged && settings.get('autoUpdate')) {

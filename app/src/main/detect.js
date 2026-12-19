@@ -2,7 +2,7 @@
 // Standzeit, Fahrerwechsel, fertige Laps und langsame Laps.
 // Reine Logik ohne Electron, damit sie mit Testdaten geprüft werden kann.
 
-const PIT = { 0: 'none', 1: 'request', 2: 'entering', 3: 'stopped', 4: 'exiting' };
+const PIT = { 0: 'none', 1: 'request', 2: 'entering', 3: 'stopped', 4: 'exiting', 5: 'garage' };
 const FROZEN_MS = 5000;
 
 function norm(s) { return String(s || '').trim().toLowerCase().replace(/\s+/g, ' '); }
@@ -126,7 +126,12 @@ class Tracker {
     const driving = !!(car.mIsPlayer && car.mControl === 0 && data.playerHasVehicle);
     const tel = driving ? data.player : null;
 
-    const pitState = car.mInGarageStall ? 'garage' : (PIT[car.mPitState] || 'none');
+    // Steht das Auto in der Box? LMU meldet den Zustand „steht“ nicht zuverlässig (Rennen 19.12.: kein einziger Stopp erkannt),
+    // deshalb zusätzlich: in der Boxengasse und schneller als 0,5 m/s nicht mehr.
+    const v = car.mLocalVel;
+    const speed = v ? Math.hypot(v.x, v.y, v.z) : null;
+    const standing = !car.mInGarageStall && (car.mPitState === 3 || (car.mInPits && speed != null && speed < 0.5));
+    const pitState = car.mInGarageStall ? 'garage' : standing ? 'stopped' : (PIT[car.mPitState] || 'none');
     const p = this.prev;
 
     if (car.mUnderYellow) this.lapFlags.yellow = true;
@@ -138,8 +143,10 @@ class Tracker {
         events.push({ type: 'pit_in', lap: car.mTotalLaps });
         if (tel) { this.wearBeforeStop = tel.wheels.map(w => w.mWear); this.compoundsBeforeStop = [tel.mFrontTireCompoundName, tel.mRearTireCompoundName]; }
       }
-      if (p.pitState !== 'stopped' && pitState === 'stopped') this.stopStart = et;
-      if (p.pitState === 'stopped' && pitState !== 'stopped' && this.stopStart != null) {
+      if (!p.standing && standing) this.stopStart = et;
+      // Kurzes Anhalten in der Gasse (Stau) ist kein Stopp: erst ab 2 s.
+      if (p.standing && !standing && this.stopStart != null && et - this.stopStart < 2) this.stopStart = null;
+      if (p.standing && !standing && this.stopStart != null) {
         const seconds = Math.round((et - this.stopStart) * 10) / 10;
         this.stopStart = null;
         if (seconds > 0.5) {
@@ -181,7 +188,7 @@ class Tracker {
       events.push({ type: 'impact', lap: car.mTotalLaps + 1, magnitude: Math.round(tel.mLastImpactMagnitude), damage: damageOf(tel.mDentSeverity) });
     }
 
-    this.prev = { pitState, inPits: car.mInPits, laps: car.mTotalLaps, driver: car.mDriverName, impactET: tel ? tel.mLastImpactET : null, lastLap: car.mLastLapTime, lapStartET: car.mLapStartET };
+    this.prev = { pitState, standing, inPits: car.mInPits, laps: car.mTotalLaps, driver: car.mDriverName, impactET: tel ? tel.mLastImpactET : null, lastLap: car.mLastLapTime, lapStartET: car.mLapStartET };
     // Startplatz in der Klasse: beim Start (grüne Flagge, noch keine Lap gefahren).
     if (this.startClassPos == null && data.info.mGamePhase === 5 && car.mTotalLaps === 0) this.startClassPos = classPosition(data.vehicles, car);
 
@@ -192,6 +199,7 @@ class Tracker {
       lastLap: car.mLastLapTime > 0 ? car.mLastLapTime : null, bestLap: car.mBestLapTime > 0 ? car.mBestLapTime : null,
       avgLap: this.avgClean(this.cleanLaps), classPosition: classPosition(data.vehicles, car), startClassPosition: this.startClassPos ?? classQualiPos(standings, st),
       stops: Math.max(this.stops, car.mNumPitstops), pitTotal: Math.round(this.pitTotal * 10) / 10, lastStop: this.lastStopSeconds,
+      standingFor: standing && this.stopStart != null ? Math.round((et - this.stopStart) * 10) / 10 : null,
       ve: st.veFraction != null ? Math.round(st.veFraction * 1000) / 10 : (tel ? Math.round(tel.mVirtualEnergy * 1000) / 10 : null),
       timeRemaining: data.info.mSessionTimeRemaining > 0 ? data.info.mSessionTimeRemaining : Math.max(0, data.info.mEndET - et),
       track: data.info.mTrackName, session: data.info.mSession, phase: data.info.mGamePhase,
@@ -205,7 +213,11 @@ class Tracker {
       live.fuel = tel.mFuelCapacity > 0 ? Math.round(tel.mFuel / tel.mFuelCapacity * 1000) / 10 : null;
       live.fuelLiters = Math.round(tel.mFuel * 10) / 10;
       live.tyres = tel.wheels.map((w, i) => ({
-        pos: ['fl', 'fr', 'rl', 'rr'][i], wear: Math.round(w.mWear * 100), temp: Math.round(w.mTemperature[1] - 273.15),
+        // Lauffläche: Schnitt aus links/Mitte/rechts (nur die Mitte schwankt stark und lag im Rennen 19.12. deutlich zu tief).
+        // Karkasse und Wohlfühltemperatur der Mischung (Kelvin) gehen mit, für die Farbe im Overlay.
+        pos: ['fl', 'fr', 'rl', 'rr'][i], wear: Math.round(w.mWear * 100), temp: Math.round((w.mTemperature[0] + w.mTemperature[1] + w.mTemperature[2]) / 3 - 273.15),
+        carcass: w.mTireCarcassTemperature > 200 ? Math.round(w.mTireCarcassTemperature - 273.15) : null,
+        optimal: w.mOptimalTemp > 250 && w.mOptimalTemp < 450 ? Math.round(w.mOptimalTemp - 273.15) : null,
         pressure: Math.round(w.mPressure), flat: w.mFlat, compound: compound(i < 2 ? tel.mFrontTireCompoundName : tel.mRearTireCompoundName),
       }));
       live.damage = damageOf(tel.mDentSeverity);

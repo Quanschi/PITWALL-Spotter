@@ -136,7 +136,14 @@ class Engine {
     const idx = this.currentStintIdx(live);
     if (idx !== this.stintIdx) {
       // Beim ersten Blick (App neu gestartet, z. B. nach einem Update) nicht bei 0 anfangen, sondern den laufenden Stint wiederfinden.
-      this.lapsAtStintStart = this.stintIdx == null || live.laps < (this.lapsAtStintStart ?? 0) ? this.resumeLapsAtStart(live, idx, list) : live.laps;
+      const first = this.stintIdx == null;
+      if (first && live.inPits && idx > 0) {
+        // App startet mitten im Stopp (z. B. Update): der Stint davor endet jetzt, beim Rausfahren wird er nachgetragen.
+        this.lapsAtStintStart = live.laps;
+        this.pitFrom = { idx: idx - 1, laps: Math.max(0, live.laps - this.resumeLapsAtStart(live, idx - 1, list)), used: null, resLaps: 0 };
+      } else {
+        this.lapsAtStintStart = first || live.laps < (this.lapsAtStintStart ?? 0) ? this.resumeLapsAtStart(live, idx, list) : live.laps;
+      }
       this.stintIdx = idx; this.resStart = null;
     } else if (live.laps < (this.lapsAtStintStart ?? 0)) this.lapsAtStintStart = this.resumeLapsAtStart(live, idx, list);
     if (this.resStart == null && !live.inPits) { this.resStart = this.resource(live); this.resLapStart = live.laps; }
@@ -147,7 +154,9 @@ class Engine {
 
     for (const ev of events) {
       this.push(ev, live);
-      if (ev.type === 'pit_stop') {
+      // Stopp ohne erkannte Standzeit (App lief erst ab Mitte des Stopps): beim Rausfahren trotzdem eintragen.
+      const missed = ev.type === 'pit_out' && this.pitFrom && idx > this.pitFrom.idx;
+      if (ev.type === 'pit_stop' || missed) {
         const from = this.pitFrom || { idx: Math.max(0, (idx ?? 1) - 1), laps: 0 };
         this.pitFrom = null;
         if (!writer) continue;
@@ -162,8 +171,8 @@ class Engine {
           const dur = mins != null && mins >= 1 && mins <= 24 * 60 && mins !== done.duration_minutes ? { duration_minutes: mins } : {};
           await this.sync.updateStint(done.id, { laps: from.laps, laps_by_app: true, ...dur, ...(cons != null ? { consumption_per_lap: cons } : {}) }, 'Laps');
         }
-        if (next) await this.sync.updateStint(next.id, { pit_seconds: ev.seconds, ...(ev.tires ? { tires_actual: ev.tires } : {}) }, 'Box');
-        continue;
+        if (next && ev.type === 'pit_stop') await this.sync.updateStint(next.id, { pit_seconds: ev.seconds, ...(ev.tires ? { tires_actual: ev.tires } : {}) }, 'Box');
+        if (ev.type === 'pit_stop') continue;
       }
       if (!writer) continue;
       if (ev.type === 'slow_lap' || ev.type === 'impact') {

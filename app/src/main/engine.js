@@ -135,7 +135,12 @@ class Engine {
         if (done && from.laps > 0) {
           // Gemessener Verbrauch pro Lap (VE in %, bei Sprit-Teams Liter) für Pitwall „Gemessen übernehmen“.
           const cons = from.used != null && from.used > 0 ? Math.round(from.used / from.laps * 100) / 100 : null;
-          await this.sync.updateStint(done.id, { laps: from.laps, laps_by_app: true, ...(cons != null ? { consumption_per_lap: cons } : {}) }, 'Laps');
+          // Echte Dauer des Stints (Start bis Ende des Stopps), damit sich die Uhrzeiten der folgenden Stints sofort verschieben.
+          const team = this.sync.team;
+          const start = team?.raceStart ? P.stintStarts(team.raceStart, list)[from.idx] : null;
+          const mins = start != null ? Math.round((Date.now() - start) / 60000) : null;
+          const dur = mins != null && mins >= 1 && mins <= 24 * 60 && mins !== done.duration_minutes ? { duration_minutes: mins } : {};
+          await this.sync.updateStint(done.id, { laps: from.laps, laps_by_app: true, ...dur, ...(cons != null ? { consumption_per_lap: cons } : {}) }, 'Laps');
         }
         if (next) await this.sync.updateStint(next.id, { pit_seconds: ev.seconds, ...(ev.tires ? { tires_actual: ev.tires } : {}) }, 'Box');
         continue;

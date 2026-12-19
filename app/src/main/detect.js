@@ -164,7 +164,7 @@ class Tracker {
       const lapTime = fresh ? car.mLastLapTime : byET;
       if (car.mTotalLaps > p.laps && lapTime > 0) {
         const clean = !this.lapFlags.pit && !this.lapFlags.yellow && !this.lapFlags.incident;
-        const lap = { lap: car.mTotalLaps, time: Math.round(lapTime * 1000) / 1000, clean };
+        const lap = { lap: car.mTotalLaps, time: Math.round(lapTime * 1000) / 1000, clean, valid: !!fresh, pit: !!this.lapFlags.pit, yellow: !!this.lapFlags.yellow };
         this.laps.push(lap);
         const ref = this.avgClean(this.cleanLaps, true);
         // Deutlich langsamer ohne Box -> möglicher Vorfall; die Lap zählt nicht für den Schnitt.
@@ -195,7 +195,7 @@ class Tracker {
       ve: st.veFraction != null ? Math.round(st.veFraction * 1000) / 10 : (tel ? Math.round(tel.mVirtualEnergy * 1000) / 10 : null),
       timeRemaining: data.info.mSessionTimeRemaining > 0 ? data.info.mSessionTimeRemaining : Math.max(0, data.info.mEndET - et),
       track: data.info.mTrackName, session: data.info.mSession, phase: data.info.mGamePhase,
-      focus: standings.find(s => s.hasFocus)?.slotId ?? null,
+      focus: standings.find(s => s.hasFocus)?.slotId ?? null, penalties: st.penalties ?? null,
     };
     // Sprit/Reifen/Schaden nur vom eigenen Auto – bei fremden Autos sind das Ersatzwerte von LMU.
     if (tel) {
@@ -214,6 +214,12 @@ class Tracker {
       if (dents) { live.damage = damageOf(dents); live.damagePct = damagePct(dents); }
     }
     return { status: 'ok', live, events };
+  }
+
+  // Nach einem Neustart die schon aufgezeichneten Laps des laufenden Stints übernehmen (für Ø und Vergleich).
+  seedLaps(rows) {
+    if (this.laps.length || !rows.length) return;
+    this.laps = rows.filter(r => r.lap_time > 0).map(r => ({ lap: r.lap, time: Number(r.lap_time), clean: !!r.clean, valid: r.valid !== false, pit: !!r.pit, yellow: !!r.yellow }));
   }
 
   // Ø der letzten n sauberen Laps (ohne die gerade hinzugefügte, wenn excludeLast)

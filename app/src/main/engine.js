@@ -110,6 +110,9 @@ class Engine {
   resumeLapsAtStart(live, idx, list) {
     if (idx == null || !live.laps) return live.laps || 0;
     if (idx === 0) return 0;
+    // Am genauesten: die aufgezeichneten Laps dieses Stints in Pitwall.
+    const mine = (this.sync.laps || []).filter(l => l.stint_position === idx + 1).map(l => l.lap);
+    if (mine.length) return Math.max(0, Math.min(...mine) - 1);
     const before = list.slice(0, idx);
     if (before.every(s => s.laps_by_app && s.laps > 0)) {
       const sum = before.reduce((a, s) => a + s.laps, 0);
@@ -149,6 +152,12 @@ class Engine {
     if (this.resStart == null && !live.inPits) { this.resStart = this.resource(live); this.resLapStart = live.laps; }
     const cur = idx != null ? list[idx] : null;
     const writer = this.sync.isWriter(cur);
+    if (!this.seeded && idx != null && this.sync.laps) {
+      this.seeded = true;
+      this.tracker.seedLaps(this.sync.laps.filter(l => l.lap > (this.lapsAtStintStart ?? 0)));
+    }
+    this.forced = this.boxForced(live);
+    Object.assign(live, this.forced);
 
     await this.sync.setRole(live.driving ? 'driver' : 'spotter');
 
@@ -175,6 +184,15 @@ class Engine {
         if (ev.type === 'pit_stop') continue;
       }
       if (!writer) continue;
+      if (ev.type === 'lap') {
+        const d = this.sync.state().driverData || {};
+        await this.sync.addLap({
+          lap: ev.lap, lap_time: ev.time, valid: ev.valid, clean: ev.clean, pit: !!ev.pit, yellow: !!ev.yellow,
+          stint_position: idx != null ? idx + 1 : null, driver_name: live.driver || null,
+          ve: live.ve ?? d.ve ?? null, fuel: (live.driving ? live.fuel : d.fuel ?? live.fuel) ?? null,
+          class_position: live.classPosition ?? null, damage_pct: (live.driving ? live.damagePct : d.damagePct ?? live.damagePct) ?? null,
+        });
+      }
       if (ev.type === 'slow_lap' || ev.type === 'impact') {
         const recent = this.sync.incidents.find(i => i.lap === ev.lap && i.source === 'app');
         if (!recent) {
@@ -190,6 +208,9 @@ class Engine {
         await this.sync.upsertLive(this.liveRow(live));
       }
     }
+
+    // Neue Schäden und Strafen als Vorfall festhalten (einmal pro Änderung).
+    if (writer && idx != null) await this.checkDamageAndPenalties(live, cur);
 
     // Fahrer-PC: alle 5 s Sprit, VE, Reifen, Schaden an die Spotter.
     if (live.driving && Date.now() - this.lastDriverSend > DRIVER_SEND_MS) {
@@ -211,6 +232,55 @@ class Engine {
   }
   resourceUsed(live) { const now = this.resource(live); return this.resStart != null && now != null ? this.resStart - now : null; }
 
+  // Verbrauch pro Lap aus den aufgezeichneten Laps des laufenden Stints (letzte 5, ohne Box-Laps und Nachtanken).
+  perLap(key) {
+    const rows = (this.sync.laps || []).filter(l => l.lap > (this.lapsAtStintStart ?? 0) && l[key] != null).sort((a, b) => a.lap - b.lap);
+    const d = [];
+    for (let i = 1; i < rows.length; i++) {
+      const a = rows[i - 1], b = rows[i];
+      if (b.lap !== a.lap + 1 || a.pit || b.pit) continue;
+      const used = Number(a[key]) - Number(b[key]);
+      if (used > 0 && used < 25) d.push(used);
+    }
+    const last = d.slice(-5);
+    return last.length ? last.reduce((x, y) => x + y, 0) / last.length : null;
+  }
+
+  // Box zwingend: wie viele Laps reichen VE und Sprit noch, und in welcher Lap muss das Auto spätestens rein.
+  boxForced(live) {
+    const team = this.sync.team || {};
+    const d = this.sync.state().driverData || {};
+    const ve = live.ve ?? d.ve, fuel = live.driving ? live.fuel : d.fuel ?? live.fuel;
+    const vePer = this.perLap('ve') ?? (team.resource_type === 've' && Number(team.consumption_per_lap) > 0 ? Number(team.consumption_per_lap) : null);
+    const fuelPer = this.perLap('fuel');
+    const left = [];
+    if (ve != null && vePer) left.push(Math.floor(ve / vePer));
+    if (fuel != null && fuelPer) left.push(Math.floor(fuel / fuelPer));
+    if (!left.length || live.inPits) return { forcedLeft: null, boxByLap: null, vePerLap: vePer, fuelPerLap: fuelPer };
+    const n = Math.max(0, Math.min(...left));
+    return { forcedLeft: n, boxByLap: live.laps + n, vePerLap: vePer, fuelPerLap: fuelPer };
+  }
+
+  async checkDamageAndPenalties(live, cur) {
+    const d = this.sync.state().driverData || {};
+    const pct = live.driving ? live.damagePct : d.damagePct ?? live.damagePct;
+    if (pct != null) {
+      if (this.lastDamagePct != null && pct >= this.lastDamagePct + 5) {
+        await this.sync.addIncident({ stint_id: cur?.id || null, lap: live.laps + 1, driver_name: live.driver, source: 'app', occurred_at: new Date().toISOString(),
+          kind: 'Schaden', body: `Schaden ${this.lastDamagePct} % → ${pct} %`, damage: (live.driving ? live.damage : d.damage || live.damage) || null });
+        this.push({ type: 'impact', lap: live.laps + 1 }, live);
+      }
+      this.lastDamagePct = pct;
+    }
+    if (live.penalties != null) {
+      if (this.lastPenalties != null && live.penalties > this.lastPenalties) {
+        await this.sync.addIncident({ stint_id: cur?.id || null, lap: live.laps + 1, driver_name: live.driver, source: 'app', occurred_at: new Date().toISOString(),
+          kind: 'Strafe', body: `Offene Strafen: ${live.penalties}`, damage: null });
+      }
+      this.lastPenalties = live.penalties;
+    }
+  }
+
   liveRow(live) {
     const d = this.sync.state().driverData || {};
     return {
@@ -218,6 +288,8 @@ class Engine {
       last_lap_seconds: live.lastLap, avg_lap_seconds: live.avgLap, best_lap_seconds: live.bestLap, class_position: live.classPosition,
       ve_percent: live.ve ?? d.ve ?? null, fuel_percent: (live.driving ? live.fuel : d.fuel ?? live.fuel) ?? null, tyres: live.tyres || d.tyres || null,
       damage: (live.driving ? live.damage : d.damage || live.damage) || null, pit_seconds_total: live.pitTotal, stops: live.stops,
+      box_by_lap: live.boxByLap ?? null, ve_per_lap: live.vePerLap != null ? Math.round(live.vePerLap * 100) / 100 : null,
+      fuel_per_lap: live.fuelPerLap != null ? Math.round(live.fuelPerLap * 100) / 100 : null, penalties: live.penalties ?? null,
     };
   }
 
@@ -234,6 +306,12 @@ class Engine {
 
   // „Plan anpassen?“: Ø der letzten sauberen Laps gegen die geplante Lapzeit.
   updateHint(live, cur, idx) {
+    // Vorrang: VE oder Sprit reichen nur noch höchstens 2 Laps.
+    if (live.forcedLeft != null && live.forcedLeft <= 2 && this.dismissedBoxLap !== live.boxByLap) {
+      this.hint = { kind: 'box', left: live.forcedLeft, lap: live.boxByLap };
+      return;
+    }
+    if (this.hint?.kind === 'box') this.hint = null;
     const team = this.sync.team;
     const planned = team?.est_lap_time_seconds;
     const threshold = this.settings.get('replanThreshold') ?? 1.0;
@@ -250,6 +328,7 @@ class Engine {
   }
 
   ignoreHint() {
+    if (this.hint?.kind === 'box') { this.dismissedBoxLap = this.hint.lap; this.hint = null; return; }
     if (this.hint?.kind === 'pace') this.ignoredAt = this.hint.delta;
     if (this.hint?.kind === 'incident') this.hint = { dismissedIncident: true };
     else this.hint = null;

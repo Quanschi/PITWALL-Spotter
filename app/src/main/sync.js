@@ -17,7 +17,7 @@ class Sync {
     });
     this.user = null; this.profile = null;
     this.races = []; this.team = null; this.event = null;
-    this.stints = []; this.members = []; this.incidents = []; this.comments = []; this.planChanges = []; this.live = null;
+    this.stints = []; this.members = []; this.incidents = []; this.comments = []; this.planChanges = []; this.live = null; this.laps = [];
     this.presence = {}; this.driverData = null; this.driverAt = 0;
     this.dbChannel = null; this.liveChannel = null; this.online = false; this.pending = [];
     this.role = 'spotter'; this.openStint = null;
@@ -106,18 +106,20 @@ class Sync {
     this.online = true;
     this.event = team.team_events; delete team.team_events; this.team = team;
     this.team.raceStart = new Date(team.slot_time).getTime() + ((Number(this.event?.practice_minutes) || 0) + (Number(this.event?.qualifying_minutes) || 0)) * 60000;
-    const [st, mem, inc, pc, live] = await Promise.all([
+    const [st, mem, inc, pc, live, laps] = await Promise.all([
       this.db.from('team_stints').select('*').eq('team_id', teamId).order('position'),
       this.db.from('team_event_members').select('user_id, manual_name, profiles(username)').eq('team_id', teamId),
       this.db.from('team_incidents').select('*').eq('team_id', teamId).order('occurred_at'),
       this.db.from('team_plan_changes').select('*').eq('team_id', teamId).order('created_at', { ascending: false }).limit(10),
       this.db.from('team_live').select('*').eq('team_id', teamId).maybeSingle(),
+      this.db.from('team_laps').select('lap, lap_time, valid, clean, pit, yellow, stint_position, driver_name, ve, fuel, class_position, damage_pct').eq('team_id', teamId).order('lap'),
     ]);
     this.stints = st.data || [];
     this.members = (mem.data || []).map(m => ({ user_id: m.user_id, name: m.profiles?.username || m.manual_name || '' }));
     this.incidents = inc.data || [];
     this.planChanges = pc.data || [];
     this.live = live.data || null;
+    if (!laps.error) this.laps = laps.data || [];
     this.applyRaceStart();
     await this.loadComments();
     this.emit();
@@ -135,6 +137,10 @@ class Sync {
     this.dbChannel = this.db.channel('spotter-db-' + teamId);
     for (const table of ['team_stints', 'team_incidents', 'team_plan_changes', 'team_live', 'team_event_teams'])
       this.dbChannel.on('postgres_changes', { event: '*', schema: 'public', table, filter: (table === 'team_event_teams' ? 'id' : 'team_id') + '=eq.' + teamId }, refresh);
+    // Laps anderer Apps im Team (z. B. zweiter Spotter) direkt übernehmen, ohne alles neu zu laden.
+    this.dbChannel.on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'team_laps', filter: 'team_id=eq.' + teamId }, p => {
+      if (p.new && !this.laps.some(l => l.lap === p.new.lap)) { this.laps.push(p.new); this.laps.sort((a, b) => a.lap - b.lap); }
+    });
     this.dbChannel.on('postgres_changes', { event: '*', schema: 'public', table: 'team_stint_comments' }, p => {
       const sid = (p.new && p.new.stint_id) || (p.old && p.old.stint_id);
       if (!sid || this.stints.some(s => s.id === sid)) refresh();
@@ -210,6 +216,13 @@ class Sync {
   }
 
   // ---- Schreiben ----
+  // Jede Lap genau einmal: laufen mehrere Apps, gewinnt die erste, die anderen werden ignoriert.
+  addLap(row) {
+    if (!this.team || this.laps.some(l => l.lap === row.lap)) return;
+    this.laps.push(row); this.laps.sort((a, b) => a.lap - b.lap);
+    return this.write('Lap', () => this.db.from('team_laps').upsert({ team_id: this.team.id, ...row }, { onConflict: 'team_id,lap', ignoreDuplicates: true }));
+  }
+
   updateStint(id, patch, label = 'Stint') { return this.write(label, () => this.db.from('team_stints').update(patch).eq('id', id)); }
 
   // Echter Rennstart aus team_live hat Vorrang vor dem Plan (Slot + Training + Quali).

@@ -153,7 +153,10 @@ function renderJetzt() {
   const ve = L.ve ?? d.ve;
   const fuel = d.fuel ?? L.fuel;
   const dmg = L.driving ? L.damagePct : d.damagePct ?? L.damagePct;
-  const boxIn = plannedLaps ? Math.max(0, plannedLaps - lapsIn) : null;
+  const planIn = plannedLaps ? Math.max(0, plannedLaps - lapsIn) : null;
+  const forced = L.forcedLeft ?? null;
+  const boxIn = forced != null && (planIn == null || forced < planIn) ? forced : planIn;
+  const boxForced = forced != null && boxIn === forced && forced !== planIn;
   const outAt = (S.feed || []).find(f => f.type === 'pit_out');
   const b = S.settings.blocks || {};
   let html = '';
@@ -178,7 +181,7 @@ function renderJetzt() {
       <div class="tile"><div class="lbl">VE</div><div class="big" style="color:var(--blue)">${ve != null ? Math.round(ve) + ' %' : '–'}</div></div>
       <div class="tile"><div class="lbl">Tank</div><div class="big" style="color:${fuel != null && fuel < 15 ? 'var(--red)' : 'var(--text)'}">${fuel != null ? Math.round(fuel) + ' %' : '–'}</div></div>
       <div class="tile"><div class="lbl">Schaden</div><div class="big" style="color:${dmg == null ? 'var(--text)' : dmg >= 40 ? 'var(--red)' : dmg > 0 ? 'var(--amber)' : 'var(--green)'}">${dmg != null ? dmg + ' %' : '–'}</div></div>
-      <div class="tile"><div class="lbl">Box in</div><div class="big" style="color:var(--amber)">${boxIn != null ? '~' + boxIn + ' L' : '–'}</div></div>
+      <div class="tile"><div class="lbl">Box in</div><div class="big" style="color:${boxForced ? 'var(--red)' : 'var(--amber)'}">${boxIn != null ? (boxForced ? '' : '~') + boxIn + ' L' : '–'}</div></div>
     </div>`;
   if (b.tyres !== false && d.tyres) {
     const C19 = 2 * Math.PI * 19;
@@ -195,7 +198,10 @@ function renderJetzt() {
   if (b.hint !== false && S.hint) {
     const h = S.hint;
     const pace = h.kind === 'pace';
-    html += `<div class="hint ${h.kind}"><div style="display:flex;gap:8px;align-items:flex-start"><span style="color:${pace ? 'var(--amber)' : 'var(--red)'};margin-top:2px">${ICON.warn}</span>
+    if (h.kind === 'box') html += `<div class="hint incident"><div style="display:flex;gap:8px;align-items:flex-start"><span style="color:var(--red);margin-top:2px">${ICON.warn}</span>
+      <div style="flex:1;font-size:12px;line-height:1.45"><b>Box spätestens Lap ${h.lap}</b><br><span style="color:var(--muted)">${h.left === 0 ? 'Energie reicht nicht für eine weitere Lap' : `Energie reicht noch ${h.left} ${h.left === 1 ? 'Lap' : 'Laps'}`}</span></div></div>
+      <div style="margin-top:8px"><button class="btn" style="width:100%" data-act="ignore">OK</button></div></div>`;
+    else html += `<div class="hint ${h.kind}"><div style="display:flex;gap:8px;align-items:flex-start"><span style="color:${pace ? 'var(--amber)' : 'var(--red)'};margin-top:2px">${ICON.warn}</span>
       <div style="flex:1;font-size:12px;line-height:1.45"><b>${pace ? 'Langsamer als geplant' : 'Vorfall?'}</b><br><span style="color:var(--muted)">${pace ? `Ø ${lapT(h.avgLap).slice(0, -2)} statt ${lapT(h.planned).slice(0, -2)} (+${String(h.delta).replace('.', ',')} s). Plan anpassen?` : esc(h.text)}</span></div></div>
       <div class="grid2" style="margin-top:8px;gap:6px"><button class="btn primary" data-act="fix">Ansehen</button><button class="btn" data-act="ignore">Ignorieren</button></div></div>`;
   }

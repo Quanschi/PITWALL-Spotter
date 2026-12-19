@@ -155,6 +155,7 @@ class Engine {
     if (!this.seeded && idx != null && this.sync.laps) {
       this.seeded = true;
       this.tracker.seedLaps(this.sync.laps.filter(l => l.lap > (this.lapsAtStintStart ?? 0)));
+      if (writer) await this.backfill(list, idx).catch(e => this.log('backfill', e.message));
     }
     this.forced = this.boxForced(live);
     Object.assign(live, this.forced);
@@ -244,6 +245,45 @@ class Engine {
     }
     const last = d.slice(-5);
     return last.length >= min ? last.reduce((x, y) => x + y, 0) / last.length : null;
+  }
+
+  // Beim Start nachtragen, was aus den aufgezeichneten Laps (von irgendeiner App im Team) hervorgeht,
+  // aber noch fehlt: Laps/Dauer abgeschlossener Stints und Schadensprünge als Vorfall.
+  async backfill(list, idx) {
+    const laps = (this.sync.laps || []).slice().sort((a, b) => a.lap - b.lap);
+    if (!laps.length) return;
+    const team = this.sync.team;
+    const starts = team?.raceStart ? P.stintStarts(team.raceStart, list) : null;
+    // Abgeschlossene Stints: alle Laps lückenlos aufgezeichnet (erste Lap direkt nach dem Stint davor).
+    let prevEnd = 0, prevEndAt = team?.raceStart || null;
+    for (let k = 0; k < idx; k++) {
+      const s = list[k];
+      const own = laps.filter(l => l.stint_position === k + 1);
+      const last = own[own.length - 1];
+      const complete = own.length && own[0].lap === prevEnd + 1 && own.every((l, i) => l.lap === own[0].lap + i);
+      if (complete && !s.laps_by_app) {
+        const patch = { laps: own.length, laps_by_app: true };
+        const endAt = new Date(last.recorded_at).getTime();
+        const begin = k === 0 ? starts?.[0] : prevEndAt;
+        const min = begin ? Math.round((endAt - begin) / 60000) : null;
+        if (min > 0 && min <= 1440) patch.duration_minutes = min;
+        await this.sync.updateStint(s.id, patch, 'Nachgetragen');
+        Object.assign(s, patch);
+      }
+      prevEnd = last ? last.lap : (s.laps_by_app ? prevEnd + (s.laps || 0) : prevEnd);
+      prevEndAt = last ? new Date(last.recorded_at).getTime() : null;
+    }
+    // Schadensprünge zwischen zwei aufgezeichneten Laps, zu denen es noch keinen Vorfall gibt.
+    const incs = this.sync.incidents || [];
+    for (let i = 1; i < laps.length; i++) {
+      const a = laps[i - 1], b = laps[i];
+      if (b.lap !== a.lap + 1 || a.damage_pct == null || b.damage_pct == null || Number(b.damage_pct) <= Number(a.damage_pct)) continue;
+      if (incs.some(x => x.lap != null && Math.abs(x.lap - b.lap) <= 1)) continue;
+      const row = { stint_id: list[(b.stint_position || 1) - 1]?.id || null, lap: b.lap, driver_name: b.driver_name || null, source: 'app',
+        occurred_at: b.recorded_at, kind: 'Schaden', body: `Schaden ${Math.round(a.damage_pct)} % → ${Math.round(b.damage_pct)} % (nachgetragen)`, damage: null };
+      await this.sync.addIncident(row);
+      incs.push({ ...row, id: null });
+    }
   }
 
   // Box zwingend: wie viele Laps reichen VE und Sprit noch, und in welcher Lap muss das Auto spätestens rein.

@@ -112,7 +112,7 @@ class Sync {
       this.db.from('team_incidents').select('*').eq('team_id', teamId).order('occurred_at'),
       this.db.from('team_plan_changes').select('*').eq('team_id', teamId).order('created_at', { ascending: false }).limit(10),
       this.db.from('team_live').select('*').eq('team_id', teamId).maybeSingle(),
-      this.db.from('team_laps').select('lap, lap_time, valid, clean, pit, yellow, stint_position, driver_name, ve, fuel, class_position, damage_pct').eq('team_id', teamId).order('lap'),
+      this.db.from('team_laps').select('lap, lap_time, valid, clean, pit, yellow, stint_position, driver_name, ve, fuel, class_position, damage_pct, recorded_at').eq('team_id', teamId).order('lap'),
     ]);
     this.stints = st.data || [];
     this.members = (mem.data || []).map(m => ({ user_id: m.user_id, name: m.profiles?.username || m.manual_name || '' }));

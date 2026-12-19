@@ -46,6 +46,17 @@
       if (name === 'proposal') return { fromIdx: 4, avgLap: 107.9, planned: 106.4, patches: [{ id: 's4', laps: 27, duration_minutes: 48 }, { id: 's7', laps: 22, duration_minutes: 40 }], newStints: [] };
       if (name === 'updateStint') { Object.assign(state.stints.find(s => s.id === args.id), args.patch); cb(state); }
       if (name === 'reorder') return { ok: true, changeId: 'x' };
+      if (name === 'teamLaps') return { ok: true, laps: [['Ben', 87.102, 'Quali', 12], ['Chris', 87.655, 'Voll', 95], ['Dana', 88.31, 'Voll', 90]].map(([driver_name, lap_time, tank, tank_pct], i) => ({ user_id: 'u' + (i + 2), driver_name, lap_time, tank, tank_pct, vehicle: 'BMW M4 LMGT3', track: 'Watkins Glen', file_path: 'u' + (i + 2) + '/lap' + i + '.json.gz' })) };
+      if (name === 'lapData') {
+        const k = args.local ? 0 : Number(String(args.path).slice(-9, -8)) + 1, N = 1700, c = { t: [], d: [], x: [], z: [], v: [], g: [], b: [], s: [], n: [] };
+        let t = 0, d = 0;
+        for (let i = 0; i < N; i++) {
+          const a = i / N * Math.PI * 2, r = 400 + 120 * Math.sin(3 * a) + 40 * Math.cos(5 * a), v = 150 + 110 * Math.max(-0.3, Math.cos(3 * a + 0.3 + k * 0.05)) - k * 2;
+          c.x.push(Math.cos(a) * r + k * 2); c.z.push(Math.sin(a) * r * 0.7); c.v.push(v); c.g.push(Math.max(0, Math.cos(3 * a + 0.3))); c.b.push(Math.max(0, -Math.cos(3 * a + 0.6)) * 0.9); c.s.push(0); c.n.push(Math.round(2 + v / 60));
+          c.d.push(d); c.t.push(t); d += 3.2; t += 3.2 / (v / 3.6);
+        }
+        return { ok: true, time: t, channels: c };
+      }
       return { ok: true };
     },
   };

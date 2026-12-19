@@ -35,6 +35,18 @@ class Training {
   loadIndex() { try { return JSON.parse(fs.readFileSync(this.indexFile, 'utf8')); } catch { return []; } }
   saveIndex() { fs.mkdirSync(this.dir, { recursive: true }); fs.writeFileSync(this.indexFile, JSON.stringify(this.laps)); }
 
+  // Eine gespeicherte Lap lesen (Metadaten + Kanäle).
+  read(id) {
+    const l = this.laps.find(x => x.id === id);
+    if (!l) return null;
+    return { meta: l, gz: fs.readFileSync(path.join(this.dir, l.file)) };
+  }
+
+  setShared(id, shared) {
+    const l = this.laps.find(x => x.id === id);
+    if (l) { l.shared = shared; this.saveIndex(); }
+  }
+
   remove(id) {
     const l = this.laps.find(x => x.id === id);
     if (!l) return false;
@@ -107,7 +119,8 @@ class Training {
   finish(car, now) {
     const { lap, prevLast } = this.pending; this.pending = null;
     const fromScore = car.mLastLapTime > 0 && car.mLastLapTime !== prevLast;
-    const time = fromScore ? car.mLastLapTime : lap.samples.t[lap.samples.t.length - 1];
+    const ts = lap.samples.t;
+    const time = fromScore ? car.mLastLapTime : ts.length ? ts[ts.length - 1] - ts[0] : 0;
     const s1 = fromScore && car.mLastSector1 > 0 ? car.mLastSector1 : null, s2c = fromScore && car.mLastSector2 > 0 ? car.mLastSector2 : null;
     const reason = lap.outLap ? 'Out-Lap' : lap.pit ? 'In-Lap' : lap.invalid ? 'Track Limits' : null;
     const id = `${new Date(lap.startedAt).toISOString().replace(/[:.]/g, '-')}-L${lap.n}`;

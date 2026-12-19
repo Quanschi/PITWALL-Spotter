@@ -235,6 +235,30 @@ const commands = {
   },
   setSection: async ({ section }) => { settingsSection = section; send(engine.state()); return { ok: true }; },
   checks: async () => engine.checks(),
+  shareLap: async ({ id }) => {
+    const r = engine.training.read(id);
+    if (!r) return { ok: false, error: 'Lap fehlt' };
+    const res = await sync.shareLap(r.meta, r.gz);
+    if (res.ok) { engine.training.setShared(id, true); send(engine.state()); }
+    return res;
+  },
+  unshareLap: async ({ id }) => {
+    const res = await sync.unshareLap(id);
+    if (res.ok) { engine.training.setShared(id, false); send(engine.state()); }
+    return res;
+  },
+  teamLaps: async ({ track }) => ({ ok: true, laps: await sync.teamLaps(track) }),
+  // Kanäle für Karte und Kurven, auf ~20 Werte/s ausgedünnt.
+  lapData: async ({ local, path: filePath }) => {
+    let gz;
+    if (local) { const r = engine.training.read(local); if (!r) return { ok: false }; gz = r.gz; }
+    else gz = await sync.fetchLap(String(filePath));
+    const j = JSON.parse(require('zlib').gunzipSync(gz));
+    const c = j.channels, step = Math.max(1, Math.round(c.t.length / ((j.time || 100) * 20)));
+    const out = {};
+    for (const k of ['t', 'd', 'x', 'z', 'v', 'g', 'b', 's', 'n']) out[k] = (c[k] || []).filter((_, i) => i % step === 0);
+    return { ok: true, time: j.time, channels: out };
+  },
   deleteLap: async ({ id }) => { const ok = engine.training.remove(id); send(engine.state()); return { ok }; },
   resetPos: async () => { resetOverlayPos(); return { ok: true }; },
   overlaySize: async ({ height }) => { setOverlaySize(height); return { ok: true }; },

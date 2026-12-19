@@ -282,19 +282,19 @@ function renderPlan() {
     const dots = CORNERS.map(([c]) => { const v = s['tire_' + c]; return `<i style="${TC[v] ? 'background:' + TC[v] : 'box-shadow:inset 0 0 0 1px #8B9099'}"></i>`; }).join('');
     const canDrag = canEdit && mov.has(s.id);
     const dropStyle = ui.drag === s.id ? 'opacity:.4' : (ui.over === s.id && ui.drag && ui.drag !== s.id) ? `box-shadow:0 ${list.findIndex(x => x.id === ui.drag) < k ? '2px' : '-2px'} 0 #FFB020` : '';
-    const laps = st === 'live' ? `${S.lapsInStint ?? 0}/${s.laps ?? '–'}` : (s.laps ?? '–');
+    const laps = st === 'live' ? `${Math.floor(S.lapsInStint ?? 0)}/${s.laps ?? '–'}` : (s.laps ?? '–');
     return `<div draggable="${canDrag}" data-stint="${s.id}" style="border-radius:6px;${dropStyle}">
       <button type="button" class="row ${st} ${open ? 'open' : ''}" data-act="openstint" data-id="${s.id}" aria-expanded="${open}">
         <span class="mono" style="color:var(--muted)">${k + 1}</span>
         <span style="height:26px;border-radius:2px;background:${colorFor(S, s.user_id, s.driver_name)}"></span>
         <span style="min-width:0"><span class="ell">${esc(driverName(S, s))} <span style="color:${st === 'live' ? '#86efac' : 'var(--muted)'};font-size:12px">${st === 'live' ? '· läuft' : st === 'done' ? '· ist' : ''}</span>${locked[s.id] ? `<span class="lockname">${esc(locked[s.id])}</span>` : ''}</span><span class="ell" style="font-size:11px;color:var(--muted)">Spotter ${esc(spotterName(S, s))}</span></span>
         <span class="mono" style="font-size:12px">${hhmm(S.starts[k])}</span>
-        <span class="mono" style="font-size:12px;color:var(--muted)">${laps}</span>
+        <span class="mono" style="font-size:12px;color:var(--muted);text-align:right;white-space:nowrap">${laps}</span>
         <span class="tdots" role="img" aria-label="${CORNERS.map(([c, , nm]) => nm + ': ' + (s['tire_' + c] || 'kein Wechsel')).join(', ')}">${dots}</span>
         <span class="grip" aria-hidden="true" style="opacity:${canDrag ? 1 : 0}">${'<i></i>'.repeat(6)}</span>
       </button>${open ? renderStintEdit(s, canEdit && !locked[s.id]) : ''}</div>`;
   }).join('');
-  return `<div style="padding:8px 4px 10px"><div class="lbl" style="display:grid;grid-template-columns:20px 4px 1fr 46px 40px 22px 12px;gap:7px;padding:0 12px 6px"><span>#</span><span></span><span>Fahrer</span><span>Start</span><span>L</span><span></span><span></span></div>${rows}
+  return `<div style="padding:8px 4px 10px"><div class="lbl" style="display:grid;grid-template-columns:20px 4px 1fr 46px 62px 22px 12px;gap:7px;padding:0 12px 6px"><span>#</span><span></span><span>Fahrer</span><span>Start</span><span style="text-align:right">L</span><span></span><span></span></div>${rows}
     ${ui.moved ? `<div class="undo" role="status"><span style="flex:1">${esc(ui.moved.text)}</span><button class="btn" data-act="undomove" style="min-height:28px">Rückgängig</button></div>` : ''}</div>`;
 }
 

@@ -256,8 +256,8 @@ class Engine {
     const left = [];
     if (ve != null && vePer) left.push(Math.floor(ve / vePer * 10) / 10);
     if (fuel != null && fuelPer) left.push(Math.floor(fuel / fuelPer * 10) / 10);
-    // Anzeige „reicht ~N L“ nur aus mindestens 3 selbst gemessenen Laps dieses Stints.
-    const veSure = this.perLap('ve', 3), fuelSure = this.perLap('fuel', 3);
+    // Anzeige „reicht ~N L“ nur aus mindestens 2 gemessenen Verbräuchen dieses Stints.
+    const veSure = this.perLap('ve', 2), fuelSure = this.perLap('fuel', 2);
     const sure = { veLapsLeft: ve != null && veSure ? Math.floor(ve / veSure * 10) / 10 : null, fuelLapsLeft: fuel != null && fuelSure ? Math.floor(fuel / fuelSure * 10) / 10 : null };
     if (!left.length || live.inPits) return { forcedLeft: null, boxByLap: null, vePerLap: vePer, fuelPerLap: fuelPer, ...sure };
     const n = Math.max(0, Math.min(...left));
@@ -268,10 +268,28 @@ class Engine {
     const d = this.sync.state().driverData || {};
     const pct = live.driving ? live.damagePct : d.damagePct ?? live.damagePct;
     if (pct != null) {
-      if (this.lastDamagePct != null && pct >= this.lastDamagePct + 5) {
-        await this.sync.addIncident({ stint_id: cur?.id || null, lap: live.laps + 1, driver_name: live.driver, source: 'app', occurred_at: new Date().toISOString(),
-          kind: 'Schaden', body: `Schaden ${this.lastDamagePct} % → ${pct} %`, damage: (live.driving ? live.damage : d.damage || live.damage) || null });
-        this.push({ type: 'impact', lap: live.laps + 1 }, live);
+      // Ausgangswert nach Start/Update: Schaden der zuletzt aufgezeichneten Lap, damit nichts durchrutscht.
+      if (this.lastDamagePct == null) {
+        const prev = (this.sync.laps || []).filter(l => l.damage_pct != null).sort((x, y) => y.lap - x.lap)[0];
+        this.lastDamagePct = prev ? Number(prev.damage_pct) : pct;
+      }
+      if (pct > this.lastDamagePct) {
+        const damage = (live.driving ? live.damage : d.damage || live.damage) || null;
+        // Gibt es schon einen Vorfall aus den letzten 2 Minuten (z. B. von Hand gemeldet)? Dann dort den Schaden eintragen.
+        const recent = (this.sync.incidents || []).filter(i => Date.now() - new Date(i.occurred_at).getTime() < 120000)
+          .sort((x, y) => new Date(y.occurred_at) - new Date(x.occurred_at))[0];
+        if (recent) {
+          const patch = { damage };
+          if (recent.source === 'app' && recent.kind === 'Schaden') patch.body = recent.body.replace(/→ \d+ %$/, `→ ${pct} %`);
+          if (recent.id) await this.sync.updateIncident(recent.id, patch);
+          Object.assign(recent, patch);
+        } else {
+          const row = { stint_id: cur?.id || null, lap: live.laps + 1, driver_name: live.driver, source: 'app', occurred_at: new Date().toISOString(),
+            kind: 'Schaden', body: `Schaden ${this.lastDamagePct} % → ${pct} %`, damage };
+          await this.sync.addIncident(row);
+          (this.sync.incidents ||= []).push({ ...row, id: null });
+          this.push({ type: 'impact', lap: live.laps + 1 }, live);
+        }
       }
       this.lastDamagePct = pct;
     }

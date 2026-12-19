@@ -1,0 +1,278 @@
+// Verbindet LMU-Daten, Erkennung und Pitwall: liest ~5x/s, fragt die lokale
+// LMU-Seite alle 5 s, schreibt Ereignisse nach Pitwall und baut den Zustand
+// fürs Overlay. Ohne Electron, damit es mit Testdaten laufen kann.
+const { SharedMemory, parse, readPlayer, fineTimer } = require('./lmu/sharedmem');
+const { Training, sessionKind } = require('./training');
+const rest = require('./lmu/rest');
+const { Tracker } = require('./detect');
+const P = require('./plan');
+
+const READ_MS = 200, REST_MS = 5000, DRIVER_SEND_MS = 5000, FAST_MS = 4;
+
+class Engine {
+  constructor({ sync, settings, memName = 'LMU_Data', trainingDir = null, onState = () => {}, log = () => {} }) {
+    this.sync = sync; this.settings = settings; this.onState = onState; this.log = log;
+    this.sm = new SharedMemory(memName);
+    this.tracker = new Tracker({ cleanLaps: settings.get('replanCleanLaps') });
+    this.rest = null; this.restAt = 0; this.restOk = false;
+    this.result = { status: 'no_lmu', events: [] };
+    this.feed = [];            // „Erkannt“-Liste fürs Overlay
+    this.lapsAtStintStart = null; this.stintIdx = null;
+    this.hint = null; this.ignoredAt = null; this.lastDriverSend = 0; this.lastSent = {};
+    this.windowed = null; this.timer = null; this.fast = null;
+    this.sessionKind = null; this.scoringIdx = null;
+    this.training = new Training({ dir: trainingDir || require('os').tmpdir() + '/pitwall-training', log });
+  }
+
+  start() {
+    if (this.timer) return;
+    this.timer = setInterval(() => this.tick().catch(e => this.log('tick', e.message)), READ_MS);
+    this.fast = setInterval(() => { try { this.fastTick(); } catch (e) { this.log('fast', e.message); } }, FAST_MS);
+  }
+  stop() { clearInterval(this.timer); clearInterval(this.fast); this.timer = this.fast = null; fineTimer(false); this.sm.close(); }
+
+  // Training: eigenes Auto so oft wie möglich lesen und aufzeichnen.
+  fastTick() {
+    if (this.sessionKind !== 'training' || this.settings.get('trainingRecord') === false || this.scoringIdx == null) {
+      if (this.training.status) this.training.update(null);
+      fineTimer(false);
+      return;
+    }
+    fineTimer(true);
+    const prev = this.training.status;
+    this.training.update(readPlayer(this.sm, this.scoringIdx));
+    if (this.training.status !== prev) this.onState(this.state());
+  }
+
+  cfg() {
+    const team = this.sync.team;
+    const names = this.sync.members.map(m => m.name).concat(this.sync.stints.map(s => s.driver_name)).filter(Boolean);
+    const d = this.sync.state().driverData;
+    return {
+      carNumber: this.settings.get('carNumber') || team?.car_number || '',
+      driverNames: [...new Set(names)],
+      confirmedSlot: (() => { const c = this.settings.get('confirmedSlot'); return c && team && c.teamId === team.id ? c.slot : null; })(),
+      driverSlot: d ? d.slot : null,
+    };
+  }
+
+  async tick() {
+    const now = Date.now();
+    if (now - this.restAt > REST_MS && this.settings.get('useRest') !== false) {
+      this.restAt = now;
+      rest.poll().then(r => { this.rest = r; this.restOk = r.ok; }).catch(() => { this.restOk = false; });
+    }
+    const buf = this.sm.snapshot();
+    const data = buf ? parse(buf) : null;
+    if (data) this.windowed = data.windowed;
+    this.sessionKind = data && data.vehicles.length ? sessionKind(data.info.mSession) : null;
+    const pi = data ? data.vehicles.findIndex(v => v.mIsPlayer) : -1;
+    this.scoringIdx = pi >= 0 ? pi : null;
+    this.result = this.tracker.update(data, this.rest, this.cfg(), now);
+    if (this.result.status !== this.lastStatus) { this.lastStatus = this.result.status; this.log('status', this.result.status, data ? data.info.mTrackName + ' · ' + data.vehicles.length + ' Autos' : 'kein LMU'); }
+    // Nach Pitwall geschrieben wird nur im Rennen – Training und Quali ändern den Stintplan nicht.
+    if (this.result.status === 'ok' && this.sessionKind === 'race') await this.handle(this.result);
+    this.onState(this.state());
+  }
+
+  stintsPlayable() { return this.sync.stints.filter(s => (s.laps ?? 1) !== 0 || (s.duration_minutes ?? 1) !== 0); }
+
+  // Laufender Stint: Zahl der Stopps im Rennen (jeder Stopp beendet einen Stint).
+  currentStintIdx(live) {
+    const list = this.stintsPlayable();
+    if (!list.length) return null;
+    return Math.min(live.stops, list.length - 1);
+  }
+
+  async handle({ live, events }) {
+    const list = this.stintsPlayable();
+    // Stint beim Reinfahren merken: LMU zählt die Stopps schon während des Stopps hoch.
+    if (events.some(e => e.type === 'pit_in' || e.type === 'pit_request') && !this.pitFrom && this.stintIdx != null) {
+      this.pitFrom = { idx: this.stintIdx, laps: Math.max(0, live.laps - (this.lapsAtStintStart ?? live.laps)), used: this.resourceUsed(live) };
+    }
+    const idx = this.currentStintIdx(live);
+    if (idx !== this.stintIdx) { this.stintIdx = idx; this.lapsAtStintStart = live.laps; this.resStart = null; }
+    if (this.resStart == null && !live.inPits) this.resStart = this.resource(live);
+    const cur = idx != null ? list[idx] : null;
+    const writer = this.sync.isWriter(cur);
+
+    await this.sync.setRole(live.driving ? 'driver' : 'spotter');
+
+    for (const ev of events) {
+      this.push(ev, live);
+      if (ev.type === 'pit_stop') {
+        const from = this.pitFrom || { idx: Math.max(0, (idx ?? 1) - 1), laps: 0 };
+        this.pitFrom = null;
+        if (!writer) continue;
+        const done = list[from.idx], next = list[from.idx + 1];
+        if (done && from.laps > 0) {
+          // Gemessener Verbrauch pro Lap (VE in %, bei Sprit-Teams Liter) für Pitwall „Gemessen übernehmen“.
+          const cons = from.used != null && from.used > 0 ? Math.round(from.used / from.laps * 100) / 100 : null;
+          await this.sync.updateStint(done.id, { laps: from.laps, laps_by_app: true, ...(cons != null ? { consumption_per_lap: cons } : {}) }, 'Laps');
+        }
+        if (next) await this.sync.updateStint(next.id, { pit_seconds: ev.seconds, ...(ev.tires ? { tires_actual: ev.tires } : {}) }, 'Box');
+        continue;
+      }
+      if (!writer) continue;
+      if (ev.type === 'slow_lap' || ev.type === 'impact') {
+        const recent = this.sync.incidents.find(i => i.lap === ev.lap && i.source === 'app');
+        if (!recent) {
+          await this.sync.addIncident({
+            stint_id: cur?.id || null, lap: ev.lap, driver_name: live.driver, source: 'app', occurred_at: new Date().toISOString(),
+            kind: ev.type === 'impact' ? 'Kontakt' : 'Langsame Lap',
+            body: ev.type === 'slow_lap' ? `Lap ${ev.lap}: ${fmtLap(ev.time)} (+${ev.lost.toFixed(1)} s)` : null,
+            damage: ev.damage || null,
+          });
+        }
+      }
+      if (ev.type === 'lap' || ev.type === 'pit_stop' || ev.type === 'pit_out' || ev.type === 'driver_change') {
+        await this.sync.upsertLive(this.liveRow(live));
+      }
+    }
+
+    // Fahrer-PC: alle 5 s Sprit, VE, Reifen, Schaden an die Spotter.
+    if (live.driving && Date.now() - this.lastDriverSend > DRIVER_SEND_MS) {
+      this.lastDriverSend = Date.now();
+      const payload = { slot: live.slot, fuel: live.fuel, fuelLiters: live.fuelLiters, ve: live.ve, tyres: live.tyres, damage: live.damage };
+      const changed = Object.fromEntries(Object.entries(payload).filter(([k, v]) => JSON.stringify(v) !== JSON.stringify(this.lastSent[k])));
+      this.lastSent = payload;
+      this.sync.sendDriver({ ...changed, slot: live.slot });
+    }
+
+    this.updateHint(live, cur, idx);
+  }
+
+  // Verbrauchte Menge seit Stintbeginn: VE in %, bei Sprit-Teams Liter (nur vom Fahrer-PC bekannt).
+  resource(live) {
+    const fuelTeam = this.sync.team?.resource_type === 'Fuel';
+    if (fuelTeam) return live.fuelLiters ?? this.sync.state().driverData?.fuelLiters ?? null;
+    return live.ve ?? null;
+  }
+  resourceUsed(live) { const now = this.resource(live); return this.resStart != null && now != null ? this.resStart - now : null; }
+
+  liveRow(live) {
+    const d = this.sync.state().driverData || {};
+    return {
+      slot_id: live.slot, car_number: live.carNumber || null, driver_name: live.driver, pit_state: live.pitState, laps: live.laps,
+      last_lap_seconds: live.lastLap, avg_lap_seconds: live.avgLap, best_lap_seconds: live.bestLap, class_position: live.classPosition,
+      ve_percent: live.ve ?? d.ve ?? null, fuel_percent: live.fuel ?? d.fuel ?? null, tyres: live.tyres || d.tyres || null,
+      damage: live.damage || d.damage || null, pit_seconds_total: live.pitTotal, stops: live.stops,
+    };
+  }
+
+  push(ev, live) {
+    const text = {
+      pit_request: 'Box angefragt', pit_in: 'Box rein', pit_out: 'Box raus',
+      pit_stop: `Stopp ${ev.stop} · ${ev.seconds?.toFixed(1).replace('.', ',')} s`, driver_change: `Fahrerwechsel ${ev.from} → ${ev.to}`,
+      slow_lap: `L ${ev.lap} · +${ev.lost?.toFixed(1).replace('.', ',')} s`, impact: `Kontakt · L ${ev.lap}`,
+    }[ev.type];
+    if (!text) return;
+    this.feed.unshift({ at: Date.now(), type: ev.type, text, lap: ev.lap ?? live.laps });
+    this.feed = this.feed.slice(0, 12);
+  }
+
+  // „Plan anpassen?“: Ø der letzten sauberen Laps gegen die geplante Lapzeit.
+  updateHint(live, cur, idx) {
+    const team = this.sync.team;
+    const planned = team?.est_lap_time_seconds;
+    const threshold = this.settings.get('replanThreshold') ?? 1.0;
+    const again = this.settings.get('replanAgain') ?? 1.0;
+    const lastIncident = this.feed.find(f => (f.type === 'slow_lap' || f.type === 'impact') && Date.now() - f.at < 5 * 60000);
+    if (lastIncident && !this.hint?.dismissedIncident) {
+      this.hint = { kind: 'incident', text: lastIncident.text, lap: lastIncident.lap };
+      return;
+    }
+    if (!planned || !live.avgLap || idx == null) { if (this.hint?.kind === 'pace') this.hint = null; return; }
+    const delta = live.avgLap - planned;
+    const limit = this.ignoredAt != null ? this.ignoredAt + again : threshold;
+    this.hint = delta >= limit ? { kind: 'pace', avgLap: live.avgLap, planned, delta: Math.round(delta * 10) / 10 } : null;
+  }
+
+  ignoreHint() {
+    if (this.hint?.kind === 'pace') this.ignoredAt = this.hint.delta;
+    if (this.hint?.kind === 'incident') this.hint = { dismissedIncident: true };
+    else this.hint = null;
+  }
+
+  // Vorschlag für „Plan anpassen“ (nicht gespeichert).
+  proposal() {
+    const live = this.result.live, team = this.sync.team;
+    if (!live || !team || this.stintIdx == null) return null;
+    const list = this.stintsPlayable();
+    const avg = live.avgLap || team.est_lap_time_seconds;
+    if (!avg) return null;
+    const r = P.proposeReplan({ team, stints: list, currentIdx: this.stintIdx, timeRemainingSeconds: live.timeRemaining, avgLap: avg, lapsDoneInStint: live.laps - (this.lapsAtStintStart ?? live.laps) });
+    return { ...r, avgLap: avg, planned: team.est_lap_time_seconds, fromIdx: this.stintIdx + 1 };
+  }
+
+  async applyProposal() {
+    const p = this.proposal();
+    if (!p) return false;
+    const reason = this.hint?.kind === 'incident' ? `Vorfall L ${this.hint.lap}` : `Rundenzeit +${(p.avgLap - (p.planned || p.avgLap)).toFixed(1)} s`;
+    const id = await this.sync.applyPlanChange({ reason, patches: p.patches, newStints: p.newStints });
+    this.hint = null; this.ignoredAt = null;
+    return id;
+  }
+
+  async reorder(fromId, toId) {
+    const list = this.sync.stints;
+    const locked = new Set(Object.values(this.sync.presence).filter(p => p.user_id !== this.sync.user?.id && p.openStint).map(p => p.openStint));
+    const cur = this.stintIdx ?? -1;
+    const playable = this.stintsPlayable();
+    const curId = playable[cur]?.id;
+    const curPos = curId ? list.findIndex(s => s.id === curId) : -1;
+    const movable = list.map((s, i) => i).filter(i => i > curPos && !locked.has(list[i].id));
+    const from = list.findIndex(s => s.id === fromId), to = list.findIndex(s => s.id === toId);
+    const patches = P.reorderPeople(list, movable, from, to);
+    if (!patches.length) return null;
+    return this.sync.applyPlanChange({ reason: 'Stint verschoben', patches, from_position: from + 1, to_position: to + 1 });
+  }
+
+  // Status-Prüfung für die App (Liste mit ok/warn/fail).
+  checks() {
+    const st = this.sync.state();
+    const res = this.result;
+    const lmuSeen = res.status !== 'no_lmu';
+    const people = st.presence;
+    const driver = people.find(p => p.role === 'driver');
+    const spotters = people.filter(p => p.role === 'spotter');
+    const race = st.team ? `${st.event?.name || ''}${st.team.name ? ' · ' + st.team.name : ''}` : '';
+    const list = [
+      ['Pitwall angemeldet', !!st.user, st.user ? st.user.name || st.user.email : 'nicht angemeldet'],
+      ['Rennen gefunden', !!st.team, race || 'kein Rennen heute'],
+      ['LMU läuft', lmuSeen, lmuSeen ? 'läuft' : 'nicht gefunden'],
+      ['Plugins an', lmuSeen, lmuSeen ? 'Shared Memory da' : 'Settings › Gameplay › Enable Plugins, dann LMU neu starten'],
+      ['Shared Memory lesbar', res.status !== 'no_lmu' && res.status !== 'frozen', res.status === 'frozen' ? 'keine Session' : lmuSeen ? '5× pro s' : '–'],
+      ['LMU-Seite :6397 erreichbar', this.restOk, this.restOk ? 'erreichbar' : 'nicht erreichbar'],
+      ['Teamauto gefunden', res.status === 'ok', res.status === 'ok' ? `#${res.live.carNumber || '?'} · Slot ${res.live.slot}` : res.status === 'no_car' ? 'nicht eindeutig' : '–'],
+      ['Fahrer-App sendet', !!st.driverData || !!res.live?.driving, res.live?.driving ? 'dieser PC fährt' : st.driverData ? 'vor ' + Math.round((Date.now() - (st.driverData.at || Date.now())) / 1000) + ' s' : 'kein Fahrer-PC'],
+      ['Spotter live', spotters.length > 0, spotters.map(s => s.name).join(', ') || 'keiner'],
+      ['Overlay', this.windowed !== 0, this.windowed === 0 ? 'LMU läuft im Vollbild · auf „Randloses Fenster“ stellen' : 'sichtbar'],
+      ['Supabase verbunden', st.online, st.online ? (st.pending ? st.pending + ' Änderungen warten' : 'verbunden') : 'offline'],
+    ];
+    return list.map(([label, ok, detail]) => ({ label, state: ok ? 'ok' : (label === 'Fahrer-App sendet' || label === 'Spotter live' || label === 'LMU-Seite :6397 erreichbar' || label === 'Overlay') ? 'warn' : 'fail', detail }));
+  }
+
+  state() {
+    const s = this.sync.state();
+    const res = this.result;
+    const list = this.stintsPlayable();
+    return {
+      ...s, status: res.status, live: res.live || null, candidates: res.candidates || null,
+      dbLive: s.live, feed: this.feed, hint: this.hint && this.hint.kind ? this.hint : null,
+      stintIdx: this.stintIdx, currentStintId: this.stintIdx != null ? list[this.stintIdx]?.id : null,
+      lapsInStint: res.live && this.lapsAtStintStart != null ? res.live.laps - this.lapsAtStintStart : null,
+      starts: s.team ? P.stintStarts(s.team.raceStart, s.stints) : [],
+      restOk: this.restOk, windowed: this.windowed,
+      sessionKind: this.sessionKind, training: this.training.state(),
+    };
+  }
+}
+
+function fmtLap(t) {
+  if (!(t > 0)) return '–';
+  const m = Math.floor(t / 60), s = t - m * 60;
+  return `${m}:${s.toFixed(3).padStart(6, '0')}`;
+}
+
+module.exports = { Engine, fmtLap };

@@ -1,0 +1,38 @@
+// Hilfsfunktionen für Overlay und Einstellungen.
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const PALETTE = ['#FFB020', '#38BDF8', '#A78BFA', '#F472B6', '#34D399', '#FB923C', '#60A5FA', '#E879F9'];
+const TC = { Soft: '#E8433B', Medium: '#F5D033', Hard: '#F0EFEA', Wet: '#3B82C4' };
+const SHORT = { Soft: 'S', Medium: 'M', Hard: 'H', Wet: 'W' };
+const CORNERS = [['fl', 'VL', 'Vorn links'], ['fr', 'VR', 'Vorn rechts'], ['rl', 'HL', 'Hinten links'], ['rr', 'HR', 'Hinten rechts']];
+
+function hhmm(ms) { if (!ms) return '–'; const d = new Date(ms); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); }
+function clock(sec) { if (!(sec >= 0)) return '–'; sec = Math.floor(sec); const h = Math.floor(sec / 3600), m = Math.floor(sec % 3600 / 60), s = sec % 60; return h + ':' + String(m).padStart(2, '0') + ':' + String(s).padStart(2, '0'); }
+function lapT(t) { if (!(t > 0)) return '–'; const m = Math.floor(t / 60), s = t - m * 60; return m + ':' + s.toFixed(3).padStart(6, '0'); }
+function secs(t, d = 1) { return t == null ? '–' : Number(t).toFixed(d).replace('.', ',') + ' s'; }
+function mmss(t) { if (!(t > 0)) return '–'; const m = Math.floor(t / 60), s = Math.round(t % 60); return m + ':' + String(s).padStart(2, '0'); }
+
+function colorFor(state, userId, name) {
+  const ids = (state.members || []).map(m => m.user_id);
+  let i = ids.indexOf(userId);
+  if (i < 0) { const names = (state.members || []).map(m => m.name); i = names.indexOf(name); }
+  return i < 0 ? '#8B9099' : PALETTE[i % PALETTE.length];
+}
+function nameOf(state, userId, fallback) {
+  const m = (state.members || []).find(x => x.user_id === userId);
+  return (m && m.name) || fallback || '';
+}
+function driverName(state, s) { return s ? (s.driver_name || nameOf(state, s.user_id) || 'offen') : ''; }
+function spotterName(state, s) { return s ? (s.spotter_name || nameOf(state, s.spotter_id) || 'offen') : ''; }
+function playable(state) { return (state.stints || []).filter(s => (s.laps ?? 1) !== 0 || (s.duration_minutes ?? 1) !== 0); }
+
+const ICON = {
+  warn: '<svg aria-hidden="true" width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2l6.5 12h-13z"/><path d="M8 7v3"/></svg>',
+  swap: '<svg aria-hidden="true" width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 5h10l-3-3M14 11H4l3 3"/></svg>',
+  up: '<svg aria-hidden="true" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="m6 15 6-6 6 6"/></svg>',
+  back: '<svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M10 3l-5 5 5 5"/></svg>',
+  lock: '<svg role="img" aria-label="Position gesperrt" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="#8B9099" stroke-width="2.4" stroke-linecap="round"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>',
+  collapse: '<svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 10l4-4 4 4"/></svg>',
+  expand: '<svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6l4 4 4-4"/></svg>',
+  plus: '<svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M8 3v10M3 8h10"/></svg>',
+  padlock: '<svg aria-hidden="true" width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="#8B9099" stroke-width="2"><rect x="3" y="7" width="10" height="7" rx="1"/><path d="M5 7V5a3 3 0 016 0v2"/></svg>',
+};

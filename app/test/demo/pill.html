@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; script-src 'self' 'unsafe-inline'">
+<title>Pitwall Training</title>
+<link rel="stylesheet" href="../../src/renderer/common.css">
+<style>
+html,body{background:transparent;height:100%;overflow:hidden}
+body{display:flex;align-items:flex-start;justify-content:center;padding-top:4px}
+.pill{display:inline-flex;align-items:center;gap:9px;height:30px;padding:0 14px 0 12px;border-radius:999px;background:rgba(17,19,23,.82);border:1px solid rgba(46,51,60,.9)}
+.pill .dot{width:9px;height:9px}
+.word{font:italic 700 17px Rajdhani,sans-serif;letter-spacing:.3px;color:var(--text);line-height:1}
+.word b{color:var(--lime)}
+.rec{animation:pw 1.4s ease-in-out infinite}
+@keyframes pw{0%,100%{opacity:1}50%{opacity:.3}}
+</style>
+</head>
+<body>
+<div class="pill" role="status" id="pill"><span class="dot" id="dot"></span><span class="word">PIT<b>WALL</b></span><span class="sr" id="sr"></span></div>
+<script>const st=new URLSearchParams(location.search).get("s")||"rec";window.spotter={onState(f){setTimeout(()=>f({status:st}),0)}};document.documentElement.style.background="#5E7C9C";</script>
+<script src="../../src/renderer/pill.js"></script>
+</body>
+</html>

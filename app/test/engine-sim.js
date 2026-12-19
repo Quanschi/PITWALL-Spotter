@@ -1,0 +1,38 @@
+// Lässt den Datenkern gegen den Python-Simulator laufen (ohne Pitwall-Anmeldung).
+// Start: python ../machbarkeitstest/simulator.py 45  und dann  node test/engine-sim.js
+const { Engine } = require('../src/main/engine');
+
+const writes = [];
+const sync = {
+  team: { id: 't1', name: 'Team 1', car_number: '', est_lap_time_seconds: 102.0, raceStart: Date.now() - 3600e3 },
+  stints: [
+    { id: 's1', position: 1, driver_name: 'Alex', laps: 28, duration_minutes: 48 },
+    { id: 's2', position: 2, driver_name: 'Ben', laps: 28, duration_minutes: 48 },
+  ],
+  members: [{ user_id: 'u1', name: 'Alex' }, { user_id: 'u2', name: 'Ben' }],
+  incidents: [], presence: {}, user: { id: 'u1' },
+  state() { return { user: this.user, team: this.team, stints: this.stints, members: this.members, presence: [], driverData: null, online: true, pending: 0, incidents: [] }; },
+  isWriter: () => true,
+  setRole: async () => {},
+  updateStint: async (id, patch, why) => { writes.push(['stint', id, patch, why]); },
+  addIncident: async row => { writes.push(['incident', row]); },
+  upsertLive: async row => { writes.push(['live', row.laps, row.pit_state, row.driver_name]); },
+  sendDriver: () => {},
+};
+const settings = { get: k => ({ replanCleanLaps: 5, useRest: false, replanThreshold: 1, replanAgain: 1 })[k] };
+let last = null;
+const eng = new Engine({ sync, settings, memName: 'LMU_Data_Pitwall_Test', onState: s => { last = s; }, log: (...a) => console.log('log', ...a) });
+eng.start();
+const seen = new Set();
+const iv = setInterval(() => {
+  if (!last) return;
+  const L = last.live || {};
+  const line = `${last.status} driver=${L.driver} laps=${L.laps} pit=${L.pitState} stops=${L.stops} stint=${last.stintIdx} inStint=${last.lapsInStint}`;
+  if (!seen.has(line)) { seen.add(line); console.log(line); }
+}, 500);
+setTimeout(() => {
+  clearInterval(iv); eng.stop();
+  console.log('FEED', JSON.stringify(eng.feed.map(f => f.text)));
+  console.log('WRITES', JSON.stringify(writes));
+  process.exit(0);
+}, Number(process.argv[2] || 32) * 1000);

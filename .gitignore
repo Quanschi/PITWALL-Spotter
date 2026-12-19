@@ -1,0 +1,9 @@
+# Nur App-Quellen und Test-Simulatoren
+node_modules/
+app/dist/
+*.log
+__pycache__/
+machbarkeitstest/*
+!machbarkeitstest/lmu_struct.py
+!machbarkeitstest/simulator.py
+!machbarkeitstest/sim_training.py

@@ -1,0 +1,348 @@
+{
+ "size": 324824,
+ "scoringInfo": 1632,
+ "vehScoring": 2192,
+ "vehScoringSize": 584,
+ "telemetry": 128464,
+ "activeVehicles": 128464,
+ "playerVehicleIdx": 128465,
+ "playerHasVehicle": 128466,
+ "telemInfo": 128468,
+ "telemInfoSize": 1888,
+ "wheelSize": 260,
+ "maxVehicles": 104,
+ "appWindowed": 92,
+ "gameVersion": 64,
+ "SI": {
+  "mTrackName": [
+   0,
+   "str",
+   64
+  ],
+  "mSession": [
+   64,
+   "c_long"
+  ],
+  "mCurrentET": [
+   68,
+   "c_double"
+  ],
+  "mEndET": [
+   76,
+   "c_double"
+  ],
+  "mNumVehicles": [
+   104,
+   "c_long"
+  ],
+  "mGamePhase": [
+   108,
+   "c_ubyte"
+  ],
+  "mInRealtime": [
+   115,
+   "c_bool"
+  ],
+  "mPlayerName": [
+   116,
+   "str",
+   32
+  ],
+  "mGameMode": [
+   284,
+   "c_ubyte"
+  ],
+  "mServerName": [
+   296,
+   "str",
+   32
+  ],
+  "mSessionTimeRemaining": [
+   340,
+   "c_float"
+  ]
+ },
+ "VS": {
+  "mID": [
+   0,
+   "c_long"
+  ],
+  "mDriverName": [
+   4,
+   "str",
+   32
+  ],
+  "mVehicleName": [
+   36,
+   "str",
+   64
+  ],
+  "mTotalLaps": [
+   100,
+   "c_short"
+  ],
+  "mSector": [
+   102,
+   "c_byte"
+  ],
+  "mFinishStatus": [
+   103,
+   "c_byte"
+  ],
+  "mLapDist": [
+   104,
+   "c_double"
+  ],
+  "mBestSector1": [
+   128,
+   "c_double"
+  ],
+  "mBestSector2": [
+   136,
+   "c_double"
+  ],
+  "mBestLapTime": [
+   144,
+   "c_double"
+  ],
+  "mLastSector1": [
+   152,
+   "c_double"
+  ],
+  "mLastSector2": [
+   160,
+   "c_double"
+  ],
+  "mLastLapTime": [
+   168,
+   "c_double"
+  ],
+  "mCurSector1": [
+   176,
+   "c_double"
+  ],
+  "mCurSector2": [
+   184,
+   "c_double"
+  ],
+  "mNumPitstops": [
+   192,
+   "c_short"
+  ],
+  "mNumPenalties": [
+   194,
+   "c_short"
+  ],
+  "mIsPlayer": [
+   196,
+   "c_bool"
+  ],
+  "mControl": [
+   197,
+   "c_byte"
+  ],
+  "mInPits": [
+   198,
+   "c_bool"
+  ],
+  "mPlace": [
+   199,
+   "c_ubyte"
+  ],
+  "mVehicleClass": [
+   200,
+   "str",
+   32
+  ],
+  "mTimeBehindNext": [
+   232,
+   "c_double"
+  ],
+  "mLapStartET": [
+   256,
+   "c_double"
+  ],
+  "mPitState": [
+   457,
+   "c_ubyte"
+  ],
+  "mTimeIntoLap": [
+   464,
+   "c_double"
+  ],
+  "mEstimatedLapTime": [
+   472,
+   "c_double"
+  ],
+  "mFlag": [
+   504,
+   "c_ubyte"
+  ],
+  "mUnderYellow": [
+   505,
+   "c_bool"
+  ],
+  "mInGarageStall": [
+   507,
+   "c_bool"
+  ],
+  "mFuelFraction": [
+   578,
+   "c_ubyte"
+  ]
+ },
+ "TI": {
+  "mID": [
+   0,
+   "c_long"
+  ],
+  "mElapsedTime": [
+   12,
+   "c_double"
+  ],
+  "mLapNumber": [
+   20,
+   "c_long"
+  ],
+  "mLapStartET": [
+   24,
+   "c_double"
+  ],
+  "mVehicleName": [
+   32,
+   "str",
+   64
+  ],
+  "mTrackName": [
+   96,
+   "str",
+   64
+  ],
+  "mPos": [
+   160,
+   "vec3"
+  ],
+  "mLocalVel": [
+   184,
+   "vec3"
+  ],
+  "mGear": [
+   352,
+   "c_long"
+  ],
+  "mEngineRPM": [
+   356,
+   "c_double"
+  ],
+  "mUnfilteredThrottle": [
+   388,
+   "c_double"
+  ],
+  "mUnfilteredBrake": [
+   396,
+   "c_double"
+  ],
+  "mUnfilteredSteering": [
+   404,
+   "c_double"
+  ],
+  "mFuel": [
+   524,
+   "c_double"
+  ],
+  "mScheduledStops": [
+   540,
+   "c_ubyte"
+  ],
+  "mOverheating": [
+   541,
+   "c_bool"
+  ],
+  "mDetached": [
+   542,
+   "c_bool"
+  ],
+  "mDentSeverity": [
+   544,
+   "arr",
+   "c_ubyte",
+   8
+  ],
+  "mLastImpactET": [
+   552,
+   "c_double"
+  ],
+  "mLastImpactMagnitude": [
+   560,
+   "c_double"
+  ],
+  "mCurrentSector": [
+   600,
+   "c_long"
+  ],
+  "mFuelCapacity": [
+   608,
+   "c_double"
+  ],
+  "mFrontTireCompoundName": [
+   620,
+   "str",
+   18
+  ],
+  "mRearTireCompoundName": [
+   638,
+   "str",
+   18
+  ],
+  "mBatteryChargeFraction": [
+   704,
+   "c_double"
+  ],
+  "mLapInvalidated": [
+   745,
+   "c_bool"
+  ],
+  "mVirtualEnergy": [
+   776,
+   "c_float"
+  ],
+  "mWheel": [
+   848,
+   "arr",
+   "TelemWheel",
+   4
+  ]
+ },
+ "TW": {
+  "mPressure": [
+   120,
+   "c_double"
+  ],
+  "mTemperature": [
+   128,
+   "arr",
+   "c_double",
+   3
+  ],
+  "mWear": [
+   152,
+   "c_double"
+  ],
+  "mFlat": [
+   177,
+   "c_bool"
+  ],
+  "mDetached": [
+   178,
+   "c_bool"
+  ],
+  "mTireCarcassTemperature": [
+   204,
+   "c_double"
+  ],
+  "mCompoundIndex": [
+   240,
+   "c_ubyte"
+  ]
+ }
+}

@@ -1,0 +1,185 @@
+// Erkennt aus den LMU-Daten das Teamauto und Ereignisse wie Box rein/raus,
+// Standzeit, Fahrerwechsel, fertige Laps und langsame Laps.
+// Reine Logik ohne Electron, damit sie mit Testdaten geprüft werden kann.
+
+const PIT = { 0: 'none', 1: 'request', 2: 'entering', 3: 'stopped', 4: 'exiting' };
+const FROZEN_MS = 5000;
+
+function norm(s) { return String(s || '').trim().toLowerCase().replace(/\s+/g, ' '); }
+
+// Teamauto finden. Reihenfolge: bestätigter Slot -> Fahrer-App-Slot -> Startnummer -> Namen.
+// LMU-Mischungsnamen auf Pitwall-Namen (Soft/Medium/Hard/Wet) bringen.
+function compound(name) {
+  const n = String(name || '').toLowerCase();
+  if (/wet|rain/.test(n)) return 'Wet';
+  if (/soft/.test(n)) return 'Soft';
+  if (/med/.test(n)) return 'Medium';
+  if (/hard/.test(n)) return 'Hard';
+  return name || '';
+}
+
+// mDentSeverity: 8 Stellen rund ums Auto (0 = keiner, 1 = leicht, 2 = stark).
+// Annahme zur Reihenfolge: vorn-links, vorn, vorn-rechts, rechts, hinten-rechts, hinten, hinten-links, links.
+function damageOf(d) {
+  if (!d) return null;
+  const lvl = (...i) => Math.max(...i.map(k => d[k] || 0));
+  const out = {};
+  for (const [k, v] of [['front', lvl(0, 1, 2)], ['right', lvl(2, 3, 4)], ['rear', lvl(4, 5, 6)], ['left', lvl(6, 7, 0)]]) if (v) out[k] = v === 1 ? 'leicht' : 'stark';
+  return out;
+}
+
+function findTeamCar(vehicles, standings, cfg) {
+  const bySlot = id => vehicles.find(v => v.mID === id);
+  if (cfg.confirmedSlot != null && bySlot(cfg.confirmedSlot)) return { slot: cfg.confirmedSlot, via: 'confirmed' };
+  if (cfg.driverSlot != null && bySlot(cfg.driverSlot)) return { slot: cfg.driverSlot, via: 'driver' };
+  if (cfg.carNumber) {
+    const hit = standings.filter(s => String(s.carNumber).replace('#', '') === String(cfg.carNumber).replace('#', ''));
+    if (hit.length === 1 && bySlot(hit[0].slotId)) return { slot: hit[0].slotId, via: 'number' };
+  }
+  const names = (cfg.driverNames || []).map(norm).filter(Boolean);
+  if (names.length) {
+    const hit = vehicles.filter(v => names.includes(norm(v.mDriverName)));
+    if (hit.length === 1) return { slot: hit[0].mID, via: 'name', needsConfirm: true };
+  }
+  return null;
+}
+
+// Kandidaten für „Ist das euer Auto?“ (höchstens 3).
+function candidates(vehicles, standings, cfg) {
+  const names = (cfg.driverNames || []).map(norm);
+  const num = String(cfg.carNumber || '').replace('#', '');
+  const score = v => {
+    const st = standings.find(s => s.slotId === v.mID) || {};
+    return (names.includes(norm(v.mDriverName)) ? 2 : 0) + (num && String(st.carNumber) === num ? 2 : 0) + (st.hasFocus ? 1 : 0) + (v.mIsPlayer ? 1 : 0);
+  };
+  return vehicles.map(v => ({ v, s: score(v) })).sort((a, b) => b.s - a.s).slice(0, 3).map(({ v }) => {
+    const st = standings.find(s => s.slotId === v.mID) || {};
+    return { slot: v.mID, carNumber: st.carNumber || '', driver: v.mDriverName, carClass: v.mVehicleClass, vehicle: v.mVehicleName };
+  });
+}
+
+function classPosition(vehicles, car) {
+  return 1 + vehicles.filter(v => v !== car && v.mVehicleClass === car.mVehicleClass && v.mPlace > 0 && v.mPlace < car.mPlace).length;
+}
+
+class Tracker {
+  constructor(opts = {}) {
+    this.cleanLaps = opts.cleanLaps || 5;
+    this.slowLapSeconds = opts.slowLapSeconds || 5;
+    this.reset();
+  }
+
+  reset() {
+    this.slot = null; this.prev = null; this.lastET = null; this.lastETChange = 0;
+    this.stopStart = null; this.lapFlags = { pit: false, yellow: false, incident: false };
+    this.laps = []; this.pitTotal = 0; this.stops = 0; this.lastStopSeconds = null;
+    this.wearBeforeStop = null; this.compoundsBeforeStop = null;
+  }
+
+  // data: Ergebnis von sharedmem.parse(); rest: Ergebnis von rest.poll() (darf alt sein)
+  update(data, rest, cfg, now = Date.now()) {
+    const events = [];
+    const standings = (rest && rest.standings) || [];
+    if (!data) return { status: 'no_lmu', events };
+
+    const et = data.info.mCurrentET;
+    if (et !== this.lastET) { this.lastET = et; this.lastETChange = now; }
+    if (now - this.lastETChange > FROZEN_MS) return { status: 'frozen', events };
+    if (!data.vehicles.length) return { status: 'no_session', events };
+
+    const found = findTeamCar(data.vehicles, standings, cfg);
+    if (!found) return { status: 'no_car', candidates: candidates(data.vehicles, standings, cfg), events };
+    if (found.slot !== this.slot) { this.reset(); this.slot = found.slot; }
+    const car = data.vehicles.find(v => v.mID === this.slot);
+    const st = standings.find(s => s.slotId === this.slot) || {};
+
+    // Fährt dieser PC selbst das Teamauto?
+    const driving = !!(car.mIsPlayer && car.mControl === 0 && data.playerHasVehicle);
+    const tel = driving ? data.player : null;
+
+    const pitState = car.mInGarageStall ? 'garage' : (PIT[car.mPitState] || 'none');
+    const p = this.prev;
+
+    if (car.mUnderYellow) this.lapFlags.yellow = true;
+    if (car.mInPits) this.lapFlags.pit = true;
+
+    if (p) {
+      if (p.pitState !== 'request' && pitState === 'request') events.push({ type: 'pit_request' });
+      if (!p.inPits && car.mInPits) {
+        events.push({ type: 'pit_in', lap: car.mTotalLaps });
+        if (tel) { this.wearBeforeStop = tel.wheels.map(w => w.mWear); this.compoundsBeforeStop = [tel.mFrontTireCompoundName, tel.mRearTireCompoundName]; }
+      }
+      if (p.pitState !== 'stopped' && pitState === 'stopped') this.stopStart = et;
+      if (p.pitState === 'stopped' && pitState !== 'stopped' && this.stopStart != null) {
+        const seconds = Math.round((et - this.stopStart) * 10) / 10;
+        this.stopStart = null;
+        if (seconds > 0.5) {
+          this.stops += 1; this.pitTotal += seconds; this.lastStopSeconds = seconds;
+          const ev = { type: 'pit_stop', seconds, stop: this.stops, lap: car.mTotalLaps };
+          if (tel && this.wearBeforeStop) {
+            const names = [tel.mFrontTireCompoundName, tel.mFrontTireCompoundName, tel.mRearTireCompoundName, tel.mRearTireCompoundName].map(compound);
+            ev.tires = ['fl', 'fr', 'rl', 'rr'].reduce((o, k, i) => {
+              o[k] = tel.wheels[i].mWear > this.wearBeforeStop[i] + 0.02 ? names[i] : '';
+              return o;
+            }, {});
+          }
+          events.push(ev);
+        }
+      }
+      if (p.inPits && !car.mInPits) events.push({ type: 'pit_out', lap: car.mTotalLaps });
+      if (p.driver && car.mDriverName && norm(p.driver) !== norm(car.mDriverName)) events.push({ type: 'driver_change', from: p.driver, to: car.mDriverName });
+      if (car.mTotalLaps > p.laps && car.mLastLapTime > 0) {
+        const clean = !this.lapFlags.pit && !this.lapFlags.yellow && !this.lapFlags.incident;
+        const lap = { lap: car.mTotalLaps, time: car.mLastLapTime, clean };
+        this.laps.push(lap);
+        const ref = this.avgClean(this.cleanLaps, true);
+        // Deutlich langsamer ohne Box -> möglicher Vorfall; die Lap zählt nicht für den Schnitt.
+        if (!this.lapFlags.pit && ref && car.mLastLapTime - ref > this.slowLapSeconds) {
+          lap.clean = false;
+          events.push({ type: 'slow_lap', lap: car.mTotalLaps, time: car.mLastLapTime, lost: Math.round((car.mLastLapTime - ref) * 10) / 10 });
+        }
+        events.push({ type: 'lap', ...lap });
+        this.lapFlags = { pit: !!car.mInPits, yellow: !!car.mUnderYellow, incident: false };
+      }
+    }
+    if (tel && p && p.impactET != null && tel.mLastImpactET > p.impactET && tel.mLastImpactMagnitude > 0) {
+      this.lapFlags.incident = true;
+      events.push({ type: 'impact', lap: car.mTotalLaps + 1, magnitude: Math.round(tel.mLastImpactMagnitude), damage: damageOf(tel.mDentSeverity) });
+    }
+
+    this.prev = { pitState, inPits: car.mInPits, laps: car.mTotalLaps, driver: car.mDriverName, impactET: tel ? tel.mLastImpactET : null };
+
+    const live = {
+      slot: this.slot, via: found.via, needsConfirm: !!found.needsConfirm,
+      carNumber: st.carNumber || cfg.carNumber || '', driver: car.mDriverName, vehicle: car.mVehicleName, carClass: car.mVehicleClass,
+      driving, pitState, inPits: car.mInPits, laps: car.mTotalLaps, lapStartET: car.mLapStartET,
+      lastLap: car.mLastLapTime > 0 ? car.mLastLapTime : null, bestLap: car.mBestLapTime > 0 ? car.mBestLapTime : null,
+      avgLap: this.avgClean(this.cleanLaps), classPosition: classPosition(data.vehicles, car),
+      stops: Math.max(this.stops, car.mNumPitstops), pitTotal: Math.round(this.pitTotal * 10) / 10, lastStop: this.lastStopSeconds,
+      ve: st.veFraction != null ? Math.round(st.veFraction * 1000) / 10 : (tel ? Math.round(tel.mVirtualEnergy * 1000) / 10 : null),
+      timeRemaining: data.info.mSessionTimeRemaining > 0 ? data.info.mSessionTimeRemaining : Math.max(0, data.info.mEndET - et),
+      track: data.info.mTrackName, session: data.info.mSession, phase: data.info.mGamePhase,
+      focus: standings.find(s => s.hasFocus)?.slotId ?? null,
+    };
+    // Sprit/Reifen/Schaden nur vom eigenen Auto – bei fremden Autos sind das Ersatzwerte von LMU.
+    if (tel) {
+      live.fuel = tel.mFuelCapacity > 0 ? Math.round(tel.mFuel / tel.mFuelCapacity * 1000) / 10 : null;
+      live.fuelLiters = Math.round(tel.mFuel * 10) / 10;
+      live.tyres = tel.wheels.map((w, i) => ({
+        pos: ['fl', 'fr', 'rl', 'rr'][i], wear: Math.round(w.mWear * 100), temp: Math.round(w.mTemperature[1] - 273.15),
+        pressure: Math.round(w.mPressure), flat: w.mFlat, compound: compound(i < 2 ? tel.mFrontTireCompoundName : tel.mRearTireCompoundName),
+      }));
+      live.damage = damageOf(tel.mDentSeverity);
+    }
+    return { status: 'ok', live, events };
+  }
+
+  // Ø der letzten n sauberen Laps (ohne die gerade hinzugefügte, wenn excludeLast)
+  avgClean(n, excludeLast = false) {
+    const list = (excludeLast ? this.laps.slice(0, -1) : this.laps).filter(l => l.clean).slice(-n);
+    if (list.length < Math.min(3, n)) return null;
+    return Math.round(list.reduce((a, l) => a + l.time, 0) / list.length * 1000) / 1000;
+  }
+}
+
+module.exports = { Tracker, findTeamCar, candidates, PIT };

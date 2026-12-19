@@ -1,0 +1,274 @@
+// Verbindung zu Pitwall (Supabase): Anmeldung, Rennen finden, Stintplan laden,
+// Ereignisse schreiben, Live-Kanal pro Team (Fahrer-Stream alle 5 s + Presence).
+const { createClient } = require('@supabase/supabase-js');
+const P = require('./plan');
+
+const SUPABASE_URL = 'https://ieufpcrfvwacayrlieos.supabase.co';
+const SUPABASE_KEY = 'sb_publishable_nJjfh-bU2mQoJfn4AIYMHw_QRjRU9rq';
+const DRIVER_STALE_MS = 12000;
+
+class Sync {
+  // storage: { getItem, setItem, removeItem } (verschlüsselt im Hauptprozess)
+  constructor({ storage, onChange, log = () => {} }) {
+    this.onChange = onChange || (() => {});
+    this.log = log;
+    this.db = createClient(SUPABASE_URL, SUPABASE_KEY, {
+      auth: { storage, persistSession: true, autoRefreshToken: true, detectSessionInUrl: false },
+    });
+    this.user = null; this.profile = null;
+    this.races = []; this.team = null; this.event = null;
+    this.stints = []; this.members = []; this.incidents = []; this.comments = []; this.planChanges = []; this.live = null;
+    this.presence = {}; this.driverData = null; this.driverAt = 0;
+    this.dbChannel = null; this.liveChannel = null; this.online = false; this.pending = [];
+    this.role = 'spotter'; this.openStint = null;
+  }
+
+  emit() { this.onChange(this.state()); }
+
+  state() {
+    return {
+      user: this.user ? { id: this.user.id, email: this.user.email, name: this.profile?.username || '' } : null,
+      races: this.races, team: this.team, event: this.event, stints: this.stints, members: this.members,
+      incidents: this.incidents, comments: this.comments, planChanges: this.planChanges, live: this.live,
+      presence: Object.values(this.presence), driverData: this.driverFresh() ? this.driverData : null,
+      online: this.online, pending: this.pending.length, isMember: this.isMember(),
+    };
+  }
+
+  isMember() { return !!(this.user && this.members.some(m => m.user_id === this.user.id)); }
+  driverFresh() { return this.driverData && Date.now() - this.driverAt < DRIVER_STALE_MS; }
+
+  async init() {
+    const { data } = await this.db.auth.getSession();
+    if (data.session) await this.afterLogin(data.session.user);
+    this.db.auth.onAuthStateChange((_e, session) => {
+      if (!session && this.user) { this.user = null; this.leave(); this.emit(); }
+    });
+    return !!this.user;
+  }
+
+  async signIn(email, password) {
+    const { data, error } = await this.db.auth.signInWithPassword({ email, password });
+    if (error) return { ok: false, error: error.message };
+    await this.afterLogin(data.user);
+    return { ok: true };
+  }
+
+  async signOut() { await this.leave(); await this.db.auth.signOut(); this.user = null; this.profile = null; this.races = []; this.emit(); }
+
+  async afterLogin(user) {
+    this.user = user; this.online = true;
+    const { data } = await this.db.from('profiles').select('id, username').eq('id', user.id).maybeSingle();
+    this.profile = data;
+    await this.loadRaces();
+  }
+
+  // Rennen dieses Nutzers von gestern bis in 7 Tagen, das laufende/nächste zuerst.
+  async loadRaces() {
+    if (!this.user) return [];
+    const { data: mine, error } = await this.db.from('team_event_members').select('team_id').eq('user_id', this.user.id);
+    if (error) { this.online = false; this.log('loadRaces', error.message); this.emit(); return []; }
+    const ids = (mine || []).map(m => m.team_id);
+    if (!ids.length) { this.races = []; this.emit(); return []; }
+    const from = new Date(Date.now() - 24 * 3600e3).toISOString();
+    const to = new Date(Date.now() + 7 * 24 * 3600e3).toISOString();
+    const { data: teams } = await this.db.from('team_event_teams')
+      .select('id, name, car, slot_time, car_number, team_events(id, name, track, duration_minutes, event_date, game, practice_minutes, qualifying_minutes)')
+      .in('id', ids).gte('slot_time', from).lte('slot_time', to).order('slot_time');
+    const now = Date.now();
+    this.races = (teams || []).map(t => {
+      const ev = t.team_events || {};
+      const start = new Date(t.slot_time).getTime() + ((Number(ev.practice_minutes) || 0) + (Number(ev.qualifying_minutes) || 0)) * 60000;
+      const end = start + (t.team_events?.duration_minutes || 0) * 60000;
+      return { teamId: t.id, teamName: t.name, car: t.car, carNumber: t.car_number, start, end, eventName: t.team_events?.name, track: t.team_events?.track, running: now >= start - 2 * 3600e3 && now <= end + 3600e3 };
+    }).filter(r => r.end + 3600e3 >= now);
+    this.emit();
+    return this.races;
+  }
+
+  // Automatisch: laufendes Rennen, sonst das nächste.
+  pickRace(preferredTeamId) {
+    if (preferredTeamId && this.races.some(r => r.teamId === preferredTeamId)) return preferredTeamId;
+    return (this.races.find(r => r.running) || this.races[0] || {}).teamId || null;
+  }
+
+  async selectRace(teamId, role = 'spotter') {
+    await this.leave();
+    this.role = role;
+    if (!teamId) { this.team = null; this.emit(); return; }
+    await this.loadTeam(teamId);
+    this.subscribe(teamId);
+  }
+
+  async loadTeam(teamId) {
+    const { data: team, error } = await this.db.from('team_event_teams').select('*, team_events(*)').eq('id', teamId).maybeSingle();
+    if (error || !team) { this.online = false; this.emit(); return; }
+    this.online = true;
+    this.event = team.team_events; delete team.team_events; this.team = team;
+    this.team.raceStart = new Date(team.slot_time).getTime() + ((Number(this.event?.practice_minutes) || 0) + (Number(this.event?.qualifying_minutes) || 0)) * 60000;
+    const [st, mem, inc, pc, live] = await Promise.all([
+      this.db.from('team_stints').select('*').eq('team_id', teamId).order('position'),
+      this.db.from('team_event_members').select('user_id, manual_name, profiles(username)').eq('team_id', teamId),
+      this.db.from('team_incidents').select('*').eq('team_id', teamId).order('occurred_at'),
+      this.db.from('team_plan_changes').select('*').eq('team_id', teamId).order('created_at', { ascending: false }).limit(10),
+      this.db.from('team_live').select('*').eq('team_id', teamId).maybeSingle(),
+    ]);
+    this.stints = st.data || [];
+    this.members = (mem.data || []).map(m => ({ user_id: m.user_id, name: m.profiles?.username || m.manual_name || '' }));
+    this.incidents = inc.data || [];
+    this.planChanges = pc.data || [];
+    this.live = live.data || null;
+    await this.loadComments();
+    this.emit();
+  }
+
+  async loadComments() {
+    const ids = this.stints.map(s => s.id);
+    if (!ids.length) { this.comments = []; return; }
+    const { data } = await this.db.from('team_stint_comments').select('id, stint_id, user_id, body, created_at, incident_id').in('stint_id', ids).order('created_at');
+    this.comments = data || [];
+  }
+
+  subscribe(teamId) {
+    const refresh = (() => { let t; return () => { clearTimeout(t); t = setTimeout(() => this.loadTeam(teamId), 300); }; })();
+    this.dbChannel = this.db.channel('spotter-db-' + teamId);
+    for (const table of ['team_stints', 'team_incidents', 'team_plan_changes', 'team_live', 'team_event_teams'])
+      this.dbChannel.on('postgres_changes', { event: '*', schema: 'public', table, filter: (table === 'team_event_teams' ? 'id' : 'team_id') + '=eq.' + teamId }, refresh);
+    this.dbChannel.on('postgres_changes', { event: '*', schema: 'public', table: 'team_stint_comments' }, p => {
+      const sid = (p.new && p.new.stint_id) || (p.old && p.old.stint_id);
+      if (!sid || this.stints.some(s => s.id === sid)) refresh();
+    });
+    this.dbChannel.subscribe(status => { this.online = status === 'SUBSCRIBED' || this.online; if (status === 'SUBSCRIBED') this.flush(); this.emit(); });
+
+    // Privater Kanal nur für Teammitglieder (Policy in der Datenbank).
+    this.liveChannel = this.db.channel('team-live:' + teamId, { config: { private: true, presence: { key: this.user.id } } });
+    this.liveChannel
+      .on('presence', { event: 'sync' }, () => {
+        const st = this.liveChannel.presenceState();
+        this.presence = {};
+        for (const [key, metas] of Object.entries(st)) this.presence[key] = { user_id: key, ...metas[metas.length - 1] };
+        this.emit();
+      })
+      .on('broadcast', { event: 'driver' }, ({ payload }) => { this.driverData = { ...(this.driverFresh() ? this.driverData : {}), ...payload, at: Date.now() }; this.driverAt = Date.now(); this.emit(); })
+      .subscribe(async status => {
+        if (status === 'SUBSCRIBED') await this.track();
+      });
+  }
+
+  async track() {
+    if (!this.liveChannel || !this.isMember()) return;
+    await this.liveChannel.track({ role: this.role, name: this.profile?.username || '', user_id: this.user.id, openStint: this.openStint, at: Date.now() });
+  }
+
+  async setRole(role) { if (role !== this.role) { this.role = role; await this.track(); } }
+  async setOpenStint(id) { if (id !== this.openStint) { this.openStint = id; await this.track(); } }
+
+  async leave() {
+    if (this.dbChannel) await this.db.removeChannel(this.dbChannel);
+    if (this.liveChannel) await this.db.removeChannel(this.liveChannel);
+    this.dbChannel = this.liveChannel = null; this.presence = {}; this.driverData = null;
+  }
+
+  // Fahrer-PC: alle 5 s nur geänderte Werte senden.
+  sendDriver(payload) {
+    if (!this.liveChannel || !this.isMember()) return;
+    this.liveChannel.send({ type: 'broadcast', event: 'driver', payload: { ...payload, role: 'driver', name: this.profile?.username || '', slot: payload.slot, at: Date.now() } });
+  }
+
+  // Wer schreibt Ereignisse? Fahrer-PC (live), sonst der eingetragene Spotter des Stints, sonst der erste Spotter.
+  isWriter(currentStint) {
+    if (!this.user || !this.isMember()) return false;
+    const people = Object.values(this.presence);
+    const driver = people.find(p => p.role === 'driver');
+    if (driver) return driver.user_id === this.user.id;
+    if (this.role === 'driver') return true;
+    const spotters = people.filter(p => p.role === 'spotter').map(p => p.user_id).sort();
+    if (currentStint && currentStint.spotter_id && spotters.includes(currentStint.spotter_id)) return currentStint.spotter_id === this.user.id;
+    return !spotters.length || spotters[0] === this.user.id;
+  }
+
+  // Schreiben mit Warteschlange, falls Pitwall gerade nicht erreichbar ist.
+  async write(label, fn) {
+    try {
+      const { error } = await fn();
+      if (error) throw error;
+      this.online = true;
+      return true;
+    } catch (e) {
+      this.log('write', label, e.message || e);
+      if (!this.isMember()) return false;
+      this.online = false; this.pending.push({ label, fn, at: Date.now() }); this.emit();
+      return false;
+    }
+  }
+
+  async flush() {
+    const queue = this.pending; this.pending = [];
+    for (const job of queue) await this.write(job.label, job.fn);
+    this.emit();
+  }
+
+  // ---- Schreiben ----
+  updateStint(id, patch, label = 'Stint') { return this.write(label, () => this.db.from('team_stints').update(patch).eq('id', id)); }
+
+  upsertLive(row) {
+    if (!this.team) return;
+    return this.write('Live', () => this.db.from('team_live').upsert({ team_id: this.team.id, updated_at: new Date().toISOString(), updated_by: this.user.id, ...row }));
+  }
+
+  addIncident(row) {
+    if (!this.team) return;
+    return this.write('Vorfall', () => this.db.from('team_incidents').insert({ team_id: this.team.id, created_by: this.user.id, ...row }));
+  }
+
+  updateIncident(id, patch) { return this.write('Vorfall', () => this.db.from('team_incidents').update(patch).eq('id', id)); }
+
+  addComment(stintId, body, incidentId = null) {
+    return this.write('Kommentar', () => this.db.from('team_stint_comments').insert({ stint_id: stintId, user_id: this.user.id, body, incident_id: incidentId }));
+  }
+
+  // Planänderung mit Sicherung für Rückgängig.
+  async applyPlanChange({ reason, patches, newStints = [], from_position = null, to_position = null }) {
+    if (!this.team) return false;
+    const ids = new Set(patches.map(p => p.id));
+    // Format wie Pitwall: Array ganzer Stint-Zeilen vor der Änderung, from_position immer gesetzt.
+    const before = this.stints.filter(s => ids.has(s.id));
+    const fromPos = from_position ?? Math.min(...before.map(s => s.position), ...newStints.map(s => s.position ?? Infinity));
+    const { data: change } = await this.db.from('team_plan_changes')
+      .insert({ team_id: this.team.id, created_by: this.user.id, reason, from_position: Number.isFinite(fromPos) ? fromPos : null, to_position, stints_before: before })
+      .select().maybeSingle();
+    for (const p of patches) { const { id, ...patch } = p; await this.updateStint(id, patch, reason); }
+    if (newStints.length) await this.db.from('team_stints').insert(newStints);
+    await this.loadTeam(this.team.id);
+    return change ? change.id : true;
+  }
+
+  async undoPlanChange(changeId) {
+    const { data: ch } = await this.db.from('team_plan_changes').select('*').eq('id', changeId).maybeSingle();
+    if (!ch || ch.undone_at) return false;
+    // Gleiche Regel wie Pitwall: neu angelegte Stints ab from_position löschen, alte Zeilen zurückschreiben.
+    const before = Array.isArray(ch.stints_before) ? ch.stints_before : [];
+    const keep = new Set(before.map(s => s.id));
+    const since = new Date(ch.created_at).getTime() - 5000;
+    if (ch.from_position != null) {
+      for (const s of this.stints) {
+        if (s.position >= ch.from_position && !keep.has(s.id) && new Date(s.created_at).getTime() >= since) await this.db.from('team_stints').delete().eq('id', s.id);
+      }
+    }
+    const current = new Set(this.stints.map(s => s.id));
+    for (const s of before) {
+      if (current.has(s.id)) { const { id, team_id, created_at, ...patch } = s; await this.updateStint(id, patch, 'Rückgängig'); }
+      else await this.db.from('team_stints').insert(s);
+    }
+    await this.db.from('team_plan_changes').update({ undone_at: new Date().toISOString(), undone_by: this.user.id }).eq('id', changeId);
+    await this.loadTeam(this.team.id);
+    return true;
+  }
+
+  async saveCarNumber(num) {
+    if (!this.team) return;
+    await this.write('Startnummer', () => this.db.from('team_event_teams').update({ car_number: num || null }).eq('id', this.team.id));
+  }
+}
+
+module.exports = { Sync, SUPABASE_URL, P };

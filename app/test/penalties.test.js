@@ -22,7 +22,10 @@ log.feed(stream, car, 4); // gleiches Fenster noch einmal: nichts doppelt
 let v = log.view(1);
 assert.strictEqual(v.open.length, 1, 'eine offene Strafe');
 assert.deepStrictEqual([v.open[0].kind, v.open[0].seconds, v.open[0].reason], ['Stop-and-Go', 10, 'Speeding In Pitlane']);
-assert.strictEqual(v.points, 1.5, 'Cut-Punkte nur vom eigenen Auto');
+assert.strictEqual(v.points, null, 'Punkte aus dem ersten Fenster sind alt (Spotter-Neustart 20.12.: 2 statt 0,75)');
+log.feed('<TrackLimits Driver="Max Fremd" ID="12" Lap="5" CurrentPoints="3" et="150.0"/>\n<TrackLimits Driver="Arved Grün" ID="7" Lap="5" CurrentPoints="1.5" et="151.0"/>', car, 5);
+v = log.view(1);
+assert.strictEqual(v.points, 1.5, 'neue Zeile, nur vom eigenen Auto');
 assert.strictEqual(log.list.length, 1, 'fremde Strafe nicht gemerkt');
 
 // Fenster rutscht weiter, Strafe wird abgesessen.

@@ -257,8 +257,8 @@ function renderJetzt() {
     </div>`;
   if (b.laps !== false) html += `
     <div class="grid2" style="gap:6px">
-      <div class="tile" style="display:flex;align-items:baseline;justify-content:space-between;gap:6px"><span class="lbl">Laps</span><span class="mono" style="font-size:20px;font-weight:700">${L.laps ?? '–'}<small style="font-size:13px;color:var(--muted)"> / ${raceEst != null ? '~' + raceEst : '–'}</small></span></div>
-      <button type="button" class="tile tilebtn" data-act="cuts" aria-label="Cuts anzeigen" style="display:flex;align-items:center;gap:8px"><span class="lbl" style="flex:1">Cuts</span><span class="mono" style="font-size:20px;font-weight:700;color:${cutVal.ink}">${cutVal.text}${cutVal.of != null ? `<small style="font-size:13px;color:var(--muted)"> / ${cutVal.of}</small>` : ''}</span><span class="tilego" aria-hidden="true"><svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 2.5L8 6l-3.5 3.5"/></svg></span></button>
+      <div class="tile lcrow"><span class="lbl">Laps</span><span class="mono lcval">${L.laps ?? '–'}<small> / ${raceEst != null ? '~' + raceEst : '–'}</small></span></div>
+      <button type="button" class="tile tilebtn lcrow" data-act="cuts" aria-label="Cuts anzeigen"><span class="lbl">Cuts</span><span class="mono lcval" style="color:${cutVal.ink}">${cutVal.text}${cutVal.of != null ? `<small> / ${cutVal.of}</small>` : ''}</span><span class="tilego" aria-hidden="true"><svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 2.5L8 6l-3.5 3.5"/></svg></span></button>
     </div>`;
   if (b.tank !== false) {
     // Eine Tabelle: Stand, reicht, Verbrauch Ø 5 L und letzte Lap – für VE und Sprit.

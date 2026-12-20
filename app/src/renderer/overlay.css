@@ -76,6 +76,11 @@ html,body{background:transparent;overflow:hidden}
 .tilebtn{font:inherit;color:var(--text);text-align:left;cursor:pointer;width:100%;box-sizing:border-box;margin:0}
 .tilebtn{border-color:#3A4049}
 .tilebtn:hover,.tilebtn:focus-visible{border-color:var(--amber)}
+/* Laps und Cuts im Reiter Jetzt: eine Reihe, gleich hoch, Wert rechts auf derselben Linie */
+.lcrow{display:flex;align-items:center;gap:8px;min-height:44px;padding-top:6px;padding-bottom:6px}
+.lcrow .lbl{flex:1;margin:0}
+.lcval{font-size:16px;font-weight:700;line-height:1;white-space:nowrap}
+.lcval small{font-size:12px;color:var(--muted);font-weight:600}
 .tilego{display:flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:6px;background:rgba(255,176,32,0.14);color:var(--amber);flex-shrink:0}
 .tilebtn:hover .tilego,.tilebtn:focus-visible .tilego{background:var(--amber);color:#111317}
 .tbslot{min-height:96px;border-radius:10px;border:1px dashed var(--line)}

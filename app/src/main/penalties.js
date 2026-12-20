@@ -11,7 +11,7 @@ const num = v => (v == null || v === '' || isNaN(Number(v)) ? null : Number(v));
 
 class PenaltyLog {
   constructor() { this.reset(); }
-  reset() { this.seen = new Set(); this.list = []; this.points = null; this.lastEt = null; }
+  reset() { this.seen = new Set(); this.list = []; this.points = null; this.lastEt = null; this.primed = false; }
 
   ours(a, text, car) {
     if (a.ID != null && a.ID !== '' && Number(a.ID) === Number(car.id)) return true;
@@ -33,8 +33,9 @@ class PenaltyLog {
       if (this.seen.size > 5000) this.seen = new Set([...this.seen].slice(-2000));
       if (!this.ours(a, text, car)) continue;
       if (tag === 'TrackLimits') {
+        // Zeilen, die beim ersten Lesen schon im Strom stehen, sind alt (Punkte können seitdem zurückgesetzt sein).
         const p = num(a.CurrentPoints);
-        if (p != null) this.points = p;
+        if (p != null && this.primed) this.points = p;
         continue;
       }
       if (/served/i.test(text)) {
@@ -46,6 +47,7 @@ class PenaltyLog {
       }
       this.list.push({ kind: kindOf(a.Penalty || text), seconds: num(a.Time), reason: a.Reason || null, lap: lap ?? null, served: false, servedLap: null });
     }
+    this.primed = true;
   }
 
   // openCount: Anzahl offener Strafen laut LMU (mNumPenalties) – maßgeblich, der Strom kann Zeilen verpassen.

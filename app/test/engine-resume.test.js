@@ -35,12 +35,15 @@ const tick = (e, l, ev = []) => e.handle({ live: l, events: ev });
     assert.strictEqual(w[1].patch.pit_seconds, 31.2);
     assert.strictEqual(engine.stintIdx, 3);
   }
-  // B) Start während des Stopps, LMU hat ihn schon gezählt.
+  // B) Start während des Stopps, LMU hat ihn schon gezählt. Die Einfahrrunde 103 ist schon gespeichert (mit Box-Merkmal).
   {
-    const { engine, calls } = setup(rec(103));
+    const r = rec(103); r[102].pit = true;
+    const { engine, calls } = setup(r);
     await tick(engine, live({ laps: 103, stops: 3, inPits: true, pitState: 'stopped', ve: 100 }));
-    assert.strictEqual(engine.stintIdx, 3);
+    // Lückenlos aufgezeichnet: LMUs Stoppzahl zählt nicht; der Stopp wird beim Rausfahren gezählt.
+    assert.strictEqual(engine.stintIdx, 2);
     await tick(engine, live({ laps: 103, stops: 3, ve: 100 }), [{ type: 'pit_out' }]);
+    assert.strictEqual(engine.stintIdx, 3);
     const w = writes(calls);
     assert.deepStrictEqual(w.map(c => c.id), ['s3'], 'nur Stint 3 nachgetragen');
     assert.strictEqual(w[0].patch.laps, 35);

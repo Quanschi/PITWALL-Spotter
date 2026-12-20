@@ -102,6 +102,15 @@ function classPosition(vehicles, car) {
   return 1 + vehicles.filter(v => v !== car && v.mVehicleClass === car.mVehicleClass && v.mPlace > 0 && v.mPlace < car.mPlace).length;
 }
 
+// VE und Sprit in % mit zwei Nachkommastellen. Fährt dieser PC selbst: aus der eigenen Telemetrie (bei jedem Lesen aktuell);
+// sonst VE aus LMUs Wertung (kommt nur alle 5 s). Rennen 20.12.: mit der Wertung schwankte der Verbrauch pro Lap 2,7–3,0 %.
+const r2 = x => Math.round(x * 10000) / 100;
+function energyNow(tel, st) {
+  const ve = tel && tel.mVirtualEnergy > 0 ? r2(tel.mVirtualEnergy) : st.veFraction != null ? r2(st.veFraction) : tel ? r2(tel.mVirtualEnergy || 0) : null;
+  const fuel = tel && tel.mFuelCapacity > 0 ? r2(tel.mFuel / tel.mFuelCapacity) : null;
+  return { ve, fuel };
+}
+
 class Tracker {
   constructor(opts = {}) {
     this.cleanLaps = opts.cleanLaps || 5;
@@ -114,6 +123,7 @@ class Tracker {
     this.stopStart = null; this.lapFlags = { pit: false, yellow: false, incident: false };
     this.laps = []; this.pitTotal = 0; this.stops = 0; this.lastStopSeconds = null;
     this.wearBeforeStop = null; this.compoundsBeforeStop = null; this.startClassPos = null;
+    this.session = null; this.racing = false; this.lmuStopsBase = 0;
   }
 
   // data: Ergebnis von sharedmem.parse(); rest: Ergebnis von rest.poll() (darf alt sein)
@@ -130,7 +140,19 @@ class Tracker {
     const found = findTeamCar(data.vehicles, standings, cfg);
     if (!found) return { status: 'no_car', candidates: candidates(data.vehicles, standings, cfg), events };
     if (found.slot !== this.slot) { this.reset(); this.slot = found.slot; }
+    // Neue Sitzung (Training → Quali → Rennen) oder Sitzung neu gestartet: Stopps, Laps und Standzeit gehören nicht ins neue Rennen.
+    // Rennen 20.12.: Stopps aus der Zeit vor dem Start wurden mitgezählt, die App begann bei Stint 3.
+    if (this.session != null && (data.info.mSession !== this.session || et + 5 < this.prevET)) { const slot = this.slot; this.reset(); this.slot = slot; }
+    this.session = data.info.mSession; this.prevET = et;
+    // Stopps zählen erst ab der grünen Flagge (auch FCY, Rot, Ende, Pause). Vor dem Start steht das Auto in der Box oder Garage.
+    const racing = [5, 6, 7, 8, 9].includes(data.info.mGamePhase);
     const car = data.vehicles.find(v => v.mID === this.slot);
+    if (racing && !this.racing) {
+      // Was LMU vor dem Start schon als Stopp gezählt hat, abziehen.
+      if (car.mTotalLaps === 0) { this.lmuStopsBase = car.mNumPitstops || 0; this.stops = 0; this.pitTotal = 0; this.lastStopSeconds = null; }
+      this.stopStart = null;
+    }
+    this.racing = racing;
     const st = standings.find(s => s.slotId === this.slot) || {};
 
     // Fährt dieser PC selbst das Teamauto?
@@ -149,6 +171,7 @@ class Tracker {
     if (car.mInPits) this.lapFlags.pit = true;
 
     if (p) {
+      if (racing) {
       if (p.pitState !== 'request' && pitState === 'request') events.push({ type: 'pit_request' });
       if (!p.inPits && car.mInPits) {
         events.push({ type: 'pit_in', lap: car.mTotalLaps });
@@ -174,6 +197,7 @@ class Tracker {
         }
       }
       if (p.inPits && !car.mInPits) events.push({ type: 'pit_out', lap: car.mTotalLaps });
+      }
       if (p.driver && car.mDriverName && norm(p.driver) !== norm(car.mDriverName)) events.push({ type: 'driver_change', from: p.driver, to: car.mDriverName });
       // Jede gefahrene Lap zählt, auch mit Cut/Track Limits: Sie kostet Sprit und Reifen.
       // Bei ungültigen Laps schreibt LMU keine neue Rundenzeit, dann gilt die Zeit zwischen den Lap-Starts.
@@ -190,7 +214,9 @@ class Tracker {
           lap.clean = false;
           events.push({ type: 'slow_lap', lap: car.mTotalLaps, time: lap.time, lost: Math.round((lap.time - ref) * 10) / 10 });
         }
-        events.push({ type: 'lap', ...lap });
+        // Stand genau an der Linie: Gespeichert wird dieser Wert, nicht der beim (evtl. späteren) Schreiben.
+        const e = energyNow(tel, st);
+        events.push({ type: 'lap', ...lap, ve: e.ve, fuel: e.fuel });
         this.lapFlags = { pit: !!car.mInPits, yellow: !!car.mUnderYellow, incident: false };
       }
     }
@@ -209,9 +235,9 @@ class Tracker {
       driving, pitState, inPits: car.mInPits, laps: car.mTotalLaps, lapStartET: car.mLapStartET,
       lastLap: car.mLastLapTime > 0 ? car.mLastLapTime : null, bestLap: car.mBestLapTime > 0 ? car.mBestLapTime : null,
       avgLap: this.avgClean(this.cleanLaps), classPosition: classPosition(data.vehicles, car), startClassPosition: this.startClassPos ?? classQualiPos(standings, st),
-      stops: Math.max(this.stops, car.mNumPitstops), pitTotal: Math.round(this.pitTotal * 10) / 10, lastStop: this.lastStopSeconds,
+      stops: racing ? Math.max(this.stops, (car.mNumPitstops || 0) - this.lmuStopsBase) : 0, pitTotal: Math.round(this.pitTotal * 10) / 10, lastStop: this.lastStopSeconds,
       standingFor: standing && this.stopStart != null ? Math.round((et - this.stopStart) * 10) / 10 : null,
-      ve: st.veFraction != null ? Math.round(st.veFraction * 1000) / 10 : (tel ? Math.round(tel.mVirtualEnergy * 1000) / 10 : null),
+      ve: energyNow(tel, st).ve,
       timeRemaining: data.info.mSessionTimeRemaining > 0 ? data.info.mSessionTimeRemaining : Math.max(0, data.info.mEndET - et),
       track: data.info.mTrackName, session: data.info.mSession, phase: data.info.mGamePhase,
       focus: standings.find(s => s.hasFocus)?.slotId ?? null, penalties: st.penalties ?? (car.mNumPenalties >= 0 ? car.mNumPenalties : null),
@@ -227,7 +253,7 @@ class Tracker {
     live.lapFrac = ref && car.mLapStartET > 0 && et >= car.mLapStartET && !car.mInPits ? Math.min(0.99, (et - car.mLapStartET) / ref) : 0;
     // Sprit/Reifen/Schaden nur vom eigenen Auto – bei fremden Autos sind das Ersatzwerte von LMU.
     if (tel) {
-      live.fuel = tel.mFuelCapacity > 0 ? Math.round(tel.mFuel / tel.mFuelCapacity * 1000) / 10 : null;
+      live.fuel = energyNow(tel, st).fuel;
       live.fuelLiters = Math.round(tel.mFuel * 10) / 10;
       live.tyres = tel.wheels.map((w, i) => ({
         // Lauffläche: Schnitt aus links/Mitte/rechts (nur die Mitte schwankt stark und lag im Rennen 19.12. deutlich zu tief).

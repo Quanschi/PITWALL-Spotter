@@ -259,7 +259,12 @@ const commands = {
     let gz;
     if (local) { const r = engine.training.read(local); if (!r) return { ok: false }; gz = r.gz; }
     else gz = await sync.fetchLap(String(filePath));
-    const j = JSON.parse(require('zlib').gunzipSync(gz));
+    if (!gz) return { ok: false };
+    // Fremde Runden: Größenlimit, damit eine manipulierte Datei die App nicht lahmlegt.
+    let j;
+    try { j = JSON.parse(require('zlib').gunzipSync(gz, { maxOutputLength: 64 * 1024 * 1024 })); }
+    catch (e) { console.error('lapData:', e.message); return { ok: false }; }
+    if (!j || !j.channels || !Array.isArray(j.channels.t)) return { ok: false };
     const c = j.channels, step = Math.max(1, Math.round(c.t.length / ((j.time || 100) * 20)));
     const out = {};
     for (const k of ['t', 'd', 'x', 'z', 'v', 'g', 'b', 's', 'n']) out[k] = (c[k] || []).filter((_, i) => i % step === 0);

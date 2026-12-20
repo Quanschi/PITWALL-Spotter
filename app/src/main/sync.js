@@ -6,6 +6,15 @@ const P = require('./plan');
 const SUPABASE_URL = 'https://ieufpcrfvwacayrlieos.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_nJjfh-bU2mQoJfn4AIYMHw_QRjRU9rq';
 const DRIVER_STALE_MS = 12000;
+const FLUSH_MS = 15000;
+
+// Netz weg / Zeitüberschreitung / Server kurz nicht da: erneut versuchen lohnt sich. Datenbankfehler (mit Postgres-Code) nicht.
+function isNetworkError(e) {
+  const code = String((e && e.code) || '');
+  if (/^(08|53|57P|40001|40P01)/.test(code)) return true;   // Verbindung, Ressourcen, Neustart, Deadlock
+  if (code) return false;
+  return true;   // ohne Code: geworfen (fetch failed, Zeitüberschreitung) oder Gateway-Fehler
+}
 
 class Sync {
   // storage: { getItem, setItem, removeItem } (verschlüsselt im Hauptprozess)
@@ -233,6 +242,9 @@ class Sync {
   }
 
   // Schreiben mit Warteschlange, falls Pitwall gerade nicht erreichbar ist.
+  // Nur Netzfehler kommen in die Warteschlange: Lehnt die Datenbank ab (Recht, Regel), hilft Wiederholen nicht –
+  // das wird protokolliert, statt endlos wiederholt und als „offline“ angezeigt.
+  // Jeder Auftrag bindet sein Team beim Anlegen (nicht beim Senden), sonst landet er nach einem Rennwechsel beim falschen Team.
   async write(label, fn) {
     try {
       const { error } = await fn();
@@ -240,16 +252,22 @@ class Sync {
       this.online = true;
       return true;
     } catch (e) {
-      this.log('write', label, e.message || e);
-      if (!this.isMember()) return false;
+      this.log('write', label, e.code || '', e.message || e);
+      if (!isNetworkError(e)) return false;
       this.online = false; this.pending.push({ label, fn, at: Date.now() }); this.emit();
+      if (!this.flushTimer) this.flushTimer = setInterval(() => { if (this.pending.length && !this.flushing) this.flush(); }, FLUSH_MS);
       return false;
     }
   }
 
   async flush() {
-    const queue = this.pending; this.pending = [];
-    for (const job of queue) await this.write(job.label, job.fn);
+    if (this.flushing) return;
+    this.flushing = true;
+    try {
+      const queue = this.pending; this.pending = [];
+      for (const job of queue) await this.write(job.label, job.fn);
+    } finally { this.flushing = false; }
+    if (!this.pending.length && this.flushTimer) { clearInterval(this.flushTimer); this.flushTimer = null; }
     this.emit();
   }
 
@@ -258,7 +276,8 @@ class Sync {
   addLap(row) {
     if (!this.team || this.laps.some(l => l.lap === row.lap)) return;
     this.laps.push(row); this.laps.sort((a, b) => a.lap - b.lap);
-    return this.write('Lap', () => this.db.from('team_laps').upsert({ team_id: this.team.id, ...row }, { onConflict: 'team_id,lap', ignoreDuplicates: true }));
+    const team_id = this.team.id;
+    return this.write('Lap', () => this.db.from('team_laps').upsert({ team_id, ...row }, { onConflict: 'team_id,lap', ignoreDuplicates: true }));
   }
 
   updateStint(id, patch, label = 'Stint') { return this.write(label, () => this.db.from('team_stints').update(patch).eq('id', id)); }
@@ -276,15 +295,26 @@ class Sync {
     const cur = this.live && this.live.race_started_at ? new Date(this.live.race_started_at).getTime() : NaN;
     if (Number.isFinite(cur) && Math.abs(cur - ms) < 60000) return;
     const iso = new Date(ms).toISOString();
+    const team_id = this.team.id, updated_by = this.user.id;
     this.live = { ...(this.live || {}), race_started_at: iso };
     this.applyRaceStart();
     this.log('race start', iso);
-    return this.write('Rennstart', () => this.db.from('team_live').upsert({ team_id: this.team.id, updated_at: new Date().toISOString(), updated_by: this.user.id, race_started_at: iso }));
+    // Die Datenbank lehnt unpassende Starts ab (Trigger on_team_live_race_start) und behält den alten: den gespeicherten übernehmen.
+    return this.write('Rennstart', async () => {
+      const r = await this.db.from('team_live').upsert({ team_id, updated_at: new Date().toISOString(), updated_by, race_started_at: iso }).select('race_started_at').maybeSingle();
+      if (!r.error && r.data && this.team && this.team.id === team_id) {
+        this.live = { ...(this.live || {}), race_started_at: r.data.race_started_at };
+        this.applyRaceStart();
+        if (r.data.race_started_at !== iso) this.log('race start abgelehnt, bleibt', r.data.race_started_at);
+      }
+      return r;
+    });
   }
 
   upsertLive(row) {
     if (!this.team) return;
-    return this.write('Live', () => this.db.from('team_live').upsert({ team_id: this.team.id, updated_at: new Date().toISOString(), updated_by: this.user.id, ...row }));
+    const team_id = this.team.id, updated_by = this.user.id;
+    return this.write('Live', () => this.db.from('team_live').upsert({ team_id, updated_at: new Date().toISOString(), updated_by, ...row }));
   }
 
   // Automatische Vorfälle: Gibt es schon einen aus der App in derselben Lap (±1) und den letzten 90 s –
@@ -320,7 +350,8 @@ class Sync {
   }
 
   addComment(stintId, body, incidentId = null) {
-    return this.write('Kommentar', () => this.db.from('team_stint_comments').insert({ stint_id: stintId, user_id: this.user.id, body, incident_id: incidentId }));
+    const user_id = this.user.id;
+    return this.write('Kommentar', () => this.db.from('team_stint_comments').insert({ stint_id: stintId, user_id, body, incident_id: incidentId }));
   }
 
   // Planänderung mit Sicherung für Rückgängig.
@@ -330,15 +361,17 @@ class Sync {
     // Format wie Pitwall: Array ganzer Stint-Zeilen vor der Änderung, from_position immer gesetzt.
     const before = this.stints.filter(s => ids.has(s.id));
     const fromPos = from_position ?? Math.min(...before.map(s => s.position), ...newStints.map(s => s.position ?? Infinity));
-    const { data: change } = await this.db.from('team_plan_changes')
+    const { data: change, error } = await this.db.from('team_plan_changes')
       .insert({ team_id: this.team.id, created_by: this.user.id, reason, from_position: Number.isFinite(fromPos) ? fromPos : null, to_position, stints_before: before, ...(lap_time ? { lap_time } : {}) })
       .select().maybeSingle();
+    // Ohne Sicherung kein Rückgängig: dann den Plan nicht ändern.
+    if (error || !change) { this.log('plan change', error?.message || 'keine Sicherung'); return false; }
     for (const p of patches) { const { id, ...patch } = p; await this.updateStint(id, patch, reason); }
-    if (newStints.length) await this.db.from('team_stints').insert(newStints);
+    if (newStints.length) { const r = await this.db.from('team_stints').insert(newStints); if (r.error) this.log('plan change insert', r.error.message); }
     // Gelöschte Stints liegen in stints_before, Rückgängig legt sie wieder an.
-    if (deletes.length) await this.db.from('team_stints').delete().in('id', deletes);
+    if (deletes.length) { const r = await this.db.from('team_stints').delete().in('id', deletes); if (r.error) this.log('plan change delete', r.error.message); }
     await this.loadTeam(this.team.id);
-    return change ? change.id : true;
+    return change.id;
   }
 
   async undoPlanChange(changeId) {
@@ -353,10 +386,18 @@ class Sync {
         if (s.position >= ch.from_position && !keep.has(s.id) && new Date(s.created_at).getTime() >= since) await this.db.from('team_stints').delete().eq('id', s.id);
       }
     }
-    const current = new Set(this.stints.map(s => s.id));
+    // Gemessenes (Standzeit, echte Reifen, gefahrene Laps/Minuten) bleibt stehen – Rückgängig holt nur den Plan zurück. Wie Pitwall.
+    const current = new Map(this.stints.map(s => [s.id, s]));
     for (const s of before) {
-      if (current.has(s.id)) { const { id, team_id, created_at, ...patch } = s; await this.updateStint(id, patch, 'Rückgängig'); }
-      else await this.db.from('team_stints').insert(s);
+      const now = current.get(s.id);
+      if (now) {
+        const { id, team_id, created_at, pit_seconds, tires_actual, laps_by_app, consumption_per_lap, ...patch } = s;
+        if (now.laps_by_app) { delete patch.laps; delete patch.duration_minutes; }
+        await this.updateStint(id, patch, 'Rückgängig');
+      } else {
+        const r = await this.db.from('team_stints').insert(s);
+        if (r.error) this.log('undo insert', r.error.message);
+      }
     }
     await this.db.from('team_plan_changes').update({ undone_at: new Date().toISOString(), undone_by: this.user.id }).eq('id', changeId);
     await this.loadTeam(this.team.id);
@@ -403,8 +444,9 @@ class Sync {
 
   async saveCarNumber(num) {
     if (!this.team) return;
-    await this.write('Startnummer', () => this.db.from('team_event_teams').update({ car_number: num || null }).eq('id', this.team.id));
+    const id = this.team.id;
+    await this.write('Startnummer', () => this.db.from('team_event_teams').update({ car_number: num || null }).eq('id', id));
   }
 }
 
-module.exports = { Sync, SUPABASE_URL, P };
+module.exports = { Sync, SUPABASE_URL, P, isNetworkError };

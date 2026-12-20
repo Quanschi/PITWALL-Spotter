@@ -658,7 +658,6 @@ function renderFix() {
   if (!f || !f.proposal) return `<div class="layer"><button class="btn" data-act="back" style="width:32px;padding:0" aria-label="Zurück">${ICON.back}</button><div style="color:var(--muted)">–</div></div>`;
   const p = f.proposal;
   const list = stintsP();
-  const byId = Object.fromEntries((S.stints || []).map(s => [s.id, s]));
   let t = S.starts[(S.stints || []).findIndex(s => s.id === (list[p.fromIdx] || {}).id)] || Date.now();
   const rows = [];
   const changed = Object.fromEntries(p.patches.map(x => [x.id, x]));

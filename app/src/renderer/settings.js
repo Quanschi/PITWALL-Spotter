@@ -219,7 +219,6 @@ function renderTraining() {
 }
 
 // ---------- Training: Team-Runden ----------
-const keyOf = l => l.local ? 'L:' + l.local : 'T:' + l.file_path;
 function teamList(T) {
   const track = ui.teamTrack;
   const mine = (T.laps || []).filter(l => l.valid && l.track === track).sort((a, b) => a.time - b.time)[0];

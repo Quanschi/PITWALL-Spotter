@@ -721,7 +721,6 @@ class Engine {
       this.hint = { kind: 'stint', ...dev };
       return;
     }
-    const team = this.sync.team;
     const planned = this.plannedLap();
     const threshold = this.settings.get('replanThreshold') ?? 1.0;
     const again = this.settings.get('replanAgain') ?? 1.0;
@@ -839,7 +838,6 @@ class Engine {
     const res = this.result;
     const lmuSeen = res.status !== 'no_lmu';
     const people = st.presence;
-    const driver = people.find(p => p.role === 'driver');
     const spotters = people.filter(p => p.role === 'spotter');
     const race = st.team ? `${st.event?.name || ''}${st.team.name ? ' · ' + st.team.name : ''}` : '';
     const list = [

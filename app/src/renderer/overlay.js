@@ -109,6 +109,7 @@ function render() {
         <div style="display:flex;align-items:center;gap:6px;justify-content:flex-end"><span class="dot" style="width:8px;height:8px;background:${live ? 'var(--green)' : S.online ? 'var(--muted)' : 'var(--amber)'}"></span><span class="mono" style="font-size:11px;font-weight:700;color:${live ? 'var(--green)' : S.online ? 'var(--muted)' : 'var(--amber)'}">${live ? 'LIVE' : S.online ? 'BEREIT' : 'OFFLINE'}</span></div>
         <div class="mono" style="font-size:14px;font-weight:700;margin-top:1px">${remain}</div>
       </div>
+      ${S.update && (S.sessionKind !== 'race' || S.finish) ? `<button type="button" class="btn upd" data-act="update" aria-label="Update ${esc(S.update)} installieren und neu starten" title="Update ${esc(S.update)} · Neu starten">${ICON.update}<span>${esc(S.update)}</span></button>` : ''}
       ${S.finish ? `<button type="button" class="btn" data-act="finish" aria-label="${ui.showFinish ? 'Zusammenfassung schließen' : 'Zusammenfassung zeigen'}" aria-pressed="${!!ui.showFinish}" style="width:32px;padding:0;${ui.showFinish ? 'border-color:var(--green)' : ''}">${ICON.flag}</button>` : ''}
       <button type="button" class="btn" data-act="collapse" aria-label="${ui.collapsed ? 'Overlay aufklappen' : 'Overlay einklappen'}" style="width:32px;padding:0">${ui.collapsed ? ICON.expand : ICON.collapse}</button>
     </div>`;
@@ -713,6 +714,7 @@ $root.addEventListener('click', async e => {
     case 'tbwin': ui.tbWin = t.dataset.win; break;
     case 'finish': ui.showFinish = !ui.showFinish; break;
     case 'closefinish': ui.showFinish = false; break;
+    case 'update': t.disabled = true; cmd('installUpdate'); return;
     case 'settings': cmd('openSettings', { section: t.dataset.section }); break;
     case 'reconnect': cmd('reconnect'); break;
     case 'pickcar': ui.carPick = Number(t.dataset.slot); break;

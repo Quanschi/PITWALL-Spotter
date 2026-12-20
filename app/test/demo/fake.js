@@ -54,6 +54,7 @@
       10: { n: 10, from: 84, to: 93, ourAvg: 107.66, cars: pc([0.28, -0.35, null, 0.02, -0.21, 0.75]) },
       stint: { n: 15, from: 79, to: 93, ourAvg: 107.69, cars: pc([0.25, -0.3, null, 0.04, -0.2, 0.7]) } } };
     if (new URLSearchParams(location.search).get('toolbox') === 'leer') state.toolbox = null;
+    if (new URLSearchParams(location.search).get('update')) { state.update = new URLSearchParams(location.search).get('update'); state.version = '0.7.10'; }
     if (new URLSearchParams(location.search).get('laps') === 'geschaetzt') state.lapsGuess = true;
     if (new URLSearchParams(location.search).get('cuts') === 'limit') state.cuts = Object.assign({}, state.cuts, { count: 5, points: 5, allowed: 5, open: 1, openList: [{ kind: 'Stop-and-Go', seconds: 10, reason: 'Track Limits', lap: 118 }] });
   }

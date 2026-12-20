@@ -54,6 +54,7 @@ function renderStatus() {
   const modes = [['auto', 'Automatisch', 'Fährst du selbst, sendet die App still. Schaust du zu, zeigt sie das Overlay.'], ['spotter', 'Immer Spotter', 'Overlay an, sendet keine Fahrer-Daten.'], ['driver', 'Immer Fahrer', 'Kein Overlay, sendet die Daten deines Autos.']];
   return `
     <div style="display:flex;align-items:center;gap:14px"><h1>Status</h1>${chip}<div style="flex:1"></div>
+      ${S.update ? `<button type="button" class="btn upd" data-act="update">${ICON.update}Update ${esc(S.update)} · Neu starten</button>` : ''}
       <button type="button" class="btn primary" data-act="check"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5"/></svg>Status prüfen</button></div>
     ${ui.check ? renderCheck() : ''}
     <div class="card" style="display:flex;align-items:flex-end;gap:16px;flex-wrap:wrap">
@@ -346,7 +347,7 @@ function renderGeneral() {
       <div class="set"><div class="t">Mit Windows starten</div>${chk('autostart', s.autostart)}</div>
       <div class="set"><div class="t">Beim Schließen im Infobereich bleiben</div>${chk('tray', s.tray)}</div>
       <div class="set"><div class="t">Updates automatisch laden</div>${chk('autoUpdate', s.autoUpdate)}</div>
-      <div class="set"><div class="t">Version</div><div class="mono">${esc(S.version || '')}</div></div>
+      <div class="set"><div class="t">Version</div><div style="display:flex;align-items:center;gap:12px"><span class="mono">${esc(S.version || '')}</span>${S.update ? `<button type="button" class="btn upd" data-act="update">${ICON.update}Update ${esc(S.update)} · Neu starten</button>` : ''}</div></div>
     </div>
     <div class="card" style="display:flex;gap:16px"><button class="btn" data-act="pitwall">Pitwall öffnen</button><button class="btn" data-act="signout">Abmelden</button><div style="flex:1"></div><button class="btn danger" data-act="quit">Beenden</button></div>`;
 }
@@ -378,6 +379,7 @@ document.addEventListener('click', async e => {
       else { ui.delArm = t.dataset.id; setTimeout(() => { if (ui.delArm === t.dataset.id) { ui.delArm = null; render(); } }, 4000); }
       render(); break;
     case 'rejectcar': cmd('rejectCar'); break;
+    case 'update': t.disabled = true; cmd('installUpdate'); break;
     case 'pitwall': cmd('openPitwall'); break;
     case 'signout': cmd('signOut'); break;
     case 'quit': cmd('quit'); break;

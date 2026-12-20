@@ -108,3 +108,5 @@ html,body{background:transparent;overflow:hidden}
 .fccol.now{border-color:var(--amber)}
 .fccol.past{opacity:.45}
 .fccol .fct{font-size:11px;color:var(--muted)}
+
+.btn.upd{gap:5px;padding:0 8px;color:var(--green);border-color:rgba(34,197,94,.55);font-family:var(--mono,monospace);font-size:11px;font-weight:700}

@@ -37,6 +37,7 @@ function spotterName(state, s) { return s ? (s.spotter_name || nameOf(state, s.s
 function playable(state) { return (state.stints || []).filter(s => (s.laps ?? 1) !== 0 || (s.duration_minutes ?? 1) !== 0); }
 
 const ICON = {
+  update: '<svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg>',
   flag: '<svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16"><path d="M3 1.5v13" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><path d="M3.8 2h9.7v7H3.8z" fill="#E9E7E1"/><path d="M3.8 2h2.4v2.3H3.8zM8.6 2H11v2.3H8.6zM6.2 4.3h2.4v2.4H6.2zM11 4.3h2.5v2.4H11zM3.8 6.7h2.4V9H3.8zM8.6 6.7H11V9H8.6z" fill="#111317"/></svg>',
   warn: '<svg aria-hidden="true" width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2l6.5 12h-13z"/><path d="M8 7v3"/></svg>',
   swap: '<svg aria-hidden="true" width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 5h10l-3-3M14 11H4l3 3"/></svg>',

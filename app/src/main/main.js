@@ -59,6 +59,7 @@ const secureStorage = {
 let pillWin = null, pillStatus = null;
 let settingsWin = null, overlayWin = null, tray = null, sync = null, engine = null;
 let overlayOn = true, overlayInteractive = true, settingsSection = 'start', lastState = null, lmuFront = false;
+let updater = null, updateReady = null; // heruntergeladenes Update (Version), wartet auf Neustart
 const log = (...a) => { try { fs.appendFileSync(path.join(DATA, 'spotter.log'), new Date().toISOString() + ' ' + a.join(' ') + '\n'); } catch {} };
 
 function createSettings() {
@@ -181,7 +182,7 @@ function setOverlaySize(h) {
 
 function send(state) {
   lastState = state;
-  const payload = { ...state, settings: settings.data, overlayOn, interactive: overlayInteractive, displays: screen.getAllDisplays().map((d, i) => ({ label: (i === 0 ? 'Hauptbildschirm' : 'Bildschirm ' + (i + 1)) + ' · ' + d.size.width + '×' + d.size.height })), previewActive: shouldShowOverlay() && settingsSection === 'overlay' && settings.get('preview') && settingsWin?.isVisible(), version: app.getVersion() };
+  const payload = { ...state, settings: settings.data, overlayOn, interactive: overlayInteractive, displays: screen.getAllDisplays().map((d, i) => ({ label: (i === 0 ? 'Hauptbildschirm' : 'Bildschirm ' + (i + 1)) + ' · ' + d.size.width + '×' + d.size.height })), previewActive: shouldShowOverlay() && settingsSection === 'overlay' && settings.get('preview') && settingsWin?.isVisible(), version: app.getVersion(), update: updateReady };
   for (const w of [settingsWin, overlayWin]) if (w && !w.isDestroyed()) w.webContents.send('state', payload);
   updateOverlayVisibility();
   updatePill(state);
@@ -283,6 +284,7 @@ const commands = {
   reconnect: async () => { await sync.loadRaces(); if (sync.team) await sync.loadTeam(sync.team.id); await sync.flush(); return { ok: true }; },
   setInteractive: async ({ on }) => { overlayInteractive = on; applyClickThrough(); return { ok: true }; },
   openSettings: async ({ section }) => { createSettings(); if (section) settingsWin.webContents.send('action', { type: 'section', section }); return { ok: true }; },
+  installUpdate: async () => { if (!updater || !updateReady) return { ok: false }; app.isQuitting = true; updater.quitAndInstall(true, true); return { ok: true }; },
   openPitwall: async () => { shell.openExternal('https://quanschi.github.io/PITWALL/'); return { ok: true }; },
   quit: async () => { app.isQuitting = true; app.quit(); return { ok: true }; },
 };
@@ -319,10 +321,23 @@ app.whenReady().then(async () => {
   }, 250);
   if (await sync.init()) await chooseRace();
   setInterval(() => { if (sync.user) sync.loadRaces().then(chooseRace).catch(() => {}); }, 10 * 60000);
-  if (app.isPackaged && settings.get('autoUpdate')) {
-    try { require('electron-updater').autoUpdater.checkForUpdatesAndNotify(); } catch (e) { log('update', e.message); }
-  }
+  if (app.isPackaged && settings.get('autoUpdate')) startUpdater();
 });
+
+// Updates: beim Start und alle 4 Stunden prüfen, im Hintergrund laden. Installiert wird beim Beenden
+// oder sofort über „Neu starten“ in der App (nie von selbst mitten im Rennen).
+const UPDATE_EVERY_MS = 4 * 3600e3;
+function startUpdater() {
+  try {
+    updater = require('electron-updater').autoUpdater;
+    updater.autoDownload = true; updater.autoInstallOnAppQuit = true;
+    updater.on('update-downloaded', info => { updateReady = info.version; log('update bereit', info.version); if (engine) send(engine.state()); });
+    updater.on('error', e => log('update', e && e.message ? e.message : e));
+    const check = () => updater.checkForUpdates().catch(e => log('update', e.message));
+    check();
+    setInterval(() => { if (!updateReady) check(); }, UPDATE_EVERY_MS);
+  } catch (e) { log('update', e.message); }
+}
 
 // Fenster laden nur eigene Dateien: keine Navigation, keine neuen Fenster.
 app.on('web-contents-created', (_e, wc) => {

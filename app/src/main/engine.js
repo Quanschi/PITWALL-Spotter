@@ -121,14 +121,19 @@ class Engine {
 
   // Rennen läuft wirklich (grüne Flagge, Gelbphase, rote Flagge, Pause oder vorbei).
   // Start = jetzt minus gefahrene Zeit; die gefahrene Zeit aus Renndauer und LMU-Restzeit.
+  // Nach Rennende (Phase 8) oder ohne verlässliche Zeit nichts melden: Rennen 20.12. meldete eine App
+  // nach dem Ziel "jetzt" als Start (Rückfall auf greenAt bei abgelaufener Restzeit) -> Pitwall hielt das Rennen für laufend.
   checkRaceStart(data, now) {
     const phase = data.info.mGamePhase;
-    if (![5, 6, 7, 8, 9].includes(phase)) { this.greenAt = null; return; }
+    if (![5, 6, 7, 8, 9].includes(phase)) { this.greenAt = null; this.sawPreGreen = true; return; }
+    if (phase === 8) return;
     if (this.greenAt == null) this.greenAt = now;
     const dur = Number(this.sync.event?.duration_minutes) * 60;
     const left = data.info.mEndET - data.info.mCurrentET;
-    let start = this.greenAt;
-    if (dur > 0 && data.info.mEndET > 0 && left >= 0 && left <= dur + 60) start = now - (dur - left) * 1000;
+    let start = null;
+    if (dur > 0 && data.info.mEndET > 0 && left > 0 && left <= dur + 60) start = now - (dur - left) * 1000;
+    else if (this.sawPreGreen) start = this.greenAt;   // Wechsel auf Grün selbst gesehen
+    if (start == null) return;
     if (now - (this.raceStartSent || 0) > 30000) { this.raceStartSent = now; this.sync.reportRaceStart(Math.round(start / 1000) * 1000); }
   }
 

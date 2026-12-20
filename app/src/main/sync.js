@@ -7,6 +7,7 @@ const SUPABASE_URL = 'https://ieufpcrfvwacayrlieos.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_nJjfh-bU2mQoJfn4AIYMHw_QRjRU9rq';
 const DRIVER_STALE_MS = 12000;
 const FLUSH_MS = 15000;
+const TRACK_MS = 2000;
 
 // Netz weg / Zeitüberschreitung / Server kurz nicht da: erneut versuchen lohnt sich. Datenbankfehler (mit Postgres-Code) nicht.
 function isNetworkError(e) {
@@ -22,8 +23,12 @@ class Sync {
     this.onChange = onChange || (() => {});
     this.version = version;   // wird mit der Anwesenheit gemeldet, damit das Team veraltete Apps sieht
     this.log = log;
+    // Jede Antwort trägt die Serverzeit (Kopfzeile Date, auf die Sekunde): so kennt die App die Abweichung ihrer Uhr
+    // ab der ersten Anfrage, nicht erst, wenn andere Apps Laps schreiben.
+    const timedFetch = (...a) => fetch(...a).then(r => { const d = r.headers && r.headers.get('date'); if (d) this.noteServerTime(d, 1000); return r; });
     this.db = createClient(SUPABASE_URL, SUPABASE_KEY, {
       auth: { storage, persistSession: true, autoRefreshToken: true, detectSessionInUrl: false },
+      global: { fetch: timedFetch },
     });
     this.user = null; this.profile = null;
     this.races = []; this.team = null; this.event = null;
@@ -36,10 +41,11 @@ class Sync {
 
   // Abweichung der PC-Uhr von der Datenbank-Uhr, gemessen an Zeitstempeln, die die Datenbank selbst setzt
   // (recorded_at, created_at). Kleinster Wert der letzten Messungen = ohne Übertragungszeit. Rennen 20.12.: eine Uhr ging 4 min vor.
-  noteServerTime(iso) {
+  // resolution: Zeitangabe auf die Sekunde abgeschnitten (Kopfzeile) -> halbe Sekunde dazu.
+  noteServerTime(iso, resolution = 0) {
     const t = Date.parse(iso);
     if (!Number.isFinite(t)) return;
-    this.skewSamples = [...(this.skewSamples || []), Date.now() - t].slice(-10);
+    this.skewSamples = [...(this.skewSamples || []), Date.now() - t - resolution / 2].slice(-10);
     this.clockSkew = Math.min(...this.skewSamples);
   }
 
@@ -53,7 +59,7 @@ class Sync {
       races: this.races, team: this.team, event: this.event, stints: this.stints, members: this.members,
       incidents: this.incidents, comments: this.comments, planChanges: this.planChanges, live: this.live,
       presence: Object.values(this.presence), driverData: this.driverFresh() ? this.driverData : null,
-      online: this.online, pending: this.pending.length, isMember: this.isMember(),
+      online: this.online, pending: this.pending.length, isMember: this.isMember(), clockSkew: this.clockSkew || 0,
     };
   }
 
@@ -116,34 +122,43 @@ class Sync {
 
   async selectRace(teamId, role = 'spotter') {
     await this.leave();
-    this.role = role;
+    this.role = role; this.wantTeam = teamId || null;
     if (!teamId) { this.team = null; this.emit(); return; }
     await this.loadTeam(teamId);
     this.subscribe(teamId);
   }
 
+  // Jeder Ladevorgang bekommt eine Nummer: Antwortet ein älterer (z. B. vom vorigen Rennen) später, wird er verworfen.
   async loadTeam(teamId) {
+    const seq = this.loadSeq = (this.loadSeq || 0) + 1;
+    const current = () => seq === this.loadSeq && (this.wantTeam === undefined || this.wantTeam === teamId);
     const { data: team, error } = await this.db.from('team_event_teams').select('*, team_events(*)').eq('id', teamId).maybeSingle();
+    if (!current()) return;
     if (error || !team) { this.online = false; this.emit(); return; }
     this.online = true;
     this.event = team.team_events; delete team.team_events; this.team = team;
     this.team.raceStart = new Date(team.slot_time).getTime() + ((Number(this.event?.practice_minutes) || 0) + (Number(this.event?.qualifying_minutes) || 0)) * 60000;
     const [st, mem, inc, pc, live, laps] = await Promise.all([
       this.db.from('team_stints').select('*').eq('team_id', teamId).order('position'),
-      this.db.from('team_event_members').select('user_id, manual_name, profiles(username)').eq('team_id', teamId),
+      this.db.from('team_event_members').select('id, user_id, manual_name, profiles(username)').eq('team_id', teamId),
       this.db.from('team_incidents').select('*').eq('team_id', teamId).order('occurred_at'),
       this.db.from('team_plan_changes').select('*').eq('team_id', teamId).order('created_at', { ascending: false }).limit(10),
       this.db.from('team_live').select('*').eq('team_id', teamId).maybeSingle(),
       this.allLaps(teamId),
     ]);
+    if (!current()) return;
+    // Eine Abfrage gescheitert (Netz kurz weg): alten Stand behalten statt mit leerem Plan weiterzumachen.
+    const failed = [st, mem, inc, pc, live].find(r => r.error);
+    if (failed) { this.log('loadTeam', failed.error.message); this.online = false; this.emit(); return; }
     this.stints = st.data || [];
-    this.members = (mem.data || []).map(m => ({ user_id: m.user_id, name: m.profiles?.username || m.manual_name || '' }));
+    this.members = (mem.data || []).map(m => ({ id: m.id, user_id: m.user_id, name: m.profiles?.username || m.manual_name || '' }));
     this.incidents = inc.data || [];
     this.planChanges = pc.data || [];
     this.live = live.data || null;
     if (!laps.error) this.laps = laps.data || [];
     this.applyRaceStart();
     await this.loadComments();
+    if (!current()) return;
     this.emit();
   }
 
@@ -155,8 +170,16 @@ class Sync {
   }
 
   subscribe(teamId) {
-    const refresh = (() => { let t; return () => { clearTimeout(t); t = setTimeout(() => this.loadTeam(teamId), 300); }; })();
+    const refresh = () => { clearTimeout(this.refreshTimer); this.refreshTimer = setTimeout(() => this.loadTeam(teamId), 300); };
     this.dbChannel = this.db.channel('spotter-db-' + teamId);
+    // Löschungen liefert Supabase nicht an gefilterte Abos und nur mit der ID: ungefiltert hören, nur eigene Zeilen zählen.
+    const known = {
+      team_stints: id => this.stints.some(s => s.id === id), team_incidents: id => this.incidents.some(i => i.id === id),
+      team_laps: id => this.laps.some(l => l.id === id), team_event_members: id => this.members.some(m => m.id === id),
+    };
+    for (const [table, has] of Object.entries(known))
+      this.dbChannel.on('postgres_changes', { event: 'DELETE', schema: 'public', table }, p => { if (p.old && has(p.old.id)) refresh(); });
+    this.dbChannel.on('postgres_changes', { event: '*', schema: 'public', table: 'team_event_members', filter: 'team_id=eq.' + teamId }, () => refresh());
     for (const table of ['team_stints', 'team_incidents', 'team_plan_changes', 'team_event_teams'])
       this.dbChannel.on('postgres_changes', { event: '*', schema: 'public', table, filter: (table === 'team_event_teams' ? 'id' : 'team_id') + '=eq.' + teamId }, p => {
         if (table === 'team_incidents' && p.eventType === 'INSERT' && p.new) this.noteServerTime(p.new.created_at);
@@ -180,7 +203,13 @@ class Sync {
       const sid = (p.new && p.new.stint_id) || (p.old && p.old.stint_id);
       if (!sid || this.stints.some(s => s.id === sid)) refresh();
     });
-    this.dbChannel.subscribe(status => { this.online = status === 'SUBSCRIBED' || this.online; if (status === 'SUBSCRIBED') this.flush(); this.emit(); });
+    // Nach einem Verbindungsabbruch kommen verpasste Änderungen nicht nach: dann einmal alles neu laden.
+    let joined = false;
+    this.dbChannel.subscribe(status => {
+      if (status === 'SUBSCRIBED') { if (joined) refresh(); joined = true; this.online = true; this.flush(); }
+      else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') this.log('realtime', status);
+      this.emit();
+    });
 
     // Privater Kanal nur für Teammitglieder (Policy in der Datenbank).
     this.liveChannel = this.db.channel('team-live:' + teamId, { config: { private: true, presence: { key: this.user.id } } });
@@ -197,15 +226,25 @@ class Sync {
       });
   }
 
+  // Anwesenheit höchstens alle 2 s melden, der letzte Stand kommt immer an. Rennen 20.12.: Rolle sprang beim Wechsel
+  // hin und her -> Supabase sperrte die App wegen zu vieler Meldungen (ClientPresenceRateLimitReached).
   async track() {
     if (!this.liveChannel || !this.isMember()) return;
-    await this.liveChannel.track({ role: this.role, name: this.profile?.username || '', user_id: this.user.id, openStint: this.openStint, version: this.version, at: Date.now() });
+    const wait = TRACK_MS - (Date.now() - (this.trackedAt || 0));
+    if (wait > 0) {
+      if (!this.trackTimer) this.trackTimer = setTimeout(() => { this.trackTimer = null; this.track(); }, wait);
+      return;
+    }
+    this.trackedAt = Date.now();
+    const ch = this.liveChannel;
+    await ch.track({ role: this.role, name: this.profile?.username || '', user_id: this.user.id, openStint: this.openStint, version: this.version, at: Date.now() });
   }
 
   async setRole(role) { if (role !== this.role) { this.role = role; await this.track(); } }
   async setOpenStint(id) { if (id !== this.openStint) { this.openStint = id; await this.track(); } }
 
   async leave() {
+    clearTimeout(this.refreshTimer); clearTimeout(this.trackTimer); this.trackTimer = null; this.trackedAt = 0;
     if (this.dbChannel) await this.db.removeChannel(this.dbChannel);
     if (this.liveChannel) await this.db.removeChannel(this.liveChannel);
     this.dbChannel = this.liveChannel = null; this.presence = {}; this.driverData = null;
@@ -221,7 +260,7 @@ class Sync {
   async allLaps(teamId) {
     const out = [], PAGE = 1000;
     for (let from = 0; ; from += PAGE) {
-      const r = await this.db.from('team_laps').select('lap, lap_time, valid, clean, pit, yellow, stint_position, driver_name, ve, fuel, class_position, damage_pct, recorded_at')
+      const r = await this.db.from('team_laps').select('id, lap, lap_time, valid, clean, pit, yellow, stint_position, driver_name, ve, fuel, class_position, damage_pct, recorded_at')
         .eq('team_id', teamId).order('lap').range(from, from + PAGE - 1);
       if (r.error) return r;
       out.push(...(r.data || []));
@@ -301,7 +340,7 @@ class Sync {
     this.log('race start', iso);
     // Die Datenbank lehnt unpassende Starts ab (Trigger on_team_live_race_start) und behält den alten: den gespeicherten übernehmen.
     return this.write('Rennstart', async () => {
-      const r = await this.db.from('team_live').upsert({ team_id, updated_at: new Date().toISOString(), updated_by, race_started_at: iso }).select('race_started_at').maybeSingle();
+      const r = await this.db.from('team_live').upsert({ team_id, updated_at: new Date(this.serverNow()).toISOString(), updated_by, race_started_at: iso }).select('race_started_at').maybeSingle();
       if (!r.error && r.data && this.team && this.team.id === team_id) {
         this.live = { ...(this.live || {}), race_started_at: r.data.race_started_at };
         this.applyRaceStart();
@@ -314,7 +353,7 @@ class Sync {
   upsertLive(row) {
     if (!this.team) return;
     const team_id = this.team.id, updated_by = this.user.id;
-    return this.write('Live', () => this.db.from('team_live').upsert({ team_id, updated_at: new Date().toISOString(), updated_by, ...row }));
+    return this.write('Live', () => this.db.from('team_live').upsert({ team_id, updated_at: new Date(this.serverNow()).toISOString(), updated_by, ...row }));
   }
 
   // Automatische Vorfälle: Gibt es schon einen aus der App in derselben Lap (±1) und den letzten 90 s –
@@ -383,7 +422,7 @@ class Sync {
     const since = new Date(ch.created_at).getTime() - 5000;
     if (ch.from_position != null) {
       for (const s of this.stints) {
-        if (s.position >= ch.from_position && !keep.has(s.id) && new Date(s.created_at).getTime() >= since) await this.db.from('team_stints').delete().eq('id', s.id);
+        if (s.position >= ch.from_position && !keep.has(s.id) && new Date(s.created_at).getTime() >= since) { const r = await this.db.from('team_stints').delete().eq('id', s.id); if (r.error) this.log('undo delete', r.error.message); }
       }
     }
     // Gemessenes (Standzeit, echte Reifen, gefahrene Laps/Minuten) bleibt stehen – Rückgängig holt nur den Plan zurück. Wie Pitwall.
@@ -399,7 +438,8 @@ class Sync {
         if (r.error) this.log('undo insert', r.error.message);
       }
     }
-    await this.db.from('team_plan_changes').update({ undone_at: new Date().toISOString(), undone_by: this.user.id }).eq('id', changeId);
+    const mark = await this.db.from('team_plan_changes').update({ undone_at: new Date(this.serverNow()).toISOString(), undone_by: this.user.id }).eq('id', changeId);
+    if (mark.error) this.log('undo mark', mark.error.message);
     await this.loadTeam(this.team.id);
     return true;
   }

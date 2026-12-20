@@ -42,7 +42,7 @@ function curStint() { const i = curIdx(); return i == null ? null : stintsP()[i]
 // Rennende: aus der LMU-Restzeit, sonst Ende des letzten geplanten Stints.
 function finishAt() {
   const tr = S.live && S.live.timeRemaining;
-  if (tr != null && tr >= 0) return Date.now() + tr * 1000;
+  if (tr != null && tr >= 0) return Date.now() - (S.clockSkew || 0) + tr * 1000;   // Serverzeit wie die Stintzeiten
   const list = S.stints || [], last = list[list.length - 1];
   return last && S.starts[list.length - 1] != null ? S.starts[list.length - 1] + (last.duration_minutes || 0) * 60000 : null;
 }
@@ -658,7 +658,7 @@ function renderFix() {
   if (!f || !f.proposal) return `<div class="layer"><button class="btn" data-act="back" style="width:32px;padding:0" aria-label="Zurück">${ICON.back}</button><div style="color:var(--muted)">–</div></div>`;
   const p = f.proposal;
   const list = stintsP();
-  let t = S.starts[(S.stints || []).findIndex(s => s.id === (list[p.fromIdx] || {}).id)] || Date.now();
+  let t = S.starts[(S.stints || []).findIndex(s => s.id === (list[p.fromIdx] || {}).id)] || Date.now() - (S.clockSkew || 0);
   const rows = [];
   const changed = Object.fromEntries(p.patches.map(x => [x.id, x]));
   // Wird der laufende Stint verlängert, steht er mit in der Liste.

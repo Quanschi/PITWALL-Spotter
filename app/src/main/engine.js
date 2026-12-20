@@ -13,6 +13,7 @@ const P = require('./plan');
 // Ältere Laps sind unter Gelb als „nicht sauber“ gespeichert – die zählen trotzdem.
 const normalLap = l => !l.pit && (l.clean || !!l.yellow) && Number(l.lap_time) > 0;
 const READ_MS = 200, REST_MS = 5000, FORECAST_MS = 30000, DRIVER_SEND_MS = 5000, DRIVER_FULL_MS = 30000, FAST_MS = 4;
+const LAP_BACKUP_MS = 30000;   // so lange wartet eine andere App, bevor sie eine fehlende Lap nachträgt
 
 class Engine {
   constructor({ sync, settings, memName = 'LMU_Data', trainingDir = null, onState = () => {}, log = () => {} }) {
@@ -95,9 +96,11 @@ class Engine {
     }
     if (this.result.status !== this.lastStatus) { this.lastStatus = this.result.status; this.log('status', this.result.status, data ? data.info.mTrackName + ' · ' + data.vehicles.length + ' Autos' : 'kein LMU'); }
     // Nach Pitwall geschrieben wird nur im Rennen – Training und Quali ändern den Stintplan nicht.
-    if (this.result.status === 'ok' && this.sessionKind === 'quali') this.checkQualiEnd(data, now);
+    // Rennstart/Quali-Ende in Serverzeit: Eine falsch gehende PC-Uhr verschob sonst den Start, und zwei Apps
+    // mit verschiedenen Uhren schrieben ihn abwechselnd um (Rennen 20.12.: alle 30 s, Uhr 4 min vor).
+    if (this.result.status === 'ok' && this.sessionKind === 'quali') this.checkQualiEnd(data, this.serverNow());
     if (this.result.status === 'ok' && this.sessionKind === 'race') {
-      this.checkRaceStart(data, now);
+      this.checkRaceStart(data, this.serverNow());
       // Lesen läuft weiter alle 200 ms, Schreiben nach Pitwall strikt nacheinander:
       // Sonst überholen sich die Durchläufe, solange ein Schreiben wartet, und dasselbe Ereignis landet mehrfach in Pitwall.
       this.pendingEvents.push(...this.result.events);
@@ -158,6 +161,24 @@ class Engine {
     const prev = this.finish;
     this.finish = { ...this.buildFinish(live), teamId, at: prev ? prev.at : now, builtAt: now };
     if (!prev) this.log('finish', live.finish, 'P' + live.classPosition, live.laps + ' L');
+    // Letzter Stint endet ohne Stopp: Laps und Dauer im Ziel eintragen (sonst blieb er auf dem Plan, Rennen 20.12.).
+    // Erst nach 10 s, wenn die Zielrunde sicher gezählt ist; einmal pro Team.
+    if (now - this.finish.at >= 10000 && this.lastStintWritten !== teamId) {
+      this.lastStintWritten = teamId;
+      this.writeLastStint(live).catch(e => this.log('last stint', e.message));
+    }
+  }
+
+  async writeLastStint(live) {
+    const list = this.stintsPlayable(), idx = this.stintIdx, cur = idx != null ? list[idx] : null;
+    if (!cur || cur.laps_by_app || this.lapsGuess || this.lapsAtStintStart == null || !this.sync.isWriter(cur)) return;
+    const laps = live.laps - this.lapsAtStintStart;
+    if (!(laps > 0)) return;
+    const team = this.sync.team;
+    const start = team?.raceStart ? P.stintStarts(team.raceStart, list)[idx] : null;
+    const mins = start != null ? Math.round((this.serverNow() - start) / 60000) : null;
+    const dur = mins != null && mins >= 1 && mins <= 24 * 60 ? { duration_minutes: mins } : {};
+    await this.sync.updateStint(cur.id, { laps, laps_by_app: true, ...dur }, 'Laps');
   }
 
   buildFinish(live) {
@@ -221,7 +242,7 @@ class Engine {
     if (!live.inPits) { const s = this.energyStart(live); if (s != null) return s; }
     const team = this.sync.team, lap = live.avgLap || live.lastLap || team?.est_lap_time_seconds;
     const start = team?.raceStart ? P.stintStarts(team.raceStart, list)[idx] : null;
-    if (start != null && lap > 0) return Math.max(0, live.laps - Math.max(0, Math.floor((Date.now() - start) / 1000 / lap)));
+    if (start != null && lap > 0) return Math.max(0, live.laps - Math.max(0, Math.floor((this.serverNow() - start) / 1000 / lap)));
     return live.laps;
   }
 
@@ -347,7 +368,7 @@ class Engine {
       // Echte Dauer des Stints (Start bis Ende des Stopps), damit sich die Uhrzeiten der folgenden Stints sofort verschieben.
       const team = this.sync.team;
       const start = team?.raceStart ? P.stintStarts(team.raceStart, list)[f.idx] : null;
-      const mins = start != null ? Math.round((Date.now() - start) / 60000) : null;
+      const mins = start != null ? Math.round((this.serverNow() - start) / 60000) : null;
       const dur = mins != null && mins >= 1 && mins <= 24 * 60 && mins !== done.duration_minutes ? { duration_minutes: mins } : {};
       await this.sync.updateStint(done.id, { laps: f.laps, laps_by_app: true, ...dur, ...(cons != null ? { consumption_per_lap: cons } : {}) }, 'Laps');
     }
@@ -461,17 +482,20 @@ class Engine {
 
     for (const ev of events) {
       this.push(ev, live);
-      if (!writer) continue;
+      if (!writer) {
+        // Ersatz: Kommt die Lap vom Schreiber (meist Fahrer-PC) nicht an – abgestürzt, Netz weg –, trägt diese App sie nach.
+        // Die Datenbank nimmt je Lap nur die erste Zeile, doppelt geht also nicht.
+        if (ev.type === 'lap') {
+          const row = this.lapRow(ev, live, idx);
+          const team = this.sync.team && this.sync.team.id;
+          setTimeout(() => {
+            if (this.sync.team && this.sync.team.id === team && !this.sync.laps.some(l => l.lap === row.lap)) { this.log('lap backup', row.lap); this.sync.addLap(row); }
+          }, LAP_BACKUP_MS);
+        }
+        continue;
+      }
       if (ev.type === 'lap') {
-        const d = this.sync.state().driverData || {};
-        await this.sync.addLap({
-          lap: ev.lap, lap_time: ev.time, valid: ev.valid, clean: ev.clean, pit: !!ev.pit, yellow: !!ev.yellow,
-          // Einfahrrunde, die erst nach dem Stopp über die Linie geht, gehört noch zum alten Stint.
-          stint_position: idx != null ? (idx > 0 && ev.lap <= (this.lapsAtStintStart ?? 0) ? idx : idx + 1) : null, driver_name: live.driver || null,
-          // Stand genau an der Linie (aus der Erkennung); fehlt er, wie bisher.
-          ve: ev.ve ?? live.ve ?? d.ve ?? null, fuel: ev.fuel ?? (live.driving ? live.fuel : d.fuel ?? live.fuel) ?? null,
-          class_position: live.classPosition ?? null, damage_pct: (live.driving ? live.damagePct : d.damagePct ?? live.damagePct) ?? null,
-        });
+        await this.sync.addLap(this.lapRow(ev, live, idx));
       }
       if (ev.type === 'slow_lap' || ev.type === 'impact') {
         const body = ev.type === 'slow_lap' ? `Lap ${ev.lap}: ${fmtLap(ev.time)} (+${ev.lost.toFixed(1)} s)` : null;
@@ -554,7 +578,7 @@ class Engine {
   // Wind: LMU meldet im Shared Memory oft 0, dann gilt der laufende Vorhersage-Abschnitt (km/h + Richtung).
   weatherView(w) {
     if (!w) return null;
-    const cur = (this.forecastView(Date.now()) || []).find(n => n.now);
+    const cur = (this.forecastView(this.serverNow()) || []).find(n => n.now);
     if (w.wind > 0) return { ...w, windKph: Math.round(w.wind * 36) / 10, windDir: null, sky: cur ? cur.sky : null };
     return { ...w, windKph: cur ? cur.windKph : null, windDir: cur ? cur.windDir : null, sky: cur ? cur.sky : null };
   }
@@ -680,6 +704,19 @@ class Engine {
       }
       this.lastPenalties = live.penalties;
     }
+  }
+
+  // Eine Lap so, wie sie in team_laps landet (Schreiber und Ersatz-Schreiber gleich).
+  lapRow(ev, live, idx) {
+    const d = this.sync.state().driverData || {};
+    return {
+      lap: ev.lap, lap_time: ev.time, valid: ev.valid, clean: ev.clean, pit: !!ev.pit, yellow: !!ev.yellow,
+      // Einfahrrunde, die erst nach dem Stopp über die Linie geht, gehört noch zum alten Stint.
+      stint_position: idx != null ? (idx > 0 && ev.lap <= (this.lapsAtStintStart ?? 0) ? idx : idx + 1) : null, driver_name: live.driver || null,
+      // Stand genau an der Linie (aus der Erkennung); fehlt er, wie bisher.
+      ve: ev.ve ?? live.ve ?? d.ve ?? null, fuel: ev.fuel ?? (live.driving ? live.fuel : d.fuel ?? live.fuel) ?? null,
+      class_position: live.classPosition ?? null, damage_pct: (live.driving ? live.damagePct : d.damagePct ?? live.damagePct) ?? null,
+    };
   }
 
   liveRow(live) {
@@ -875,7 +912,7 @@ class Engine {
       cuts: res.live ? this.cutsInfo(res.live) : null,
       consumption: res.live ? this.consumption(res.live) : null,
       weather: res.live ? this.weatherView(res.live.weather) : null,
-      forecast: res.live ? this.forecastView(Date.now()) : null,
+      forecast: res.live ? this.forecastView(this.serverNow()) : null,
       lapsInStint: res.live && this.lapsAtStintStart != null ? Math.max(0, Math.round((res.live.laps - this.lapsAtStintStart + (res.live.lapFrac || 0)) * 10) / 10) : null,
       starts: s.team ? P.stintStarts(s.team.raceStart, s.stints) : [],
       restOk: this.restOk, windowed: this.windowed,

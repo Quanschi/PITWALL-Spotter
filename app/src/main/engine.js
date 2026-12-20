@@ -90,7 +90,7 @@ class Engine {
     if (data && this.result.status === 'ok' && this.result.live) {
       const tid = this.sync.team?.id || null;
       if (tid !== this.penTeam) { if (this.penTeam !== null) this.resetRace(true); this.penLog.reset(); this.penTeam = tid; }
-      try { this.penLog.feed(data.stream, { id: this.result.live.slot, driver: this.result.live.driver }, this.result.live.laps); }
+      try { this.penLog.feed(data.stream, { id: this.result.live.slot, driver: this.result.live.driver }, this.result.live.laps + 1); }   // Lap, in der die Strafe kommt (wie im Spiel)
       catch (e) { if (!this.penErr) { this.penErr = true; this.log('strafen', e.message); } }
     }
     if (this.result.status !== this.lastStatus) { this.lastStatus = this.result.status; this.log('status', this.result.status, data ? data.info.mTrackName + ' · ' + data.vehicles.length + ' Autos' : 'kein LMU'); }
@@ -696,7 +696,9 @@ class Engine {
       stop_go: `Stop-and-Go · L ${ev.lap} · bleibt im Stint`, slow_lap: `L ${ev.lap} · +${ev.lost?.toFixed(1).replace('.', ',')} s`, impact: `Kontakt · L ${ev.lap}`,
     }[ev.type];
     if (!text) return;
-    this.feed.unshift({ at: Date.now(), type: ev.type, text, lap: ev.lap ?? live.laps });
+    // Lap wie im Spiel (die gerade gefahrene). Box-Ereignisse tragen die abgeschlossenen Laps (mTotalLaps), daher +1.
+    const lap = ['pit_in', 'pit_out', 'pit_stop'].includes(ev.type) && ev.lap != null ? ev.lap + 1 : ev.lap ?? live.laps + 1;
+    this.feed.unshift({ at: Date.now(), type: ev.type, text, lap });
     this.feed = this.feed.slice(0, 12);
   }
 

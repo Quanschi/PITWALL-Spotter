@@ -235,6 +235,8 @@ function renderJetzt() {
   const raceLaps = L.laps != null ? L.laps + (L.lapFrac || 0) : null;
   const raceEst = raceLaps != null && lapLen && L.timeRemaining != null ? Math.ceil(raceLaps + Math.max(0, L.timeRemaining) / lapLen) : null;
   const boxForced = forced != null && boxIn === forced && forced !== planIn;
+  // Wie im Spiel: die laufende Lap zählt mit (123 abgeschlossen = „Lap 124“). Nach der Zielflagge die letzte Lap. Nur Anzeige.
+  const lapNow = L.laps != null ? (S.finish ? L.laps : L.laps + 1) : null;
   // Cuts im Rennen; mit bekannter Grenze gelb ab 2 vor dem Limit, rot am Limit.
   const cuts = S.cuts || null;
   const cutVal = cutValue(cuts);
@@ -258,7 +260,7 @@ function renderJetzt() {
     </div>`;
   if (b.laps !== false) html += `
     <div class="grid2" style="gap:6px">
-      <div class="tile lcrow"><span class="lbl">Laps</span><span class="mono lcval">${L.laps ?? '–'}<small> / ${raceEst != null ? '~' + raceEst : '–'}</small></span></div>
+      <div class="tile lcrow"><span class="lbl">Laps</span><span class="mono lcval">${lapNow ?? '–'}<small> / ${raceEst != null ? '~' + raceEst : '–'}</small></span></div>
       <button type="button" class="tile tilebtn lcrow" data-act="cuts" aria-label="Cuts anzeigen"><span class="lbl">Cuts</span><span class="mono lcval" style="color:${cutVal.ink}">${cutVal.text}${cutVal.of != null ? `<small> / ${cutVal.of}</small>` : ''}</span><span class="tilego" aria-hidden="true"><svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 2.5L8 6l-3.5 3.5"/></svg></span></button>
     </div>`;
   if (b.tank !== false) {

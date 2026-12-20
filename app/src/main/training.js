@@ -19,11 +19,25 @@ const CHANNELS = [
 ];
 const STALE_MS = 3000;
 
+// Zeit und Gültigkeit einer Lap. t: Zeit seit Rundenbeginn je Messwert.
+// - Out-Lap: LMU zählt Runde 0 ab Sessionstart -> nur die aufgezeichnete Dauer zählt.
+// - Aufzeichnung erst mitten in der Runde begonnen (Menü, Replay, App-Neustart)
+//   -> "Unvollständig", sonst wird ein Teilstück zur Bestzeit.
+const START_TOLERANCE_S = 2;
+function judge(lap, t, scoreTime, fromScore) {
+  const dur = t.length ? t[t.length - 1] - t[0] : 0;
+  const complete = t.length > 0 && t[0] < START_TOLERANCE_S;
+  const time = !lap.outLap && fromScore && scoreTime > 0 ? scoreTime : dur;
+  const reason = lap.outLap ? 'Out-Lap' : lap.pit ? 'In-Lap' : !complete ? 'Unvollständig' : lap.invalid ? 'Track Limits' : null;
+  return { time, reason };
+}
+
 class Training {
   constructor({ dir, log = () => {} }) {
     this.dir = dir; this.log = log;
     this.indexFile = path.join(dir, 'index.json');
     this.laps = this.loadIndex();
+    this.repair();
     this.reset();
   }
 
@@ -34,6 +48,22 @@ class Training {
 
   loadIndex() { try { return JSON.parse(fs.readFileSync(this.indexFile, 'utf8')); } catch { return []; } }
   saveIndex() { fs.mkdirSync(this.dir, { recursive: true }); fs.writeFileSync(this.indexFile, JSON.stringify(this.laps)); }
+
+  // Ältere Laps nachprüfen (einmalig): mitten in der Runde begonnene Aufzeichnung
+  // galt früher als gültig und konnte eine falsche Bestzeit werden.
+  repair() {
+    let changed = false;
+    for (const l of this.laps) {
+      if (l.chk) continue;
+      try {
+        const t = JSON.parse(zlib.gunzipSync(fs.readFileSync(path.join(this.dir, l.file)))).channels.t;
+        const r = judge({ outLap: l.reason === 'Out-Lap', pit: l.reason === 'In-Lap', invalid: l.reason === 'Track Limits' }, t, l.time, true);
+        l.time = r.time; l.valid = !r.reason; l.reason = r.reason;
+      } catch {}
+      l.chk = 1; changed = true;
+    }
+    if (changed) try { this.saveIndex(); } catch (e) { this.log('training repair', e.message); }
+  }
 
   // Eine gespeicherte Lap lesen (Metadaten + Kanäle).
   read(id) {
@@ -119,16 +149,14 @@ class Training {
   finish(car, now) {
     const { lap, prevLast } = this.pending; this.pending = null;
     const fromScore = car.mLastLapTime > 0 && car.mLastLapTime !== prevLast;
-    const ts = lap.samples.t;
-    const time = fromScore ? car.mLastLapTime : ts.length ? ts[ts.length - 1] - ts[0] : 0;
-    const s1 = fromScore && car.mLastSector1 > 0 ? car.mLastSector1 : null, s2c = fromScore && car.mLastSector2 > 0 ? car.mLastSector2 : null;
-    const reason = lap.outLap ? 'Out-Lap' : lap.pit ? 'In-Lap' : lap.invalid ? 'Track Limits' : null;
+    const { time, reason } = judge(lap, lap.samples.t, car.mLastLapTime, fromScore);
+    const s1 = fromScore && !reason && car.mLastSector1 > 0 ? car.mLastSector1 : null, s2c = fromScore && !reason && car.mLastSector2 > 0 ? car.mLastSector2 : null;
     const id = `${new Date(lap.startedAt).toISOString().replace(/[:.]/g, '-')}-L${lap.n}`;
     const meta = {
       id, file: id + '.json.gz', at: lap.startedAt, track: this.track, vehicle: this.vehicle, lap: lap.n,
       time: round(time, 3), s1: s1 && round(s1, 3), s2: s1 && s2c ? round(s2c - s1, 3) : null, s3: s2c ? round(time - s2c, 3) : null,
       top: Math.round(lap.top), tankPct: lap.tankPct, tankKind: lap.tankKind, tank: tankLabel(lap.tankPct),
-      valid: !reason, reason, samples: lap.samples.t.length,
+      valid: !reason, reason, samples: lap.samples.t.length, chk: 1,
     };
     try {
       fs.mkdirSync(this.dir, { recursive: true });
@@ -185,4 +213,4 @@ class Training {
 function tankLabel(p) { return p <= 35 ? 'Quali' : p >= 70 ? 'Voll' : 'Mittel'; }
 function round(x, n) { const f = 10 ** n; return Math.round(x * f) / f; }
 
-module.exports = { Training, sessionKind, tankLabel };
+module.exports = { judge, Training, sessionKind, tankLabel };

@@ -31,6 +31,7 @@ const live = o => ({ laps: 0, stops: 0, inPits: false, pitState: 'none', driving
   e3.penLog.points = 2;
   const cuts = dd => { e3.sync.state = () => ({ driverData: dd }); return e3.cutsInfo(live({ laps: 30, driving: false })).points; };
   assert.strictEqual(cuts({ ve: 50 }), null, 'Fahrer-App da, Wert fehlt noch');
+  assert.strictEqual(e3.cutsInfo(live({ laps: 30, driving: false })).pending, true, 'Anzeige „–“ statt ungültiger Laps');
   assert.strictEqual(cuts({ ve: 50, cutPoints: 0.75 }), 0.75, 'Wert der Fahrer-App');
   assert.strictEqual(cuts(null), 2, 'ohne Fahrer-App: Textstrom');
   // Fahrer-App schickt alle 30 s alles, auch unveränderte Cut-Punkte.
@@ -53,5 +54,16 @@ const live = o => ({ laps: 0, stops: 0, inPits: false, pitState: 'none', driving
   await e6.handle({ live: live({ laps: 92, stops: 4, driving: false }), events: [] });
   assert.strictEqual(e6.stintIdx, 3, 'Ausfahrrunde gehört zum neuen Stint');
   assert.strictEqual(e6.lapsAtStintStart, 92); assert.strictEqual(e6.lapsGuess, false, 'nicht geschätzt');
+  // Lap 81 kommt falsch als Stint 5 herein (alte App), wird dann in der Datenbank auf 3 korrigiert: zurück auf Stint 3.
+  const r7 = day(80); const e7 = setup(r7);
+  await e7.handle({ live: live({ laps: 80, stops: 3, driving: false }), events: [] });
+  assert.strictEqual(e7.stintIdx, 2);
+  r7.push({ lap: 81, lap_time: 108, pit: false, stint_position: 5 });
+  await e7.handle({ live: live({ laps: 81, stops: 3, driving: false }), events: [] });
+  assert.strictEqual(e7.stintIdx, 4, 'falsche Lap wirkt erst');
+  r7[80].stint_position = 3;
+  await e7.handle({ live: live({ laps: 81, stops: 3, driving: false }), events: [] });
+  assert.strictEqual(e7.stintIdx, 2, 'nach der Korrektur wieder Stint 3');
+  assert.strictEqual(e7.lapsAtStintStart, 57, 'Stintbeginn wieder richtig');
   console.log('engine-start ok');
 })().catch(err => { console.error(err); process.exit(1); });

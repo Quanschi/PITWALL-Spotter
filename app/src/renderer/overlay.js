@@ -539,7 +539,7 @@ function renderToolbox() {
 }
 // Cuts-Wert für Kachel und Seite: Cut-Punkte von erlaubt (LMU), sonst Anzahl ungültiger Laps.
 function cutValue(C) {
-  if (!C) return { text: '–', of: null, ink: 'var(--text)', points: false };
+  if (!C || C.pending) return { text: '–', of: C?.allowed != null ? (Math.round(C.allowed * 100) / 100).toString().replace('.', ',') : null, ink: 'var(--text)', points: !!C };
   const nf = x => (Math.round(x * 100) / 100).toString().replace('.', ',');
   if (C.points != null) {
     const ink = C.allowed != null ? (C.points >= C.allowed ? 'var(--red)' : C.points >= C.allowed - 1 ? 'var(--amber)' : 'var(--text)') : 'var(--text)';

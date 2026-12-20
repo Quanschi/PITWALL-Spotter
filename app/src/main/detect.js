@@ -205,12 +205,14 @@ class Tracker {
       const byET = car.mTotalLaps === p.laps + 1 && p.lapStartET != null && car.mLapStartET > p.lapStartET ? car.mLapStartET - p.lapStartET : null;
       const lapTime = fresh ? car.mLastLapTime : byET;
       if (car.mTotalLaps > p.laps && lapTime > 0) {
-        const clean = !this.lapFlags.pit && !this.lapFlags.yellow && !this.lapFlags.incident;
+        // Flaggen und Cuts sind normale Laps (Arved, 20.12.); nur Ein- und Ausfahrrunde (und Unfälle) zählen nicht.
+        const clean = !this.lapFlags.pit && !this.lapFlags.incident;
         const lap = { lap: car.mTotalLaps, time: Math.round(lapTime * 1000) / 1000, clean, valid: !!fresh, pit: !!this.lapFlags.pit, yellow: !!this.lapFlags.yellow };
         this.laps.push(lap);
         const ref = this.avgClean(this.cleanLaps, true);
         // Deutlich langsamer ohne Box -> möglicher Vorfall; die Lap zählt nicht für den Schnitt.
-        if (!this.lapFlags.pit && ref && lap.time - ref > this.slowLapSeconds) {
+        // Unter Gelb langsamer zu sein ist kein Vorfall.
+        if (!this.lapFlags.pit && !this.lapFlags.yellow && ref && lap.time - ref > this.slowLapSeconds) {
           lap.clean = false;
           events.push({ type: 'slow_lap', lap: car.mTotalLaps, time: lap.time, lost: Math.round((lap.time - ref) * 10) / 10 });
         }
@@ -279,7 +281,8 @@ class Tracker {
   // Nach einem Neustart die schon aufgezeichneten Laps des laufenden Stints übernehmen (für Ø und Vergleich).
   seedLaps(rows) {
     if (this.laps.length || !rows.length) return;
-    this.laps = rows.filter(r => r.lap_time > 0).map(r => ({ lap: r.lap, time: Number(r.lap_time), clean: !!r.clean, valid: r.valid !== false, pit: !!r.pit, yellow: !!r.yellow }));
+    // Ältere Laps sind unter Gelb als nicht sauber gespeichert: Gelb zählt jetzt normal mit.
+    this.laps = rows.filter(r => r.lap_time > 0).map(r => ({ lap: r.lap, time: Number(r.lap_time), clean: !!r.clean || (!!r.yellow && !r.pit), valid: r.valid !== false, pit: !!r.pit, yellow: !!r.yellow }));
   }
 
   // Ø der letzten n sauberen Laps (ohne die gerade hinzugefügte, wenn excludeLast)

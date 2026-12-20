@@ -1,5 +1,5 @@
 // Toolbox mit einem erfundenen Rennen prüfen: Ø-Lap, Verbrauch, nötige Stopps (gegen die echten Stopps
-// bis zum Ziel), Aufholen in s/Lap, Box- und Gelb-Laps raus, Cut-Laps drin, Neustart der Session.
+// bis zum Ziel), Aufholen in s/Lap, Box-Laps raus, Gelb- und Cut-Laps drin (normale Laps), Neustart der Session.
 const assert = require('assert');
 const { Toolbox } = require('../src/main/toolbox');
 
@@ -44,14 +44,14 @@ function race({ endET = 3600, fcy = [1500, 1700], until = endET + 300, probeAt =
   return { tb, cars, probe };
 }
 
-// Nötige Stopps ab Lap-Mitte des Rennens gegen die wirklich gefahrenen Stopps bis zum Ziel.
+// Nötige Stopps ab Lap-Mitte des Rennens gegen die wirklich gefahrenen Stopps bis zum Ziel (ohne Gelbphase, damit Ø = Pace).
 {
-  const { cars, probe } = race({ probeAt: 2000 });
+  const { cars, probe } = race({ probeAt: 2000, fcy: [0, 0] });
   assert(probe, 'Ansicht da');
   assert.deepStrictEqual(probe.cars.map(c => c.slot), [2, 1, 3], 'nur GT3, nach Platz');
   for (const c of probe.cars) {
     const sim = cars.find(x => x.id === c.slot);
-    assert(Math.abs(c.avg - sim.lap) < 0.05, `Ø ohne Box/Gelb: ${c.slot} ${c.avg} statt ${sim.lap}`);
+    assert(Math.abs(c.avg - sim.lap) < 0.05, `Ø ohne Box: ${c.slot} ${c.avg} statt ${sim.lap}`);
     assert(Math.abs(c.energy.per - sim.use * 100) < 0.05, `Verbrauch ${c.slot}: ${c.energy.per}`);
     assert.strictEqual(c.energy.kind, 've');
     assert.strictEqual(c.stops, sim.stopsAfterProbe, `Stopps ${c.slot}: geschätzt ${c.stops}, gefahren ${sim.stopsAfterProbe}`);
@@ -68,12 +68,12 @@ function race({ endET = 3600, fcy = [1500, 1700], until = endET + 300, probeAt =
   assert(probe.pace['stint'].n >= 2, 'Stint-Fenster');
 }
 
-// Gelb-Laps fallen raus: Fenster direkt nach der Gelbphase enthält keine langsame Lap.
+// Gelb-Laps zählen mit (Arved, 20.12.: Flaggen sind normale Laps): direkt nach der Gelbphase sind sie im Ø und im Fenster.
 {
   const { probe } = race({ probeAt: 1760 });
   const us = probe.cars.find(c => c.us);
-  assert(Math.abs(us.avg - 100) < 0.05, 'Gelb-Laps nicht im Ø: ' + us.avg);
-  assert(probe.pace['3'].ourAvg < 100.1, 'Gelb-Laps nicht im Fenster');
+  assert(us.avg > 100.5, 'Gelb-Laps im Ø: ' + us.avg);
+  assert(probe.pace['3'].ourAvg > 101, 'Gelb-Laps im Fenster');
 }
 
 // Laps mit Cut zählen mit (ihre Zeit geht in den Ø ein).

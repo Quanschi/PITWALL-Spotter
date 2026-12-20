@@ -143,8 +143,12 @@ class Sync {
       if (p.new && p.new.team_id === teamId) { this.live = p.new; this.applyRaceStart(); this.emit(); } else refresh();
     });
     // Laps anderer Apps im Team (z. B. zweiter Spotter) direkt übernehmen, ohne alles neu zu laden.
-    this.dbChannel.on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'team_laps', filter: 'team_id=eq.' + teamId }, p => {
-      if (p.new && !this.laps.some(l => l.lap === p.new.lap)) { this.laps.push(p.new); this.laps.sort((a, b) => a.lap - b.lap); }
+    // Auch Korrekturen (z. B. Stint nachträglich umgebucht, Rennen 20.12.) übernehmen.
+    this.dbChannel.on('postgres_changes', { event: '*', schema: 'public', table: 'team_laps', filter: 'team_id=eq.' + teamId }, p => {
+      if (!p.new || p.new.lap == null) return;
+      const i = this.laps.findIndex(l => l.lap === p.new.lap);
+      if (i >= 0) { if (p.eventType === 'UPDATE') this.laps[i] = { ...this.laps[i], ...p.new }; }
+      else { this.laps.push(p.new); this.laps.sort((a, b) => a.lap - b.lap); }
     });
     this.dbChannel.on('postgres_changes', { event: '*', schema: 'public', table: 'team_stint_comments' }, p => {
       const sid = (p.new && p.new.stint_id) || (p.old && p.old.stint_id);

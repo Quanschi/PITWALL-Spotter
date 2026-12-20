@@ -9,6 +9,9 @@ const { Toolbox } = require('./toolbox');
 const { PenaltyLog } = require('./penalties');
 const P = require('./plan');
 
+// Für jede Rechnung: Flaggen und Cuts sind normale Laps, nur Ein- und Ausfahrrunde (und Unfälle) zählen nicht (Arved, 20.12.).
+// Ältere Laps sind unter Gelb als „nicht sauber“ gespeichert – die zählen trotzdem.
+const normalLap = l => !l.pit && (l.clean || !!l.yellow) && Number(l.lap_time) > 0;
 const READ_MS = 200, REST_MS = 5000, FORECAST_MS = 30000, DRIVER_SEND_MS = 5000, DRIVER_FULL_MS = 30000, FAST_MS = 4;
 
 class Engine {
@@ -155,7 +158,7 @@ class Engine {
   buildFinish(live) {
     const all = (this.sync.laps || []).filter(l => l.lap <= live.laps && Number(l.lap_time) > 0);
     // Konstanz: saubere Laps (ohne Box, Gelb, Vorfall, langsame Lap) ohne die Startrunde.
-    const clean = all.filter(l => l.clean && !l.pit && l.valid !== false && l.lap > 1).map(l => Number(l.lap_time));
+    const clean = all.filter(l => normalLap(l) && l.lap > 1).map(l => Number(l.lap_time));
     const mean = a => a.reduce((x, y) => x + y, 0) / a.length;
     const avg = clean.length ? mean(clean) : null;
     const sd = clean.length >= 2 ? Math.sqrt(clean.reduce((x, t) => x + (t - avg) ** 2, 0) / (clean.length - 1)) : null;
@@ -167,7 +170,7 @@ class Engine {
       const k = l.driver_name || '–';
       const d = by[k] || (by[k] = { name: k, laps: 0, clean: [] });
       d.laps += 1;
-      if (l.clean && !l.pit && l.valid !== false && l.lap > 1) d.clean.push(Number(l.lap_time));
+      if (normalLap(l) && l.lap > 1) d.clean.push(Number(l.lap_time));
     }
     const drivers = Object.values(by).sort((a, b) => b.laps - a.laps).map(d => ({ name: d.name, laps: d.laps, avg: d.clean.length ? mean(d.clean) : null }));
     const list = this.stintsPlayable();
@@ -256,7 +259,8 @@ class Engine {
     }
     const sameRace = this.stintIdx != null && live.laps + 1 >= (this.lapsAtStintStart ?? 0);
     if (this.stintIdx != null && !sameRace) this.minIdx = 0;
-    if (sameRace) idx = Math.max(idx, this.stintIdx, this.minIdx || 0);
+    // Lückenlos aufgezeichnet: die Aufzeichnung gilt, auch wenn sie nachträglich korrigiert wurde (nur eigene erkannte Stopps zählen dazu).
+    if (sameRace) idx = this.recComplete ? Math.max(idx, this.minIdx || 0) : Math.max(idx, this.stintIdx, this.minIdx || 0);
     // Stopp läuft, ist aber noch nicht als echter Boxenstopp erkannt: im alten Stint bleiben.
     if (this.pitFrom && !this.pitFrom.real) idx = Math.min(idx, this.pitFrom.idx);
     // Jeder Stint hat mindestens eine Lap: vor Lap 1 läuft immer Stint 1, nach n Laps höchstens Stint n + 1.
@@ -279,7 +283,9 @@ class Engine {
     const d = this.sync.state().driverData || {};
     // Am Fahrer-PC gemessen ist maßgeblich. Läuft eine Fahrer-App, aber ihr Wert fehlt noch: lieber „–“ als ein alter Wert aus dem Textstrom.
     const points = live.cutPoints ?? ('cutPoints' in d ? d.cutPoints : Object.keys(d).length ? null : pen.points) ?? null;
-    return { count: bad.length, complete: rec.length >= live.laps - 1, allowed: live.cutsAllowed ?? null, points, open: live.penalties ?? null,
+    // Fahrer-App läuft, ihr Wert ist aber noch nicht da: „–“ statt der Zahl ungültiger Laps (Rennen 20.12.: 8 statt 3,25).
+    const pending = points == null && live.cutPoints == null && Object.keys(d).length > 0;
+    return { count: bad.length, complete: rec.length >= live.laps - 1, allowed: live.cutsAllowed ?? null, points, pending, open: live.penalties ?? null,
       openList: pen.open.map(p => ({ kind: p.kind, seconds: p.seconds, reason: p.reason, lap: p.lap })),
       laps: bad.map(l => ({ lap: l.lap, driver: l.driver_name || null, time: l.lap_time ?? null, stint: l.stint_position ?? null })),
       byDriver: Object.entries(byDriver).map(([name, n]) => ({ name, n })).sort((a, b) => b.n - a.n), served };
@@ -416,7 +422,7 @@ class Engine {
         this.pitFrom = { idx, endLap, laps: this.lapsGuess ? 0 : Math.max(0, endLap - this.lapsAtStintStart), used: null, resLaps: 0, stopped: standing, real: false,
           veIn: standing ? null : e.ve, fuelIn: standing ? null : e.fuel, driverIn: standing ? null : live.driver, stopsIn: live.stopsRaw };
         this.stintEnd = { idx, endLap };
-      } else if (first || live.laps + 1 < (this.lapsAtStintStart ?? 0)) {
+      } else if (first || idx < this.stintIdx || live.laps + 1 < (this.lapsAtStintStart ?? 0)) {
         this.lapsAtStintStart = this.resumeLapsAtStart(live, idx, list); this.lapsGuess = this.resumeGuess;
       } else {
         // Neuer Stint beginnt nach der Einfahrrunde des alten (selbst gesehen = genau).
@@ -716,7 +722,7 @@ class Engine {
   // Ø der letzten sauberen Laps nur im laufenden Stint (anderer Fahrer = anderes Tempo).
   stintAvg(live) {
     const n = this.settings.get('replanCleanLaps') || 5;
-    const rows = (this.sync.laps || []).filter(l => l.lap > (this.lapsAtStintStart ?? 0) && l.clean && Number(l.lap_time) > 0).slice(-n);
+    const rows = (this.sync.laps || []).filter(l => l.lap > (this.lapsAtStintStart ?? 0) && normalLap(l)).slice(-n);
     if (rows.length >= Math.min(3, n)) return Math.round(rows.reduce((a, l) => a + Number(l.lap_time), 0) / rows.length * 1000) / 1000;
     return null;
   }

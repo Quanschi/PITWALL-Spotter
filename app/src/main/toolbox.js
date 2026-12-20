@@ -45,8 +45,8 @@ class Toolbox {
       const ve = st && typeof st.veFraction === 'number' ? st.veFraction : null;
       const fuel = fuelOf(v);
       const n = v.mTotalLaps, t = v.mLastLapTime;
-      // Laps mit Cut zählen mit (gefahrene Lap). Raus: Box, Full Course Yellow, erste Lap, ohne Zeit.
-      const clean = !c.cur.pit && !c.cur.fcy && n > 1 && t > 0 && v.mTotalLaps === c.total + 1;
+      // Laps mit Cut und unter Flaggen zählen mit (normale Laps). Raus: Ein- und Ausfahrrunde, erste Lap, ohne Zeit.
+      const clean = !c.cur.pit && n > 1 && t > 0 && v.mTotalLaps === c.total + 1;
       c.laps.push({ n, t: t > 0 ? t : null, clean, pit: c.cur.pit, ve, fuel });
       if (c.laps.length > MAX_LAPS) c.laps.shift();
       c.total = v.mTotalLaps;

@@ -69,4 +69,17 @@ et = 0;
 step(10, 5, veh({ ...moving, mNumPitstops: 0 }));
 assert.equal(last.live.stops, 0, 'Neustart der Sitzung');
 
+// Flaggen sind normale Laps: eine langsame Lap unter Gelb zählt mit und ist kein Vorfall.
+{
+  const t3 = new Tracker(); let e3 = 0, out = [];
+  const go = car => { e3 += 1; out.push(...t3.update({ info: { mCurrentET: e3, mEndET: 3600, mSessionTimeRemaining: 3600, mTrackName: 'Spa', mSession: 10, mGamePhase: 5 },
+    vehicles: [car], playerHasVehicle: false, player: null }, rest, cfg, e3 * 1000).events); };
+  go(veh({ ...moving }));
+  for (let l = 1; l <= 5; l++) go(veh({ ...moving, mTotalLaps: l, mLastLapTime: 100 }));
+  go(veh({ ...moving, mTotalLaps: 5, mLastLapTime: 100, mUnderYellow: true }));
+  go(veh({ ...moving, mTotalLaps: 6, mLastLapTime: 125, mUnderYellow: true }));
+  const y = out.filter(e => e.type === 'lap').pop();
+  assert.strictEqual(y.lap, 6); assert.strictEqual(y.clean, true, 'Gelb-Lap zählt');
+  assert.ok(!out.some(e => e.type === 'slow_lap'), 'kein Vorfall unter Gelb');
+}
 console.log('detect-session ok');

@@ -86,7 +86,7 @@ class Engine {
     if (data) this.toolbox.update(data, this.rest);
     if (data && this.result.status === 'ok' && this.result.live) {
       const tid = this.sync.team?.id || null;
-      if (tid !== this.penTeam) { this.penLog.reset(); this.penTeam = tid; }
+      if (tid !== this.penTeam) { if (this.penTeam !== null) this.resetRace(true); this.penLog.reset(); this.penTeam = tid; }
       try { this.penLog.feed(data.stream, { id: this.result.live.slot, driver: this.result.live.driver }, this.result.live.laps); }
       catch (e) { if (!this.penErr) { this.penErr = true; this.log('strafen', e.message); } }
     }
@@ -336,7 +336,20 @@ class Engine {
     this.pitFrom = null;
   }
 
+  // Neues Rennen oder anderes Team im selben App-Lauf: alles, was zum alten Rennen gehört, vergessen.
+  resetRace(team = false) {
+    this.stintIdx = null; this.lapsAtStintStart = null; this.minIdx = 0; this.lapsGuess = false; this.resumeGuess = false;
+    this.penaltyLaps = []; this.pitFrom = null; this.stintEnd = null;
+    this.lastPenalties = null; this.lastDamagePct = null; this.resStart = null; this.resLapStart = null;
+    this.hint = null; this.ignoredAt = null; this.dismissedBoxLap = null; this.dismissedIncidentAt = null;
+    this.raceLaps = null;
+    if (team) this.seeded = false;
+  }
+
   async handle({ live, events }) {
+    // Laps springen deutlich zurück = neues Rennen (auch wenn es noch im ersten Stint war).
+    if (this.raceLaps != null && live.laps + 1 < this.raceLaps) { this.log('neues Rennen erkannt', this.raceLaps, '→', live.laps); this.resetRace(); }
+    this.raceLaps = Math.max(this.raceLaps ?? 0, live.laps);
     const list = this.stintsPlayable();
     // Stint beim Reinfahren merken: LMU zählt die Stopps schon während des Stopps hoch.
     // Die Einfahrrunde (die Runde, in der das Auto in die Boxengasse fährt) gehört noch zum alten Stint –
@@ -653,8 +666,8 @@ class Engine {
     const threshold = this.settings.get('replanThreshold') ?? 1.0;
     const again = this.settings.get('replanAgain') ?? 1.0;
     const lastIncident = this.feed.find(f => (f.type === 'slow_lap' || f.type === 'impact') && Date.now() - f.at < 5 * 60000);
-    if (lastIncident && !this.hint?.dismissedIncident) {
-      this.hint = { kind: 'incident', text: lastIncident.text, lap: lastIncident.lap };
+    if (lastIncident && lastIncident.at !== this.dismissedIncidentAt) {
+      this.hint = { kind: 'incident', text: lastIncident.text, lap: lastIncident.lap, at: lastIncident.at };
       return;
     }
     const avg = this.stintAvg(live);
@@ -682,8 +695,8 @@ class Engine {
   ignoreHint() {
     if (this.hint?.kind === 'box') { this.dismissedBoxLap = this.hint.lap; this.hint = null; return; }
     if (this.hint?.kind === 'pace') this.ignoredAt = this.hint.delta;
-    if (this.hint?.kind === 'incident') this.hint = { dismissedIncident: true };
-    else this.hint = null;
+    if (this.hint?.kind === 'incident') this.dismissedIncidentAt = this.hint.at;
+    this.hint = null;
   }
 
   // Vorschlag für „Plan anpassen“ (nicht gespeichert).
@@ -710,6 +723,7 @@ class Engine {
     const dd = p.avgLap - (p.planned || p.avgLap);
     const reason = this.hint?.kind === 'incident' ? `Vorfall L ${this.hint.lap}` : `Rundenzeit ${dd >= 0 ? '+' : '−'}${Math.abs(dd).toFixed(1)} s`;
     const id = await this.sync.applyPlanChange({ reason, patches: p.patches, newStints: p.newStints, lap_time: Math.round(p.avgLap * 1000) / 1000 });
+    if (this.hint?.kind === 'incident') this.dismissedIncidentAt = this.hint.at;
     this.hint = null; this.ignoredAt = null;
     return id;
   }

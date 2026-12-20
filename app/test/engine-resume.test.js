@@ -103,5 +103,34 @@ const tick = (e, l, ev = []) => e.handle({ live: l, events: ev });
     assert.strictEqual(engine.stintIdx, 3);
     assert.strictEqual(engine.lapsGuess, false, 'neuer Stint selbst gesehen = genau');
   }
+  // G) Neues Rennen im selben App-Lauf: Stop-and-Go und Stint des alten Rennens zählen nicht mehr.
+  {
+    const { engine, sync } = setup(rec(90));
+    await tick(engine, live({ laps: 90, ve: 40 }));
+    engine.penaltyLaps = [60];
+    assert.strictEqual(engine.stintIdx, 2);
+    sync.laps = []; sync.incidents = [];
+    await tick(engine, live({ laps: 3, stops: 0, ve: 90 }));
+    assert.strictEqual(engine.stintIdx, 0, 'neues Rennen beginnt bei Stint 1');
+    assert.deepStrictEqual(engine.penaltyLaps, [], 'alte Strafen vergessen');
+    assert.strictEqual(engine.pitFrom, null);
+    const l = live({ laps: 70, stops: 1, ve: 80 });
+    await tick(engine, l);
+    assert.strictEqual(engine.stintIdx, 1, 'Stopp im neuen Rennen zählt voll');
+  }
+  // H) Vorfall-Hinweis lässt sich wegklicken und kommt für denselben Vorfall nicht wieder.
+  {
+    const { engine } = setup([]);
+    engine.feed = [{ at: Date.now() - 1000, type: 'impact', text: 'Kontakt', lap: 50 }];
+    const l = live({ laps: 51 });
+    engine.updateHint(l, null, 0);
+    assert.strictEqual(engine.hint && engine.hint.kind, 'incident');
+    engine.ignoreHint();
+    engine.updateHint(l, null, 0);
+    assert.ok(!engine.hint || engine.hint.kind !== 'incident', 'bleibt weg');
+    engine.feed.unshift({ at: Date.now(), type: 'slow_lap', text: 'Langsame Lap', lap: 52 });
+    engine.updateHint(l, null, 0);
+    assert.strictEqual(engine.hint && engine.hint.lap, 52, 'neuer Vorfall zeigt sich wieder');
+  }
   console.log('engine-resume ok');
 })().catch(e => { console.error(e); process.exit(1); });

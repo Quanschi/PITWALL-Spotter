@@ -135,8 +135,13 @@ class Sync {
   subscribe(teamId) {
     const refresh = (() => { let t; return () => { clearTimeout(t); t = setTimeout(() => this.loadTeam(teamId), 300); }; })();
     this.dbChannel = this.db.channel('spotter-db-' + teamId);
-    for (const table of ['team_stints', 'team_incidents', 'team_plan_changes', 'team_live', 'team_event_teams'])
+    for (const table of ['team_stints', 'team_incidents', 'team_plan_changes', 'team_event_teams'])
       this.dbChannel.on('postgres_changes', { event: '*', schema: 'public', table, filter: (table === 'team_event_teams' ? 'id' : 'team_id') + '=eq.' + teamId }, refresh);
+    // team_live ändert sich nach jeder Lap: nur diese Zeile übernehmen, nicht das ganze Team neu laden.
+    this.dbChannel.on('postgres_changes', { event: '*', schema: 'public', table: 'team_live', filter: 'team_id=eq.' + teamId }, p => {
+      if (!this.team || this.team.id !== teamId) return;
+      if (p.new && p.new.team_id === teamId) { this.live = p.new; this.applyRaceStart(); this.emit(); } else refresh();
+    });
     // Laps anderer Apps im Team (z. B. zweiter Spotter) direkt übernehmen, ohne alles neu zu laden.
     this.dbChannel.on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'team_laps', filter: 'team_id=eq.' + teamId }, p => {
       if (p.new && !this.laps.some(l => l.lap === p.new.lap)) { this.laps.push(p.new); this.laps.sort((a, b) => a.lap - b.lap); }

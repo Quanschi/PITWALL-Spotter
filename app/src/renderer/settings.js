@@ -64,7 +64,7 @@ function renderStatus() {
       <div style="display:flex;align-items:center;gap:8px;min-height:44px;font-size:13px">${live ? `<span class="dot" style="width:8px;height:8px;background:var(--green)"></span>${esc([L.vehicle, 'Slot ' + L.slot].filter(Boolean).join(' · '))}${S.settings.confirmedSlot ? ` <button class="btn" data-act="rejectcar" style="min-height:30px">Anderes Auto</button>` : ''}` : S.status === 'no_car' ? '<span class="dot" style="width:8px;height:8px;background:var(--amber)"></span>Auto nicht eindeutig' : ''}</div>
     </div>
     <div class="card"><div class="lbl" style="margin-bottom:6px">Fahrer und Spotter</div>
-      ${crew.length ? crew.map(p => `<div class="set"><div style="display:flex;align-items:center;gap:12px"><div style="width:4px;height:28px;border-radius:2px;background:${p.color}"></div><div><div class="t">${esc(p.name)}</div><div class="s">${p.role}</div></div></div><div class="mono" style="display:flex;align-items:center;gap:8px;font-size:12px;color:${p.c}"><span class="dot" style="width:8px;height:8px;background:${p.c}"></span>${p.state}</div></div>`).join('') : '<div style="color:var(--muted);font-size:13px">–</div>'}
+      ${crew.length ? crew.map(p => `<div class="set"><div style="display:flex;align-items:center;gap:12px"><div style="width:4px;height:28px;border-radius:2px;background:${p.color}"></div><div><div class="t">${esc(p.name)}</div><div class="s">${p.role}${p.ver ? ` · <span class="mono" style="color:${p.ver.old ? 'var(--amber)' : 'inherit'}">${esc(p.ver.text)}</span>` : ''}</div></div></div><div class="mono" style="display:flex;align-items:center;gap:8px;font-size:12px;color:${p.c}"><span class="dot" style="width:8px;height:8px;background:${p.c}"></span>${p.state}</div></div>`).join('') : '<div style="color:var(--muted);font-size:13px">–</div>'}
     </div>
     <div class="card" style="display:flex;flex-direction:column;gap:12px"><div class="lbl">Was macht die App auf diesem PC?</div>
       <div class="grid3" role="radiogroup">${modes.map(([id, t, s]) => `<label class="opt ${S.settings.mode === id ? 'on' : ''}"><input type="radio" name="mode" value="${id}" data-key="mode" ${S.settings.mode === id ? 'checked' : ''} style="margin-top:3px"><span><span class="t">${t}</span><span class="s">${s}</span></span></label>`).join('')}</div>
@@ -83,7 +83,9 @@ function crewList() {
     let state = 'offline', c = 'var(--red)';
     if (p && p.role === 'driver') { state = S.driverData ? 'sendet · vor ' + Math.max(0, Math.round((Date.now() - (S.driverData.at || Date.now())) / 1000)) + ' s' : 'live'; c = 'var(--green)'; }
     else if (p) { state = 'live · Overlay an'; c = 'var(--green)'; }
-    out.push({ name, role, state, c, color: colorFor(S, uid, name) });
+    // Version der App: veraltete gelb, ohne Angabe = vor 0.7.14.
+    const ver = p ? { text: p.version || 'alte Version', old: verOld(p.version, S.version) } : null;
+    out.push({ name, role, state, c, ver, color: colorFor(S, uid, name) });
   };
   if (cur) { add(cur.user_id, driverName(S, cur), 'Fahrer · Stint ' + (S.stintIdx + 1)); add(cur.spotter_id, cur.spotter_id || cur.spotter_name ? spotterName(S, cur) : '', 'Spotter · Stint ' + (S.stintIdx + 1)); }
   pres.forEach(p => add(p.user_id, p.name, p.role === 'driver' ? 'Fahrer' : 'Spotter'));

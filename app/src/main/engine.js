@@ -331,6 +331,10 @@ class Engine {
     f.real = true;
     this.minIdx = Math.max(this.minIdx || 0, f.idx + 1);
     const done = list[f.idx], next = list[f.idx + 1];
+    // Box früher oder später als geplant (≥ 2 Laps): Plan für die folgenden Stints neu rechnen? (für alle Apps, nicht nur den Schreiber)
+    const planned = this.plannedSnap && done && this.plannedSnap.id === done.id ? this.plannedSnap.laps : null;
+    if (planned > 0 && f.laps > 0 && Math.abs(f.laps - planned) >= 2 && list.length > f.idx + 1)
+      this.stintDev = { idx: f.idx, planned, actual: f.laps, at: Date.now() };
     if (!this.sync.isWriter(done)) return;
     if (done && f.laps > 0) {
       // Gemessener Verbrauch pro Lap (VE in %, bei Sprit-Teams Liter) für Pitwall „Gemessen übernehmen“.
@@ -356,7 +360,7 @@ class Engine {
         const lap = f.lap ?? live.laps + 1;
         (this.penaltyLaps || (this.penaltyLaps = [])).push(lap);
         this.push({ type: 'stop_go', lap, seconds: f.seconds }, live);
-        if (this.sync.isWriter(list[f.idx])) this.sync.addIncident({ stint_id: list[f.idx]?.id || null, lap, driver_name: live.driver, source: 'app', occurred_at: new Date().toISOString(),
+        if (this.sync.isWriter(list[f.idx])) this.sync.addIncident({ stint_id: list[f.idx]?.id || null, lap, driver_name: live.driver, source: 'app', occurred_at: new Date(this.serverNow()).toISOString(),
           kind: 'Stop-and-Go', body: f.seconds != null ? `Stop-and-Go · ${f.seconds.toFixed(1).replace('.', ',')} s` : 'Stop-and-Go', damage: null });
       }
     }
@@ -369,6 +373,7 @@ class Engine {
     this.penaltyLaps = []; this.pitFrom = null; this.stintEnd = null;
     this.lastPenalties = null; this.lastDamagePct = null; this.resStart = null; this.resLapStart = null;
     this.hint = null; this.ignoredAt = null; this.dismissedBoxLap = null; this.dismissedIncidentAt = null;
+    this.stintDev = null; this.dismissedDevAt = null; this.plannedSnap = null;
     this.raceLaps = null;
     if (team) this.seeded = false;
   }
@@ -465,10 +470,10 @@ class Engine {
       }
       if (ev.type === 'slow_lap' || ev.type === 'impact') {
         const body = ev.type === 'slow_lap' ? `Lap ${ev.lap}: ${fmtLap(ev.time)} (+${ev.lost.toFixed(1)} s)` : null;
-        const recent = this.sync.findAppIncident(ev.lap);
+        const recent = ev.type === 'slow_lap' ? this.sync.findAppIncident(ev.lap, undefined, 120000) : this.sync.findAppIncident(ev.lap);
         if (!recent) {
           this.sync.addIncident({
-            stint_id: cur?.id || null, lap: ev.lap, driver_name: live.driver, source: 'app', occurred_at: new Date().toISOString(),
+            stint_id: cur?.id || null, lap: ev.lap, driver_name: live.driver, source: 'app', occurred_at: new Date(this.serverNow()).toISOString(),
             kind: ev.type === 'impact' ? 'Kontakt' : 'Langsame Lap', body, damage: ev.damage || null,
           });
         } else if (body && !(recent.body || '').includes(body)) {
@@ -497,6 +502,8 @@ class Engine {
       this.sync.sendDriver({ ...changed, slot: live.slot });
     }
 
+    // Geplante Laps des laufenden Stints merken (vor dem Eintrag der echten Laps beim Stopp), auch nach einer Neuberechnung.
+    if (cur && !cur.laps_by_app && cur.laps > 0) this.plannedSnap = { id: cur.id, laps: cur.laps };
     this.updateHint(live, cur, idx);
   }
 
@@ -623,6 +630,9 @@ class Engine {
     return { forcedLeft: n, boxByLap: live.laps + Math.floor(n + (live.lapFrac || 0)), vePerLap: vePer, fuelPerLap: fuelPer, ...sure };
   }
 
+  // Uhrzeit wie die Datenbank (gleicht eine falsch gehende PC-Uhr aus).
+  serverNow() { return this.sync.serverNow ? this.sync.serverNow() : Date.now(); }
+
   async checkDamageAndPenalties(live, cur) {
     const d = this.sync.state().driverData || {};
     const pct = live.driving ? live.damagePct : d.damagePct ?? live.damagePct;
@@ -632,14 +642,16 @@ class Engine {
         const prev = (this.sync.laps || []).filter(l => l.damage_pct != null).sort((x, y) => y.lap - x.lap)[0];
         this.lastDamagePct = prev ? Number(prev.damage_pct) : pct;
       }
-      if (pct > this.lastDamagePct) {
+      if (pct > this.lastDamagePct && this.sync.findDamageIncident && this.sync.findDamageIncident(live.laps + 1, pct)) {
+        this.lastDamagePct = pct;   // schon eingetragen (andere App), nichts doppelt
+      } else if (pct > this.lastDamagePct) {
         const from = this.lastDamagePct;
         // Gleich merken, bevor geschrieben wird – sonst meldet der nächste Durchlauf denselben Sprung noch einmal.
         this.lastDamagePct = pct;
         const damage = (live.driving ? live.damage : d.damage || live.damage) || null;
         const text = `Schaden ${from} % → ${pct} %`;
         // Gibt es schon einen Vorfall dazu (Kontakt, langsame Lap, von Hand oder von einer anderen App)? Dann dort ergänzen.
-        const recent = this.sync.findAppIncident(live.laps + 1) || (this.sync.incidents || []).filter(i => i.source !== 'app' && Date.now() - new Date(i.occurred_at).getTime() < 120000)
+        const recent = this.sync.findAppIncident(live.laps + 1) || (this.sync.incidents || []).filter(i => i.source !== 'app' && this.serverNow() - new Date(i.created_at || i.occurred_at).getTime() < 120000)
           .sort((x, y) => new Date(y.occurred_at) - new Date(x.occurred_at))[0];
         if (recent) {
           const patch = { damage };
@@ -649,7 +661,7 @@ class Engine {
           if (recent.id) this.sync.updateIncident(recent.id, patch);
           else Object.assign(recent, patch);
         } else {
-          this.sync.addIncident({ stint_id: cur?.id || null, lap: live.laps + 1, driver_name: live.driver, source: 'app', occurred_at: new Date().toISOString(),
+          this.sync.addIncident({ stint_id: cur?.id || null, lap: live.laps + 1, driver_name: live.driver, source: 'app', occurred_at: new Date(this.serverNow()).toISOString(),
             kind: 'Schaden', body: text, damage });
           this.push({ type: 'impact', lap: live.laps + 1 }, live);
         }
@@ -658,7 +670,7 @@ class Engine {
     }
     if (live.penalties != null) {
       if (this.lastPenalties != null && live.penalties > this.lastPenalties) {
-        this.sync.addIncident({ stint_id: cur?.id || null, lap: live.laps + 1, driver_name: live.driver, source: 'app', occurred_at: new Date().toISOString(),
+        this.sync.addIncident({ stint_id: cur?.id || null, lap: live.laps + 1, driver_name: live.driver, source: 'app', occurred_at: new Date(this.serverNow()).toISOString(),
           kind: 'Strafe', body: this.penaltyText(live), damage: null });
       }
       this.lastPenalties = live.penalties;
@@ -696,6 +708,12 @@ class Engine {
       return;
     }
     if (this.hint?.kind === 'box') this.hint = null;
+    // Nach einem Stopp früher/später als geplant: für 15 min anbieten, den Rest neu zu rechnen.
+    const dev = this.stintDev;
+    if (dev && dev.at !== this.dismissedDevAt && Date.now() - dev.at < 15 * 60000) {
+      this.hint = { kind: 'stint', ...dev };
+      return;
+    }
     const team = this.sync.team;
     const planned = this.plannedLap();
     const threshold = this.settings.get('replanThreshold') ?? 1.0;
@@ -731,6 +749,7 @@ class Engine {
     if (this.hint?.kind === 'box') { this.dismissedBoxLap = this.hint.lap; this.hint = null; return; }
     if (this.hint?.kind === 'pace') this.ignoredAt = this.hint.delta;
     if (this.hint?.kind === 'incident') this.dismissedIncidentAt = this.hint.at;
+    if (this.hint?.kind === 'stint') this.dismissedDevAt = this.hint.at;
     this.hint = null;
   }
 
@@ -768,14 +787,16 @@ class Engine {
     // Erst frisch laden: Hat gerade jemand anderes im Team den Plan angepasst (zweiter Spotter),
     // nicht noch einmal darüber rechnen – sonst kommen doppelte Stints dazu.
     if (this.sync.team) await this.sync.loadTeam(this.sync.team.id);
-    const other = (this.sync.planChanges || []).find(c => !c.undone_at && c.created_by !== this.sync.user?.id && Date.now() - new Date(c.created_at).getTime() < 3 * 60000);
+    const other = (this.sync.planChanges || []).find(c => !c.undone_at && c.created_by !== this.sync.user?.id && this.serverNow() - new Date(c.created_at).getTime() < 3 * 60000);
     if (other) { this.hint = null; this.feed.unshift({ at: Date.now(), type: 'plan', text: 'Plan wurde gerade schon angepasst', lap: this.result.live?.laps }); return false; }
     const p = this.proposal();
     if (!p) return false;
     const dd = p.avgLap - (p.planned || p.avgLap);
-    const reason = this.hint?.kind === 'incident' ? `Vorfall L ${this.hint.lap}` : `Rundenzeit ${dd >= 0 ? '+' : '−'}${Math.abs(dd).toFixed(1)} s`;
+    const h = this.hint;
+    const reason = h?.kind === 'incident' ? `Vorfall L ${h.lap}` : h?.kind === 'stint' ? `Stint ${h.idx + 1}: ${h.actual} statt ${h.planned} L` : `Rundenzeit ${dd >= 0 ? '+' : '−'}${Math.abs(dd).toFixed(1)} s`;
     const id = await this.sync.applyPlanChange({ reason, patches: p.patches, newStints: p.newStints, lap_time: Math.round(p.avgLap * 1000) / 1000 });
-    if (this.hint?.kind === 'incident') this.dismissedIncidentAt = this.hint.at;
+    if (h?.kind === 'incident') this.dismissedIncidentAt = h.at;
+    if (h?.kind === 'stint') this.dismissedDevAt = h.at;
     this.hint = null; this.ignoredAt = null;
     return id;
   }
@@ -845,6 +866,7 @@ class Engine {
       dbLive: s.live, feed: this.feed, hint: this.hint && this.hint.kind ? this.hint : null,
       stintIdx: this.stintIdx, currentStintId: this.stintIdx != null ? list[this.stintIdx]?.id : null,
       lapsGuess: !!this.lapsGuess,
+      incidentLoss: incidentLoss(s.incidents, this.sync.laps),
       cuts: res.live ? this.cutsInfo(res.live) : null,
       consumption: res.live ? this.consumption(res.live) : null,
       weather: res.live ? this.weatherView(res.live.weather) : null,
@@ -859,10 +881,36 @@ class Engine {
   }
 }
 
+// Zeitverlust je Vorfall: Lapzeit der Vorfall-Lap minus Median der 5 normalen Laps davor (Median: eine Ausreißer-Lap verzieht nichts).
+// „danach“: Median der bis zu 5 normalen Laps danach minus derselbe Bezug – bleibt ein Schaden, kostet er weiter Zeit pro Lap.
+// Normale Laps: Flaggen und Cuts zählen, Ein-/Ausfahrrunde nicht. Laps mehrerer Vorfälle werden je Vorfall gezählt.
+function median(a) { const s = a.slice().sort((x, y) => x - y), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; }
+function incidentLoss(incidents, laps) {
+  const byLap = new Map((laps || []).filter(l => Number(l.lap_time) > 0).map(l => [l.lap, l]));
+  const normal = (laps || []).filter(normalLap).sort((a, b) => a.lap - b.lap);
+  const out = {};
+  for (const i of incidents || []) {
+    const row = i.lap != null ? byLap.get(i.lap) : null;
+    if (!i.id || !row || row.pit) continue;
+    const before = normal.filter(l => l.lap < i.lap).slice(-5).map(l => Number(l.lap_time));
+    if (before.length < 3) continue;
+    const ref = median(before);
+    // Nur bis zum nächsten Stopp: dort kann repariert werden.
+    const nextPit = (laps || []).filter(l => l.pit && l.lap >= i.lap).reduce((m, l) => Math.min(m, l.lap), Infinity);
+    const after = normal.filter(l => l.lap > i.lap && l.lap < nextPit).slice(0, 5).map(l => Number(l.lap_time));
+    out[i.id] = {
+      lost: Math.round((Number(row.lap_time) - ref) * 10) / 10,
+      after: after.length >= 2 ? Math.round((median(after) - ref) * 10) / 10 : null,
+      afterN: after.length, ref: Math.round(ref * 1000) / 1000,
+    };
+  }
+  return out;
+}
+
 function fmtLap(t) {
   if (!(t > 0)) return '–';
   const m = Math.floor(t / 60), s = t - m * 60;
   return `${m}:${s.toFixed(3).padStart(6, '0')}`;
 }
 
-module.exports = { Engine, fmtLap };
+module.exports = { Engine, fmtLap, incidentLoss };

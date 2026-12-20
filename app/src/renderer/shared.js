@@ -22,6 +22,14 @@ function sameName(a, b) {
   if (tx.length === 1 || ty.length === 1) return tx.some(t => ty.includes(t));
   return tx[0] === ty[0] && tx[tx.length - 1] === ty[ty.length - 1];
 }
+// App-Version eines Teammitglieds älter als die eigene? Ohne Angabe = vor 0.7.14 (meldet noch keine Version).
+function verOld(v, mine) {
+  if (!mine) return false;
+  if (!v) return true;
+  const a = String(v).split('.').map(Number), b = String(mine).split('.').map(Number);
+  for (let i = 0; i < 3; i++) { if ((a[i] || 0) !== (b[i] || 0)) return (a[i] || 0) < (b[i] || 0); }
+  return false;
+}
 function colorFor(state, userId, name) {
   const ids = (state.members || []).map(m => m.user_id);
   let i = ids.indexOf(userId);

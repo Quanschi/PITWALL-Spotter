@@ -7,7 +7,7 @@
   const stints = plan.map(([d, s, laps, min, t], i) => ({ id: 's' + i, position: i + 1, user_id: d, spotter_id: s, driver_name: null, spotter_name: null, laps, duration_minutes: min, tire_fl: t, tire_fr: t, tire_rl: i === 4 ? 'Soft' : t, tire_rr: i === 4 ? 'Soft' : t, pit_seconds: i > 0 && i < 4 ? [52.0, 38.7, 51.2][i - 1] : null }));
   let t = start; const starts = stints.map(s => { const x = t; t += s.duration_minutes * 60000; return x; });
   const state = {
-    user: { id: 'u1', name: 'Alex' }, isMember: true, online: true, pending: 0, version: '0.1.0',
+    user: { id: 'u1', name: 'Alex' }, isMember: true, online: true, pending: 0, version: '0.7.14',
     races: [{ teamId: 't1', teamName: 'Team 1', car: 'BMW M4 GT3', eventName: '6h Watkins Glen', start, end: start + 6 * 3600e3, running: true }],
     team: { id: 't1', name: 'Team 1', car_number: '23', est_lap_time_seconds: 106.4, pit_delta_seconds: 50 },
     event: { name: '6h Watkins Glen', track: 'Watkins Glen', tyre_sets: 12 },
@@ -15,9 +15,10 @@
     status: 'ok',
     live: { slot: 14, carNumber: '23', driver: 'Alex', vehicle: 'BMW M4 GT3', carClass: 'GT3', driving: false, pitState: 'none', laps: 94, lastLap: 107.381, bestLap: 106.802, avgLap: 107.9, classPosition: 3, startClassPosition: 6, damagePct: 19, fuel: 45, stops: 3, ve: 52, veLapsLeft: 19.4, fuelLapsLeft: 21.7, forcedLeft: 16.3, vePerLap: 2.84, fuelPerLap: 2.31, timeRemaining: 3 * 3600 + 42 * 60 + 18 },
     driverData: { at: now - 2000, fuel: 61, ve: 52, tyres: [['fl', 78, 88], ['fr', 64, 99], ['rl', 83, 84], ['rr', 81, 72]].map(([pos, wear, temp]) => ({ pos, wear, temp, compound: 'Medium' })), damage: {} },
-    presence: [{ user_id: 'u1', name: 'Alex', role: 'driver' }, { user_id: 'u2', name: 'Chris', role: 'spotter' }, { user_id: 'u3', name: 'Ben', role: 'spotter', openStint: 's5' }],
+    presence: [{ user_id: 'u1', name: 'Alex', role: 'driver', version: '0.7.14' }, { user_id: 'u2', name: 'Chris', role: 'spotter', version: '0.7.13' }, { user_id: 'u3', name: 'Ben', role: 'spotter', openStint: 's5' }],
     feed: [{ at: now - 60000, type: 'pit_out', text: 'Box raus' }, { at: now - 100000, type: 'driver_change', text: 'Fahrerwechsel Chris → Alex' }, { at: now - 120000, type: 'pit_stop', text: 'Stopp 3 · 51.2 s' }],
     hint: { kind: 'pace', avgLap: 107.9, planned: 106.4, delta: 1.5 },
+    incidentLoss: { i0: { lost: 4.2, after: 0.6, afterN: 5, ref: 108.5 }, i1: { lost: 14.1, after: 0.9, afterN: 4, ref: 107.95 }, i2: { lost: 9.8, after: 0.2, afterN: 2, ref: 107.8 } },
     incidents: [{ id: 'i0', stint_id: 's1', occurred_at: new Date(now - 150 * 60000).toISOString(), lap: 41, driver_name: 'Ben', kind: 'Schaden', body: 'Schaden 0 % → 13 %', source: 'app', damage: { front: 'leicht', rear: 'leicht' } }, { id: 'i00', stint_id: 's2', occurred_at: new Date(now - 95 * 60000).toISOString(), lap: 66, driver_name: 'Chris', kind: 'Strafe', body: 'Offene Strafen: 1', source: 'app', damage: null }, { id: 'i1', stint_id: 's3', occurred_at: new Date(now - 30 * 60000).toISOString(), lap: 88, driver_name: 'Alex', kind: 'Kontakt', body: 'Kontakt mit #7 in Kurve 1', source: 'manual', damage: {} }, { id: 'i2', stint_id: 's3', occurred_at: new Date(now - 5 * 60000).toISOString(), lap: 93, driver_name: 'Alex', kind: 'Langsame Lap', body: 'Lap 93: 1:57.600 (+9.8 s)', source: 'app', damage: { front: 'leicht' } }],
     comments: [{ id: 'c1', stint_id: 's3', user_id: 'u2', body: 'Gelb in S2, Kurve 7.', created_at: new Date(now - 8 * 60000).toISOString() }, { id: 'c2', stint_id: 's3', user_id: 'u2', incident_id: 'i1', body: 'Wurde in T1 abgedrängt.', created_at: new Date(now - 29 * 60000).toISOString() }],
     settings: { mode: 'auto', whenDriving: 'hide', preview: true, rememberPos: true, lockPos: false, overlayHeight: 'jetzt', scale: 100, opacity: 94, startTab: new URLSearchParams(location.search).get('tab') || 'jetzt', clickThrough: false, display: 0, blocks: {}, replanThreshold: 1, replanCleanLaps: 5, replanAgain: 1, shortcuts: { toggle: 'Ctrl+Shift+P', mouse: 'Ctrl+Shift+M', tab1: 'Ctrl+Shift+1', tab2: 'Ctrl+Shift+2', tab3: 'Ctrl+Shift+3', tab4: 'Ctrl+Shift+4', incident: 'Ctrl+Shift+V', driverChange: 'Ctrl+Shift+F' }, autostart: false, tray: true, autoUpdate: true, useRest: true },
@@ -56,6 +57,7 @@
     if (new URLSearchParams(location.search).get('toolbox') === 'leer') state.toolbox = null;
     if (new URLSearchParams(location.search).get('update')) { state.update = new URLSearchParams(location.search).get('update'); state.version = '0.7.10'; }
     if (new URLSearchParams(location.search).get('laps') === 'geschaetzt') state.lapsGuess = true;
+    if (new URLSearchParams(location.search).get('hint') === 'stint') state.hint = { kind: 'stint', idx: 2, planned: 34, actual: 31, at: now };
     if (new URLSearchParams(location.search).get('cuts') === 'limit') state.cuts = Object.assign({}, state.cuts, { count: 5, points: 5, allowed: 5, open: 1, openList: [{ kind: 'Stop-and-Go', seconds: 10, reason: 'Track Limits', lap: 118 }] });
   }
   let cb = null;

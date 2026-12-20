@@ -35,6 +35,28 @@ const tick = (e, l, ev = []) => e.handle({ live: l, events: ev });
     assert.strictEqual(w[1].patch.pit_seconds, 31.2);
     assert.strictEqual(engine.stintIdx, 3);
   }
+  // A2) Box früher als geplant (Stint 3 auf 34 L geplant, Box nach 31 L inkl. Einfahrrunde): Hinweis „Folgende Stints neu rechnen?“.
+  //     1 Lap Abweichung (Fall A) gibt keinen Hinweis; Ignorieren blendet ihn aus.
+  {
+    const { engine } = setup(rec(98));
+    await tick(engine, live({ laps: 98, ve: 20 }));
+    assert.strictEqual(engine.hint, null);
+    await tick(engine, live({ laps: 98, ve: 20, inPits: true, pitState: 'entering' }), [{ type: 'pit_in' }]);
+    await tick(engine, live({ laps: 98, stops: 3, inPits: true, pitState: 'stopped', ve: 100 }), [{ type: 'pit_stop', seconds: 31.2, stop: 1, lap: 98 }]);
+    await tick(engine, live({ laps: 99, stops: 3, ve: 99 }), [{ type: 'pit_out' }]);
+    assert.strictEqual(engine.hint && engine.hint.kind, 'stint', 'Hinweis nach verfrühter Box');
+    assert.deepStrictEqual([engine.hint.idx, engine.hint.actual, engine.hint.planned], [2, 31, 34]);
+    engine.ignoreHint();
+    await tick(engine, live({ laps: 100, stops: 3, ve: 96 }));
+    assert.notStrictEqual(engine.hint && engine.hint.kind, 'stint', 'ignoriert bleibt weg');
+  }
+  {
+    const { engine } = setup(rec(102));
+    await tick(engine, live({ laps: 102, ve: 20 }));
+    await tick(engine, live({ inPits: true, pitState: 'entering', ve: 20 }), [{ type: 'pit_in' }]);
+    await tick(engine, live({ stops: 3, inPits: true, pitState: 'stopped', ve: 100 }), [{ type: 'pit_stop', seconds: 31.2, stop: 1, lap: 102 }]);
+    assert.notStrictEqual(engine.hint && engine.hint.kind, 'stint', '1 Lap Abweichung: kein Hinweis');
+  }
   // B) Start während des Stopps, LMU hat ihn schon gezählt. Die Einfahrrunde 103 ist schon gespeichert (mit Box-Merkmal).
   {
     const r = rec(103); r[102].pit = true;

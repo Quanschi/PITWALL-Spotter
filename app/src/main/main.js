@@ -302,7 +302,7 @@ async function chooseRace() {
 app.whenReady().then(async () => {
   app.setAppUserModelId('de.pitwall.spotter');
   settings.load();
-  sync = new Sync({ storage: secureStorage, onChange: () => engine && sendThrottled(engine.state()), log });
+  sync = new Sync({ storage: secureStorage, onChange: () => engine && sendThrottled(engine.state()), log, version: app.getVersion() });
   engine = new Engine({ sync, settings, memName: process.env.PITWALL_SPOTTER_MEM || 'LMU_Data', trainingDir: path.join(DATA, 'training'), onState: sendThrottled, log });
   createOverlay();
   createSettings();

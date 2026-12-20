@@ -81,6 +81,10 @@ html,body{background:transparent;overflow:hidden}
 .lcrow .lbl{flex:1;margin:0}
 .lcval{font-size:16px;font-weight:700;line-height:1;white-space:nowrap}
 .lcval small{font-size:12px;color:var(--muted);font-weight:600}
+.lossrow{display:flex;align-items:baseline;gap:6px;font-size:12px;white-space:nowrap}
+.lossrow .lbl{margin:0}
+.lossrow .mono{font-size:14px;font-weight:700}
+.lossrow .lsub{color:var(--muted);font-size:11px}
 .tilego{display:flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:6px;background:rgba(255,176,32,0.14);color:var(--amber);flex-shrink:0}
 .tilebtn:hover .tilego,.tilebtn:focus-visible .tilego{background:var(--amber);color:#111317}
 .tbslot{min-height:96px;border-radius:10px;border:1px dashed var(--line)}

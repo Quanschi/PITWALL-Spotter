@@ -77,8 +77,9 @@ function presenceList() {
   const driverLive = !!drv || !!(S.live && S.live.driving) || !!(known && ppl.includes(known));
   // Vor dem echten Rennstart gibt es keinen Fahrer aus dem Plan, der „fehlen“ könnte.
   const dn = drv ? drv.name : gameDriver ? (known ? known.name : gameDriver) : (S.sessionKind === 'race' && cur ? driverName(S, cur) : '');
-  if (dn) out.push({ name: dn.split(' ')[0], on: driverLive, role: 'Fahrer' });
-  ppl.filter(p => p.role === 'spotter' && !(known && p === known && !drv)).forEach(p => out.push({ name: (p.name || '').split(' ')[0], on: true, role: 'Spotter' }));
+  const app = p => (p ? { old: verOld(p.version, S.version), ver: p.version || '' } : {});
+  if (dn) out.push({ name: dn.split(' ')[0], on: driverLive, role: 'Fahrer', ...app(drv || (known && ppl.includes(known) ? known : null)) });
+  ppl.filter(p => p.role === 'spotter' && !(known && p === known && !drv)).forEach(p => out.push({ name: (p.name || '').split(' ')[0], on: true, role: 'Spotter', ...app(p) }));
   if (!ppl.some(p => p.role === 'spotter') && cur && cur.spotter_id) out.push({ name: spotterName(S, cur).split(' ')[0], on: false, role: 'Spotter' });
   return out;
 }
@@ -119,7 +120,7 @@ function render() {
   else if (special) inner = special;
   else {
     const offline = !S.online ? `<div class="offline">${ICON.warn}<span style="flex:1">Pitwall nicht erreichbar${S.pending ? ' · ' + S.pending + ' Änderungen warten' : ''}</span><button class="btn" data-act="reconnect" style="min-height:26px">Neu verbinden</button></div>` : '';
-    const livebar = `<div class="livebar" style="padding-top:2px">${presenceList().map(p => `<span class="p"><span class="dot" style="background:${p.on ? 'var(--green)' : 'var(--red)'}"></span><span>${esc(p.name)}</span><span class="sr">${p.role} ${p.on ? 'live' : 'aus'}</span></span>`).join('') || '<span class="p" style="color:var(--muted)">–</span>'}</div>`;
+    const livebar = `<div class="livebar" style="padding-top:2px">${presenceList().map(p => `<span class="p"><span class="dot" style="background:${p.on ? 'var(--green)' : 'var(--red)'}"></span><span>${esc(p.name)}</span>${p.old ? `<span class="mono" style="color:var(--amber);font-size:10px">${esc(p.ver || 'alt')}</span>` : ''}<span class="sr">${p.role} ${p.on ? 'live' : 'aus'}${p.old ? ', alte App-Version' : ''}</span></span>`).join('') || '<span class="p" style="color:var(--muted)">–</span>'}</div>`;
     const incCount = (S.incidents || []).filter(i => curStint() && i.stint_id === curStint().id).length;
     const tabs = [['jetzt', 'Jetzt'], ['box', 'Box'], ['plan', 'Stintplan'], ['vorfaelle', 'Vorfälle' + (incCount ? ' ' + incCount : '')], ['toolbox', 'Toolbox']];
     const tabbar = `<div class="tabs" role="tablist">${tabs.map(([id, l]) => `<button type="button" role="tab" aria-selected="${ui.tab === id && !ui.fix}" class="tab ${ui.tab === id && !ui.fix ? 'on' : ''}" data-tab="${id}">${l}</button>`).join('')}</div>`;
@@ -291,6 +292,9 @@ function renderJetzt() {
     if (h.kind === 'box') html += `<div class="hint incident"><div style="display:flex;gap:8px;align-items:flex-start"><span style="color:var(--red);margin-top:2px">${ICON.warn}</span>
       <div style="flex:1;font-size:12px;line-height:1.45"><b>Box spätestens Lap ${h.lap}</b><br><span style="color:var(--muted)">${h.left < 1 ? 'Energie reicht nicht für eine weitere Lap' : `Energie reicht noch ${f1(h.left)} Laps`}</span></div></div>
       <div style="margin-top:8px"><button class="btn" style="width:100%" data-act="ignore">OK</button></div></div>`;
+    else if (h.kind === 'stint') html += `<div class="hint pace"><div style="display:flex;gap:8px;align-items:flex-start"><span style="color:var(--amber);margin-top:2px">${ICON.warn}</span>
+      <div style="flex:1;font-size:12px;line-height:1.45"><b>Box ${h.actual < h.planned ? 'früher' : 'später'} als geplant</b><br><span style="color:var(--muted)">Stint ${h.idx + 1}: ${h.actual} statt ${h.planned} L. Folgende Stints neu rechnen?</span></div></div>
+      <div class="grid2" style="margin-top:8px;gap:6px"><button class="btn primary" data-act="fix">Ansehen</button><button class="btn" data-act="ignore">Ignorieren</button></div></div>`;
     else html += `<div class="hint ${h.kind}"><div style="display:flex;gap:8px;align-items:flex-start"><span style="color:${pace ? 'var(--amber)' : 'var(--red)'};margin-top:2px">${ICON.warn}</span>
       <div style="flex:1;font-size:12px;line-height:1.45"><b>${pace ? (h.delta < 0 ? 'Schneller als geplant' : 'Langsamer als geplant') : 'Vorfall?'}</b><br><span style="color:var(--muted)">${pace ? `Ø ${lapT(h.avgLap).slice(0, -2)} statt ${lapT(h.planned).slice(0, -2)} (${h.delta < 0 ? '−' : '+'}${String(Math.abs(h.delta)).replace('.', ',')} s). Plan anpassen?` : esc(h.text)}</span></div></div>
       <div class="grid2" style="margin-top:8px;gap:6px"><button class="btn primary" data-act="fix">Ansehen</button><button class="btn" data-act="ignore">Ignorieren</button></div></div>`;
@@ -438,6 +442,14 @@ function renderStintEdit(s, canEdit, canDelete) {
 }
 
 // ---------- Vorfälle ----------
+// Zeitverlust eines Vorfalls gegen die 5 normalen Laps davor; „danach“ = was ein bleibender Schaden pro Lap kostet.
+function lossRow(L, lap) {
+  if (!L) return '';
+  const sec = x => (x > 0 ? '+' : x < 0 ? '−' : '±') + Math.abs(x).toFixed(1).replace('.', ',') + ' s';
+  const ink = x => (x >= 1 ? 'var(--red)' : x >= 0.3 ? 'var(--amber)' : 'var(--green, #22C55E)');
+  return `<div class="lossrow"><span class="lbl">Zeitverlust</span><span class="mono" style="color:${ink(L.lost)}">${sec(L.lost)}</span>${L.after != null ? `<span class="lsub" style="margin-left:auto">danach</span><span class="mono" style="color:${ink(L.after)}">${sec(L.after)}</span><span class="lsub">/ Lap</span>` : ''}</div>`;
+}
+
 function renderIncidents() {
   const cur = curStint();
   const list = S.incidents || [];
@@ -459,6 +471,7 @@ function renderIncidents() {
     return `<div class="card ${isNew ? 'new' : ''}">
       <div style="display:flex;align-items:center;gap:6px;font-size:11px;color:var(--muted)"><span class="dot" style="background:${v.source === 'app' ? 'var(--red)' : 'var(--amber)'}"></span><span class="mono" style="color:var(--text);font-weight:700">${hhmm(at)}</span><span>· L ${v.lap ?? '–'} · ${esc(v.driver_name || '')}</span><span style="margin-left:auto;color:${isNew ? 'var(--red)' : 'var(--muted)'}">${esc(v.kind || '')}</span></div>
       ${v.body ? `<div style="font-size:13px;font-weight:600">${esc(v.body)}</div>` : ''}
+      ${lossRow((S.incidentLoss || {})[v.id], v.lap)}
       ${dmg ? `<div style="display:flex;gap:5px;flex-wrap:wrap">${parts.length ? parts.map(([k, x]) => `<span class="pill" style="${x === 'leicht' ? 'background:rgba(255,176,32,.15);color:#FFB020' : 'background:rgba(232,92,74,.15);color:#fca5a5'}">${esc(DN[k] || k)} ${typeof x === 'number' ? x + ' %' : esc(x)}</span>`).join('') : '<span class="pill" style="background:rgba(34,197,94,.12);color:#86efac">kein Schaden</span>'}</div>` : ''}
       ${canEdit ? `<div style="display:flex;gap:4px;flex-wrap:wrap">${kinds.map(k => `<button type="button" class="chip ${v.kind === k ? 'on' : ''}" style="padding:4px 8px;font-size:11px" data-act="inckind" data-id="${v.id}" data-k="${k}">${k}</button>`).join('')}</div>` : ''}
       ${cmts.map(c => `<div style="font-size:12px;line-height:1.4"><span style="color:${colorFor(S, c.user_id)};font-weight:600">${esc(nameOf(S, c.user_id, ''))}:</span> ${esc(c.body)}</div>`).join('')}
@@ -660,11 +673,12 @@ function renderFix() {
   const added = p.added || p.newStints;
   added.forEach((s, k) => { rows.push({ n: list.length + k + 1, s, who: s.driver_name ? driverName(S, s) : 'offen', oldT: null, newT: t, oldL: null, newL: s.laps, isNew: true }); t += s.duration_minutes * 60000; });
   const incident = S.hint && S.hint.kind === 'incident';
-  const reason = incident ? S.hint.text : `Ø der letzten ${S.settings.replanCleanLaps || 5} sauberen Laps ${lapT(p.avgLap).slice(0, -2)} statt ${lapT(p.planned).slice(0, -2)} (${p.avgLap < (p.planned || p.avgLap) ? '−' : '+'}${Math.abs(p.avgLap - (p.planned || p.avgLap)).toFixed(1).replace('.', ',')} s)`;
+  const dev = S.hint && S.hint.kind === 'stint' ? S.hint : null;
+  const reason = dev ? `Box nach ${dev.actual} statt ${dev.planned} Laps in Stint ${dev.idx + 1}` : incident ? S.hint.text : `Ø der letzten ${S.settings.replanCleanLaps || 5} sauberen Laps ${lapT(p.avgLap).slice(0, -2)} statt ${lapT(p.planned).slice(0, -2)} (${p.avgLap < (p.planned || p.avgLap) ? '−' : '+'}${Math.abs(p.avgLap - (p.planned || p.avgLap)).toFixed(1).replace('.', ',')} s)`;
   const opts = [['replan', 'Neu rechnen', 'empfohlen', 'Startzeiten und Laps ab dem nächsten Stint mit der gemessenen Lapzeit'], ['wait', incident ? 'Weiterfahren' : 'Abwarten', '', incident ? 'Plan bleibt' : 'weiter messen']];
   const others = (S.presence || []).filter(x => x.openStint === 'plan' && x.user_id !== (S.user && S.user.id));
   return `<div class="layer">
-    <div style="display:flex;align-items:center;gap:8px"><button type="button" class="btn" data-act="back" aria-label="Zurück zu Jetzt" style="width:32px;padding:0">${ICON.back}</button><div style="flex:1"><div class="lbl">${incident ? 'Vorfall' : 'Rundenzeit'}</div><div style="font-size:15px;font-weight:600">Plan anpassen</div></div></div>
+    <div style="display:flex;align-items:center;gap:8px"><button type="button" class="btn" data-act="back" aria-label="Zurück zu Jetzt" style="width:32px;padding:0">${ICON.back}</button><div style="flex:1"><div class="lbl">${dev ? 'Stopp' : incident ? 'Vorfall' : 'Rundenzeit'}</div><div style="font-size:15px;font-weight:600">Plan anpassen</div></div></div>
     <div class="tile" style="font-size:12px;line-height:1.45">${esc(reason)}</div>
     <div class="lbl">Strategie</div>
     ${opts.map(([id, title, tag, sub]) => `<button type="button" class="opt ${ui.strat === id ? 'on' : ''}" data-act="strat" data-s="${id}" aria-pressed="${ui.strat === id}"><span style="display:flex;justify-content:space-between;gap:8px"><span style="font-size:13px;font-weight:600">${title}</span><span class="mono" style="font-size:10px;color:var(--amber)">${tag}</span></span><span style="display:block;font-size:11px;color:var(--muted);margin-top:2px;line-height:1.4">${sub}</span></button>`).join('')}

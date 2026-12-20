@@ -9,8 +9,9 @@ const DRIVER_STALE_MS = 12000;
 
 class Sync {
   // storage: { getItem, setItem, removeItem } (verschlüsselt im Hauptprozess)
-  constructor({ storage, onChange, log = () => {} }) {
+  constructor({ storage, onChange, log = () => {}, version = '' }) {
     this.onChange = onChange || (() => {});
+    this.version = version;   // wird mit der Anwesenheit gemeldet, damit das Team veraltete Apps sieht
     this.log = log;
     this.db = createClient(SUPABASE_URL, SUPABASE_KEY, {
       auth: { storage, persistSession: true, autoRefreshToken: true, detectSessionInUrl: false },
@@ -21,7 +22,19 @@ class Sync {
     this.presence = {}; this.driverData = null; this.driverAt = 0;
     this.dbChannel = null; this.liveChannel = null; this.online = false; this.pending = [];
     this.role = 'spotter'; this.openStint = null;
+    if (this.clockSkew == null) this.clockSkew = 0;
   }
+
+  // Abweichung der PC-Uhr von der Datenbank-Uhr, gemessen an Zeitstempeln, die die Datenbank selbst setzt
+  // (recorded_at, created_at). Kleinster Wert der letzten Messungen = ohne Übertragungszeit. Rennen 20.12.: eine Uhr ging 4 min vor.
+  noteServerTime(iso) {
+    const t = Date.parse(iso);
+    if (!Number.isFinite(t)) return;
+    this.skewSamples = [...(this.skewSamples || []), Date.now() - t].slice(-10);
+    this.clockSkew = Math.min(...this.skewSamples);
+  }
+
+  serverNow() { return Date.now() - (this.clockSkew || 0); }
 
   emit() { this.onChange(this.state()); }
 
@@ -136,7 +149,10 @@ class Sync {
     const refresh = (() => { let t; return () => { clearTimeout(t); t = setTimeout(() => this.loadTeam(teamId), 300); }; })();
     this.dbChannel = this.db.channel('spotter-db-' + teamId);
     for (const table of ['team_stints', 'team_incidents', 'team_plan_changes', 'team_event_teams'])
-      this.dbChannel.on('postgres_changes', { event: '*', schema: 'public', table, filter: (table === 'team_event_teams' ? 'id' : 'team_id') + '=eq.' + teamId }, refresh);
+      this.dbChannel.on('postgres_changes', { event: '*', schema: 'public', table, filter: (table === 'team_event_teams' ? 'id' : 'team_id') + '=eq.' + teamId }, p => {
+        if (table === 'team_incidents' && p.eventType === 'INSERT' && p.new) this.noteServerTime(p.new.created_at);
+        refresh();
+      });
     // team_live ändert sich nach jeder Lap: nur diese Zeile übernehmen, nicht das ganze Team neu laden.
     this.dbChannel.on('postgres_changes', { event: '*', schema: 'public', table: 'team_live', filter: 'team_id=eq.' + teamId }, p => {
       if (!this.team || this.team.id !== teamId) return;
@@ -146,6 +162,7 @@ class Sync {
     // Auch Korrekturen (z. B. Stint nachträglich umgebucht, Rennen 20.12.) übernehmen.
     this.dbChannel.on('postgres_changes', { event: '*', schema: 'public', table: 'team_laps', filter: 'team_id=eq.' + teamId }, p => {
       if (!p.new || p.new.lap == null) return;
+      if (p.eventType === 'INSERT') this.noteServerTime(p.new.recorded_at);
       const i = this.laps.findIndex(l => l.lap === p.new.lap);
       if (i >= 0) { if (p.eventType === 'UPDATE') this.laps[i] = { ...this.laps[i], ...p.new }; }
       else { this.laps.push(p.new); this.laps.sort((a, b) => a.lap - b.lap); }
@@ -173,7 +190,7 @@ class Sync {
 
   async track() {
     if (!this.liveChannel || !this.isMember()) return;
-    await this.liveChannel.track({ role: this.role, name: this.profile?.username || '', user_id: this.user.id, openStint: this.openStint, at: Date.now() });
+    await this.liveChannel.track({ role: this.role, name: this.profile?.username || '', user_id: this.user.id, openStint: this.openStint, version: this.version, at: Date.now() });
   }
 
   async setRole(role) { if (role !== this.role) { this.role = role; await this.track(); } }
@@ -272,9 +289,19 @@ class Sync {
 
   // Automatische Vorfälle: Gibt es schon einen aus der App in derselben Lap (±1) und den letzten 90 s –
   // auch von einer anderen App im Team –, wird er ergänzt statt doppelt angelegt.
-  findAppIncident(lap, at = Date.now()) {
-    return this.incidents.filter(i => i.source === 'app' && i.lap != null && Math.abs(i.lap - lap) <= 1 && Math.abs(at - new Date(i.occurred_at).getTime()) < 90000)
+  // Derselbe Vorfall: Lap ±1 und kurz nacheinander – in Datenbank-Zeit, damit eine falsche PC-Uhr nicht stört
+  // (Rennen 20.12.: Uhr 4 min vor -> derselbe Treffer doppelt). Zwei echte Treffer in einer Lap bleiben getrennt.
+  // Kontakt/Schaden: 10 s (Arved; andere Apps melden denselben Treffer nach wenigen Sekunden, der nächste Kontakt ist ein neuer); langsame Lap: bis 2 min (Kontakt früher in der Lap).
+  findAppIncident(lap, at = this.serverNow(), windowMs = 10000) {
+    return this.incidents.filter(i => i.source === 'app' && i.lap != null && Math.abs(i.lap - lap) <= 1
+      && Math.abs(at - new Date(i.created_at || i.occurred_at).getTime()) < windowMs)
       .sort((x, y) => new Date(y.occurred_at) - new Date(x.occurred_at))[0] || null;
+  }
+
+  // Derselbe Schadenssprung (z. B. „→ 19 %“) steht schon bei einem Vorfall dieser Lap: dann ist es derselbe Treffer,
+  // auch wenn eine andere App ihn ein paar Sekunden später meldet (Rennen 20.12.: 8 s). Ein neuer Treffer ändert den Schaden erneut.
+  findDamageIncident(lap, pct) {
+    return this.incidents.find(i => i.lap != null && Math.abs(i.lap - lap) <= 1 && new RegExp(`→ ${pct} %`).test(i.body || '')) || null;
   }
 
   // Legt den Vorfall mit eigener ID an und merkt ihn sofort lokal (für Ergänzungen und gegen Doppelte).

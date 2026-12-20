@@ -34,6 +34,8 @@ window.spotter.onAction(a => {
 
 // ---------- Hilfen ----------
 const f1 = x => (Math.round(x * 10) / 10).toFixed(1).replace('.', ',');
+// Laps im Stint: geschätzt (App kam spät dazu) mit „~“ und ohne Nachkommastelle.
+function lapsTxt(x) { return S.lapsGuess ? '~' + Math.round(x) : f1(x); }
 function stintsP() { return S ? playable(S) : []; }
 function curIdx() { return S.stintIdx ?? null; }
 function curStint() { const i = curIdx(); return i == null ? null : stintsP()[i]; }
@@ -209,6 +211,7 @@ function specialState() {
 
 // ---------- Jetzt ----------
 function renderJetzt() {
+  if (ui.cuts) return renderCuts();
   const L = S.live || {};
   const list = stintsP();
   const i = curIdx();
@@ -230,7 +233,9 @@ function renderJetzt() {
   const raceLaps = L.laps != null ? L.laps + (L.lapFrac || 0) : null;
   const raceEst = raceLaps != null && lapLen && L.timeRemaining != null ? Math.ceil(raceLaps + Math.max(0, L.timeRemaining) / lapLen) : null;
   const boxForced = forced != null && boxIn === forced && forced !== planIn;
-  const outAt = (S.feed || []).find(f => f.type === 'pit_out');
+  // Cuts im Rennen; mit bekannter Grenze gelb ab 2 vor dem Limit, rot am Limit.
+  const cuts = S.cuts || null;
+  const cutVal = cutValue(cuts);
   const b = S.settings.blocks || {};
   let html = '';
   if (b.driver !== false) html += `
@@ -245,31 +250,39 @@ function renderJetzt() {
     </div>`;
   if (b.laps !== false) html += `
     <div>
-      <div style="display:flex;justify-content:space-between;font-size:12px;color:var(--muted)"><span>L ${f1(lapsIn)} von ~${plannedLaps || '–'}</span><span class="mono">letzte ${lapT(L.lastLap)}</span></div>
+      <div style="display:flex;justify-content:space-between;font-size:12px;color:var(--muted)"><span>L ${lapsTxt(lapsIn)} von ~${plannedLaps || '–'}</span><span class="mono">letzte ${lapT(L.lastLap)}</span></div>
       <div class="bar"><i style="width:${pct}%"></i></div>
-      <div style="display:flex;justify-content:space-between;font-size:12px;color:var(--muted);margin-top:6px"><span>${outAt ? 'raus seit ' + hhmm(outAt.at) : cur ? 'Start ' + hhmm(startOf(cur)) : ''}</span><span class="mono">Ø ${L.avgLap ? lapT(L.avgLap).slice(0, -2) : '–'} · beste ${lapT(L.bestLap)}</span></div>
+      <div style="display:flex;justify-content:space-between;font-size:12px;color:var(--muted);margin-top:6px"><span class="mono">Ø ${L.avgLap ? lapT(L.avgLap).slice(0, -2) : '–'}</span><span class="mono">beste ${lapT(L.bestLap)}</span></div>
     </div>`;
   if (b.laps !== false) html += `
     <div class="grid2" style="gap:6px">
-      <div class="tile" style="display:flex;align-items:baseline;justify-content:space-between;gap:6px"><span class="lbl">Gefahren</span><span class="mono" style="font-size:20px;font-weight:700">${L.laps ?? '–'}<small style="font-size:12px;color:var(--muted)"> L</small></span></div>
-      <div class="tile" style="display:flex;align-items:baseline;justify-content:space-between;gap:6px"><span class="lbl">Gesamt</span><span class="mono" style="font-size:20px;font-weight:700">${raceEst != null ? '~' + raceEst : '–'}<small style="font-size:12px;color:var(--muted)"> L</small></span></div>
+      <div class="tile" style="display:flex;align-items:baseline;justify-content:space-between;gap:6px"><span class="lbl">Laps</span><span class="mono" style="font-size:20px;font-weight:700">${L.laps ?? '–'}<small style="font-size:13px;color:var(--muted)"> / ${raceEst != null ? '~' + raceEst : '–'}</small></span></div>
+      <button type="button" class="tile tilebtn" data-act="cuts" aria-label="Cuts anzeigen" style="display:flex;align-items:center;gap:8px"><span class="lbl" style="flex:1">Cuts</span><span class="mono" style="font-size:20px;font-weight:700;color:${cutVal.ink}">${cutVal.text}${cutVal.of != null ? `<small style="font-size:13px;color:var(--muted)"> / ${cutVal.of}</small>` : ''}</span><span class="tilego" aria-hidden="true"><svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 2.5L8 6l-3.5 3.5"/></svg></span></button>
     </div>`;
-  if (b.tank !== false) html += `
-    <div class="grid3" style="grid-template-columns:repeat(4,minmax(0,1fr))">
-      <div class="tile"><div class="lbl">VE</div><div class="big" style="color:var(--blue)">${ve != null ? Math.round(ve) + ' %' : '–'}</div>${L.veLapsLeft != null ? `<div class="sub">~${L.veLapsLeft.toFixed(1).replace('.', ',')} L</div>` : ''}</div>
-      <div class="tile"><div class="lbl">Tank</div><div class="big" style="color:${fuel != null && fuel < 15 ? 'var(--red)' : 'var(--text)'}">${fuel != null ? Math.round(fuel) + ' %' : '–'}</div>${L.fuelLapsLeft != null ? `<div class="sub">~${L.fuelLapsLeft.toFixed(1).replace('.', ',')} L</div>` : ''}</div>
-      <div class="tile"><div class="lbl">Schaden</div><div class="big" style="color:${dmg == null ? 'var(--text)' : dmg >= 40 ? 'var(--red)' : dmg > 0 ? 'var(--amber)' : 'var(--green)'}">${dmg != null ? dmg + ' %' : '–'}</div></div>
-      <div class="tile"><div class="lbl">Box in</div><div class="big" style="color:${boxForced ? 'var(--red)' : 'var(--amber)'}">${boxIn != null ? (boxForced ? '' : '~') + f1(boxIn) + '<small>L</small>' : '–'}</div></div>
-    </div>`;
-  if (b.tyres !== false && d.tyres) {
+  if (b.tank !== false) {
+    // Eine Tabelle: Stand, reicht, Verbrauch Ø 5 L und letzte Lap – für VE und Sprit.
+    const C = S.consumption || {};
+    const unit = C.fuelUnit || '%';
+    const n2 = (x, u) => (x != null ? x.toFixed(2).replace('.', ',') + ' ' + u : '–');
+    const lastInk = c => (!c || c.last == null || c.avg == null ? 'var(--text)' : c.last > c.avg * 1.01 ? 'var(--amber)' : c.last < c.avg * 0.99 ? 'var(--green)' : 'var(--text)');
+    const reach = x => (x != null ? '~' + Math.floor(x) + ' L' : '–');
+    const row = (name, val, ink, left, c, u) => `<span style="font-size:12.5px;font-weight:600">${name}</span><span class="mono num" style="color:${ink}">${val}</span><span class="mono num" style="color:var(--muted);font-weight:500">${left}</span><span class="mono num">${n2(c && c.avg, u)}</span><span class="mono num" style="color:${lastInk(c)}">${n2(c && c.last, u)}</span>`;
+    html += `<div class="tile energy"><div class="etab"><span></span><span class="lbl r">Stand</span><span class="lbl r">reicht</span><span class="lbl r">Ø 5 L</span><span class="lbl r">Letzte</span>
+      ${row('VE', ve != null ? Math.round(ve) + ' %' : '–', 'var(--blue)', reach(L.veLapsLeft), C.ve, '%')}
+      ${row('Sprit', fuel != null ? Math.round(fuel) + ' %' : '–', fuel != null && fuel < 15 ? 'var(--red)' : 'var(--text)', reach(L.fuelLapsLeft), C.fuel, unit)}</div></div>`;
+  }
+  const showTyres = b.tyres !== false, showSide = b.tank !== false;
+  if (showTyres || showSide) {
     const C19 = 2 * Math.PI * 19;
-    html += `<div class="tile" style="padding:6px 8px 8px"><div style="display:flex;justify-content:space-between"><span class="lbl">Reifen</span><span class="lbl">${esc(d.tyres[0].compound || '')}</span></div>
-      <div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;margin-top:4px">${d.tyres.map((w, k) => {
+    const tyres = showTyres ? `<div class="tyrecol"><div class="lbl">Reifen${d.tyres && d.tyres[0].compound ? ' · ' + esc(d.tyres[0].compound) : ''}</div>${d.tyres ? `<div class="rings">${d.tyres.map((w, k) => {
         const wc = w.wear < 50 ? '#E85C4A' : w.wear < 70 ? '#FFB020' : '#22c55e';
-        return `<div style="display:flex;justify-content:center">
-          <div style="position:relative;width:50px;height:50px" role="img" aria-label="${CORNERS[k][2]}: ${w.wear} %"><svg aria-hidden="true" width="50" height="50" viewBox="4 4 50 50" style="position:absolute;inset:0"><circle cx="29" cy="29" r="19" fill="#111317" stroke="#2E333C" stroke-width="5"/><circle cx="29" cy="29" r="19" fill="none" stroke="${wc}" stroke-width="5" stroke-linecap="round" stroke-dasharray="${(C19 * w.wear / 100).toFixed(1)} ${C19.toFixed(1)}" transform="rotate(-90 29 29)"/></svg>
-          <div class="mono" style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:700;color:${wc};flex-direction:column;line-height:1">${w.wear}%<span style="font-size:8px;font-weight:600;color:var(--muted);margin-top:2px">${CORNERS[k][1]}</span></div></div></div>`;
-      }).join('')}</div></div>`;
+        return `<div style="position:relative;width:50px;height:50px" role="img" aria-label="${CORNERS[k][2]}: ${w.wear} %"><svg aria-hidden="true" width="50" height="50" viewBox="4 4 50 50" style="position:absolute;inset:0"><circle cx="29" cy="29" r="19" fill="#111317" stroke="#2E333C" stroke-width="5"/><circle cx="29" cy="29" r="19" fill="none" stroke="${wc}" stroke-width="5" stroke-linecap="round" stroke-dasharray="${(C19 * w.wear / 100).toFixed(1)} ${C19.toFixed(1)}" transform="rotate(-90 29 29)"/></svg>
+          <div class="mono" style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:700;color:${wc};flex-direction:column;line-height:1">${w.wear}%<span style="font-size:8px;font-weight:600;color:var(--muted);margin-top:2px">${CORNERS[k][1]}</span></div></div>`;
+      }).join('')}</div>` : '<div class="mono" style="font-size:14px;font-weight:700;margin-top:4px">–</div>'}</div>` : '';
+    const side = showSide ? `<div class="sidecol${showTyres ? '' : ' solo'}">
+      <div><div class="lbl">Schaden</div><div class="mono" style="font-size:14px;font-weight:700;color:${dmg == null ? 'var(--text)' : dmg >= 40 ? 'var(--red)' : dmg > 0 ? 'var(--amber)' : 'var(--green)'}">${dmg != null ? dmg + ' %' : '–'}</div></div>
+      <div><div class="lbl">Box in</div><div class="mono" style="font-size:14px;font-weight:700;color:${boxForced ? 'var(--red)' : 'var(--amber)'}">${boxIn != null ? (boxForced ? f1(boxIn) : '~' + (S.lapsGuess ? Math.round(boxIn) : f1(boxIn))) + ' L' : '–'}</div></div></div>` : '';
+    html += `<div class="tile tyrebox">${tyres}${side}</div>`;
   }
   if (b.hint !== false && S.hint) {
     const h = S.hint;
@@ -283,7 +296,7 @@ function renderJetzt() {
   }
   if (b.feed !== false) {
     const dot = { pit_stop: '#FFB020', driver_change: '#A78BFA', pit_out: '#22c55e', pit_in: '#FFB020', pit_request: '#FFB020', slow_lap: '#E85C4A', impact: '#E85C4A' };
-    html += `<div class="feed"><div class="lbl" style="margin-bottom:6px;padding:0">Erkannt</div>${(S.feed || []).length ? '' : '<div style="color:var(--muted)">–</div>'}${(S.feed || []).slice(0, 4).map(f => `<div><span class="mono" style="color:var(--muted);width:40px">${hhmm(f.at)}</span><span class="dot" style="width:8px;height:8px;background:${dot[f.type] || '#8B9099'};margin-top:4px"></span><span>${esc(f.text)}</span></div>`).join('')}</div>`;
+    html += `<div class="feed"><div class="lbl" style="margin-bottom:6px;padding:0">Erkannt</div>${(S.feed || []).length ? '' : '<div style="color:var(--muted)">–</div>'}${(S.feed || []).slice(0, 2).map(f => `<div><span class="mono" style="color:var(--muted);width:40px">${hhmm(f.at)}</span><span class="dot" style="width:8px;height:8px;background:${dot[f.type] || '#8B9099'};margin-top:4px"></span><span>${esc(f.text)}</span></div>`).join('')}</div>`;
   }
   if (b.next !== false && !next) html += finishRow(i != null ? 'Kein Stint mehr geplant' : 'Als Nächstes');
   if (b.next !== false && next) html += `
@@ -334,7 +347,7 @@ function renderBox() {
       ${L.standingFor != null ? `<div style="display:flex;align-items:baseline;gap:8px;margin-top:8px"><span class="lbl" style="flex:1">Steht</span><span class="mono" style="font-size:22px;font-weight:700;color:var(--amber)">${f1(L.standingFor)} s</span></div>` : ''}</div>
     ${next && !pitting ? `<div class="tile" style="padding:12px;display:flex;flex-direction:column;gap:8px">
       <div style="display:flex;justify-content:space-between;align-items:baseline"><div class="lbl">Nächster Stopp · Stopp ${(L.stops ?? 0) + 1}</div><div class="mono" style="font-size:13px;font-weight:700">~${hhmm(startOf(next))}</div></div>
-      <div style="display:flex;align-items:baseline;gap:8px"><span class="mono" style="font-size:22px;font-weight:700;color:${forced ? 'var(--red)' : 'var(--amber)'};line-height:1">in ${f1(boxIn)} L</span><span style="flex:1"></span><span class="mono" style="font-size:12px;color:var(--muted)">L ${f1(lapsIn)} / ${planned}</span></div>
+      <div style="display:flex;align-items:baseline;gap:8px"><span class="mono" style="font-size:22px;font-weight:700;color:${forced ? 'var(--red)' : 'var(--amber)'};line-height:1">in ${forced ? f1(boxIn) : lapsTxt(boxIn)} L</span><span style="flex:1"></span><span class="mono" style="font-size:12px;color:var(--muted)">L ${lapsTxt(lapsIn)} / ${planned}</span></div>
       ${forced && L.boxByLap != null ? `<div style="font-size:12px;color:var(--red)">spätestens Lap ${L.boxByLap}</div>` : ''}
       <div role="progressbar" aria-label="Stint bis zum nächsten Stopp" aria-valuemin="0" aria-valuemax="${planned}" aria-valuenow="${lapsIn}" style="height:6px;border-radius:3px;background:var(--line);overflow:hidden"><div style="width:${planned ? Math.min(100, lapsIn / planned * 100) : 0}%;height:100%;border-radius:3px;background:var(--amber)"></div></div>
       <div style="height:1px;background:var(--line);margin:2px 0"></div>
@@ -376,7 +389,7 @@ function renderPlan() {
     const dots = CORNERS.map(([c]) => { const v = s['tire_' + c]; return `<i style="${TC[v] ? 'background:' + TC[v] : 'box-shadow:inset 0 0 0 1px #8B9099'}"></i>`; }).join('');
     const canDrag = canEdit && mov.has(s.id);
     const dropStyle = ui.drag === s.id ? 'opacity:.4' : (ui.over === s.id && ui.drag && ui.drag !== s.id) ? `box-shadow:0 ${list.findIndex(x => x.id === ui.drag) < k ? '2px' : '-2px'} 0 #FFB020` : '';
-    const laps = st === 'live' ? `${Math.floor(S.lapsInStint ?? 0)}/${s.laps ?? '–'}` : (s.laps ?? '–');
+    const laps = st === 'live' ? `${S.lapsGuess ? '~' : ''}${Math.floor(S.lapsInStint ?? 0)}/${s.laps ?? '–'}` : (s.laps ?? '–');
     return `<div draggable="${canDrag}" data-stint="${s.id}" style="border-radius:6px;${dropStyle}">
       <button type="button" class="row ${st} ${open ? 'open' : ''}" data-act="openstint" data-id="${s.id}" aria-expanded="${open}">
         <span class="mono" style="color:var(--muted)">${k + 1}</span>
@@ -469,7 +482,35 @@ const TB_ICON = {
   gap: '<svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#FFB020" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/></svg>',
   stops: '<svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#FFB020" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="13" r="8"/><path d="M12 13V9M9 2h6"/></svg>',
   back: '<svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3L5 8l5 5"/></svg>',
+  wx: '<svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#FFB020" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 18a4 4 0 0 1-.6-7.96A6 6 0 0 1 18 9a4.5 4.5 0 0 1-.5 9z"/></svg>',
 };
+// Wetter in Worten: Himmel aus Regen/Wolken, Strecke aus der Nässe auf der Ideallinie (alles 0–100).
+function skyOf(w) { return w.rain >= 50 ? 'Starker Regen' : w.rain >= 5 ? 'Regen' : w.cloud >= 60 ? 'Bewölkt' : w.cloud >= 25 ? 'Leicht bewölkt' : 'Klar'; }
+// LMU-Vorhersage: Himmel kommt als englischer Text, Wind-Richtung als Stufe 0–7 (0 = Nord, 6 = West).
+const SKY_DE = { 'Clear': 'Klar', 'Light Clouds': 'Leicht bewölkt', 'Partially Cloudy': 'Teils bewölkt', 'Mostly Cloudy': 'Überwiegend bewölkt', 'Overcast': 'Bedeckt' };
+function skyDe(s) {
+  if (!s) return '';
+  if (SKY_DE[s]) return SKY_DE[s];
+  if (/storm|thunder/i.test(s)) return 'Gewitter';
+  if (/heavy rain/i.test(s)) return 'Starker Regen';
+  if (/light rain/i.test(s)) return 'Leichter Regen';
+  if (/drizzle/i.test(s)) return 'Niesel';
+  if (/rain/i.test(s)) return 'Regen';
+  return s;
+}
+const WIND_DIR = ['N', 'NO', 'O', 'SO', 'S', 'SW', 'W', 'NW'];
+const WX_PATH = {
+  sun: '<circle cx="12" cy="12" r="4.5" stroke="#FFB020"/><path stroke="#FFB020" d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8"/>',
+  part: '<path stroke="#FFB020" d="M8 3v1.5M3 8h1.5M4.5 4.5l1 1M11.5 4.5l-1 1"/><circle cx="8" cy="8" r="2.6" stroke="#FFB020"/><path stroke="#C9C7C1" d="M8 20a3.5 3.5 0 0 1-.5-6.96A5.5 5.5 0 0 1 18 12a4 4 0 0 1-.5 8z"/>',
+  cloud: '<path stroke="#C9C7C1" d="M7 18a4 4 0 0 1-.6-7.96A6 6 0 0 1 18 9a4.5 4.5 0 0 1-.5 9z"/>',
+  rain: '<path stroke="#C9C7C1" d="M7 15a4 4 0 0 1-.6-7.96A6 6 0 0 1 18 6a4.5 4.5 0 0 1-.5 9z"/><path stroke="#6E9FDB" d="M8 18l-1 3M12 18l-1 3M16 18l-1 3"/>',
+};
+function wxIcon(sky, size) {
+  const k = /rain|drizzle|storm|thunder/i.test(sky || '') ? 'rain' : /clear/i.test(sky || '') ? 'sun' : /light|partial/i.test(sky || '') ? 'part' : 'cloud';
+  return `<svg aria-hidden="true" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${WX_PATH[k]}</svg>`;
+}
+function trackOf(w) { return w.wetAvg == null ? '–' : w.wetAvg >= 50 ? 'Strecke nass' : w.wetAvg >= 10 ? 'Strecke feucht' : 'Strecke trocken'; }
+const deg = v => (v == null ? '–' : Math.round(v) + '°');
 const dec = (v, d) => Math.abs(v).toFixed(d).replace('.', ',');
 // Δ s/Lap = unsere Ø minus ihre Ø: negativ = wir sind schneller.
 const fmtDelta = d => d == null ? '–' : Math.abs(d) < 0.005 ? '±0,00' : (d < 0 ? '−' : '+') + dec(d, 2);
@@ -480,6 +521,7 @@ function renderToolbox() {
   const T = S.toolbox;
   if (ui.tool === 'gap') return renderTbGap(T);
   if (ui.tool === 'stops') return renderTbStops(T);
+  if (ui.tool === 'wx') return renderTbWx();
   const us = T && T.cars.find(c => c.us);
   let gapVal = '–', gapInk = 'var(--muted)', stopVal = '–', stopInk = 'var(--muted)';
   if (us) {
@@ -492,7 +534,56 @@ function renderToolbox() {
     }
   }
   const tile = (id, icon, name, val, ink) => `<button type="button" class="tbtool" data-act="tool" data-tool="${id}">${icon}<span style="font-size:13px;font-weight:600">${name}</span><span class="mono" style="font-size:11px;color:${ink}">${esc(val)}</span></button>`;
-  return `<div class="tbgrid">${tile('gap', TB_ICON.gap, 'Aufholen', gapVal, gapInk)}${tile('stops', TB_ICON.stops, 'Stopps offen', stopVal, stopInk)}<div class="tbslot"></div><div class="tbslot"></div></div>`;
+  return `<div class="tbgrid">${tile('gap', TB_ICON.gap, 'Aufholen', gapVal, gapInk)}${tile('stops', TB_ICON.stops, 'Stopps offen', stopVal, stopInk)}${tile('wx', TB_ICON.wx, 'Wetter', S.weather ? `${deg(S.weather.air)} · ${deg(S.weather.track)} · ${S.weather.rain >= 5 ? 'Regen' : (S.weather.wetAvg ?? 0) >= 10 ? 'feucht' : 'trocken'}` : '–', S.weather ? 'var(--text)' : 'var(--muted)')}<div class="tbslot"></div></div>`;
+}
+// Cuts-Wert für Kachel und Seite: Cut-Punkte von erlaubt (LMU), sonst Anzahl ungültiger Laps.
+function cutValue(C) {
+  if (!C) return { text: '–', of: null, ink: 'var(--text)', points: false };
+  const nf = x => (Math.round(x * 100) / 100).toString().replace('.', ',');
+  if (C.points != null) {
+    const ink = C.allowed != null ? (C.points >= C.allowed ? 'var(--red)' : C.points >= C.allowed - 1 ? 'var(--amber)' : 'var(--text)') : 'var(--text)';
+    return { text: nf(C.points), of: C.allowed != null ? nf(C.allowed) : null, ink, points: true };
+  }
+  return { text: (C.complete ? '' : '≥') + C.count, of: null, ink: 'var(--text)', points: false };
+}
+function renderCuts() {
+  const C = S.cuts;
+  const head = `<div style="display:flex;align-items:center;gap:10px"><button type="button" class="btn" data-act="cuts" aria-label="Zurück zu Jetzt" style="width:40px;min-height:40px;padding:0">${TB_ICON.back}</button><div style="flex:1;font-family:'Rajdhani',sans-serif;font-size:19px;font-weight:700">Cuts</div></div>`;
+  if (!C) return `<div class="tbwrap">${head}${tbEmpty()}</div>`;
+  const v = cutValue(C);
+  const pts = v.points ? `<div class="tile"><div class="lbl">Cut-Punkte</div><div class="mono" style="font-size:22px;font-weight:700;color:${v.ink}">${v.text}${v.of != null ? `<small style="font-size:13px;color:var(--muted)"> / ${v.of}</small>` : ''}</div>${C.allowed ? `<div class="ptsbar">${Array.from({ length: Math.ceil(C.allowed) }, (_, k) => `<i style="background:${k < Math.floor(C.points) ? v.ink : 'var(--line)'}"></i>`).join('')}</div>` : ''}</div>` : '';
+  const bad = `<div class="tile"><div class="lbl">Laps ungültig</div><div class="mono" style="font-size:22px;font-weight:700">${C.complete ? '' : '≥'}${C.count}</div></div>`;
+  const top = v.points ? `<div class="grid2" style="gap:6px">${pts}${bad}</div>` : bad;
+  const openList = C.openList || [];
+  const pen = openList.length ? openList.map(p => `<div class="penopen"><span style="flex:1">${esc(p.kind)} offen</span><span class="mono">${p.seconds ? p.seconds + ' s' : ''}</span></div>`).join('')
+    : C.open ? `<div class="penopen"><span style="flex:1">${C.open === 1 ? 'Strafe offen' : C.open + ' Strafen offen'}</span></div>` : '';
+  const drivers = C.byDriver.length ? `<div class="tile"><div class="lbl" style="margin-bottom:6px">Je Fahrer</div>${C.byDriver.map(d => `<div style="display:flex;justify-content:space-between;font-size:13px;padding:2px 0"><span>${esc(d.name)}</span><span class="mono">${d.n}</span></div>`).join('')}</div>` : '';
+  const served = C.served.length ? `<div class="tile"><div class="lbl" style="margin-bottom:6px">Abgesessen</div>${C.served.map(p => `<div style="display:flex;justify-content:space-between;font-size:13px;padding:2px 0"><span>${esc(p.body)}</span><span class="mono" style="color:var(--muted)">${p.lap != null ? 'L ' + p.lap : ''}</span></div>`).join('')}</div>` : '';
+  const laps = `<div class="tile"><div class="lbl" style="margin-bottom:6px">Ungültige Laps</div>${C.laps.length ? C.laps.map(l => `<div style="display:grid;grid-template-columns:48px 1fr auto 40px;gap:8px;font-size:13px;padding:3px 0"><span class="mono" style="color:var(--muted)">L ${l.lap}</span><span>${esc(l.driver || '–')}</span><span class="mono" style="text-decoration:line-through;color:var(--muted)">${lapT(l.time)}</span><span class="mono" style="color:var(--muted);text-align:right">S${l.stint ?? '–'}</span></div>`).join('') : '<div style="font-size:13px;color:var(--muted)">Keine</div>'}</div>`;
+  return `<div class="tbwrap">${head}${top}${pen}${drivers}${served}${laps}</div>`;
+}
+function renderTbWx() {
+  const w = S.weather;
+  if (!w) return `<div class="tbwrap">${tbHead('Wetter')}${tbEmpty()}</div>`;
+  const tile = (lbl, val, sub, ink) => `<div class="tile"><div class="lbl">${lbl}</div><div class="mono" style="font-size:22px;font-weight:700;color:${ink || 'var(--text)'}">${val}</div>${sub ? `<div class="sub">${sub}</div>` : ''}</div>`;
+  // Himmel: bei Regen laut LMU-Messung, sonst der laufende Vorhersage-Abschnitt.
+  const skyTxt = w.rain >= 5 || !w.sky ? skyOf(w) : skyDe(w.sky);
+  const icon = w.rain >= 5 ? wxIcon('rain', 40) : w.sky ? wxIcon(w.sky, 40) : TB_ICON.wx;
+  const F = S.forecast;
+  const fcLbl = ['Start', '25 %', '50 %', '75 %', 'Ende'];
+  const fc = F && F.length ? `<div class="lbl" style="display:flex;justify-content:space-between"><span>Vorhersage</span><span>Regen</span></div>
+    <div class="fcrow">${F.map((n, i) => `<div class="fccol ${n.past ? 'past' : ''} ${n.now ? 'now' : ''}">
+      <span class="mono fct">${n.now ? 'jetzt' : n.clock != null ? hhmm(n.clock) : fcLbl[i]}</span>${wxIcon(n.sky, 24)}
+      <span class="mono" style="font-size:13px;font-weight:700">${deg(n.temp)}</span>
+      <span class="mono" style="font-size:11.5px;font-weight:700;color:${n.rain >= 40 ? 'var(--blue)' : 'var(--muted)'}">${n.rain != null ? n.rain + ' %' : '–'}</span></div>`).join('')}</div>` : '';
+  const windTxt = w.windKph != null ? `${String(Math.round(w.windKph)).replace('.', ',')} km/h${w.windDir != null && WIND_DIR[w.windDir] ? ' · ' + WIND_DIR[w.windDir] : ''}` : '–';
+  return `<div class="tbwrap">${tbHead('Wetter')}
+    <div class="tile" style="display:flex;align-items:center;gap:12px;padding:10px 12px">${icon}<div style="flex:1"><div style="font-size:15px;font-weight:700">${esc(skyTxt)}</div><div style="font-size:12px;color:var(--muted)">${trackOf(w)}</div></div></div>
+    <div class="grid2" style="gap:6px">${tile('Luft', deg(w.air))}${tile('Strecke', deg(w.track), null, 'var(--amber)')}</div>
+    <div class="grid2" style="gap:6px">${tile('Regen', w.rain != null ? w.rain + ' %' : '–', null, w.rain >= 5 ? 'var(--blue)' : 'var(--text)')}${tile('Nässe', w.wetAvg != null ? w.wetAvg + ' %' : '–', w.wetMax != null && w.wetMax !== w.wetAvg ? `max ${w.wetMax} %` : '', (w.wetAvg ?? 0) >= 10 ? 'var(--blue)' : 'var(--text)')}</div>
+    ${tile('Wind', windTxt)}
+    ${fc}
+  </div>`;
 }
 function tbHead(name) {
   return `<div style="display:flex;align-items:center;gap:10px"><button type="button" class="btn" data-act="tool" data-tool="" aria-label="Zurück zur Toolbox" style="width:40px;min-height:40px;padding:0">${TB_ICON.back}</button><div style="flex:1;font-family:'Rajdhani',sans-serif;font-size:19px;font-weight:700">${name}</div></div>`;
@@ -612,12 +703,13 @@ async function newIncident() {
 $root.addEventListener('click', async e => {
   const t = e.target.closest('[data-act],[data-tab]');
   if (!t || t.disabled) return;
-  if (t.dataset.tab) { ui.showFinish = false; ui.tab = t.dataset.tab; ui.fix = null; ui.incMenu = false; cmd('openStint', { id: ui.tab === 'plan' ? ui.open : null }); return render(); }
+  if (t.dataset.tab) { ui.showFinish = false; ui.cuts = false; ui.tab = t.dataset.tab; ui.fix = null; ui.incMenu = false; cmd('openStint', { id: ui.tab === 'plan' ? ui.open : null }); return render(); }
   const a = t.dataset.act, id = t.dataset.id;
   const st = id ? (S.stints || []).find(s => s.id === id) : null;
   switch (a) {
     case 'collapse': ui.collapsed = !ui.collapsed; break;
     case 'tool': ui.tool = t.dataset.tool || null; break;
+    case 'cuts': ui.cuts = !ui.cuts; break;
     case 'tbwin': ui.tbWin = t.dataset.win; break;
     case 'finish': ui.showFinish = !ui.showFinish; break;
     case 'closefinish': ui.showFinish = false; break;

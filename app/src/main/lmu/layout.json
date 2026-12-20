@@ -3,6 +3,9 @@
  "scoringInfo": 1632,
  "vehScoring": 2192,
  "vehScoringSize": 584,
+ "scoringStreamSize": 2184,
+ "scoringStream": 62928,
+ "scoringStreamMax": 65536,
  "telemetry": 128464,
  "activeVehicles": 128464,
  "playerVehicleIdx": 128465,
@@ -48,6 +51,34 @@
    "str",
    32
   ],
+  "mDarkCloud": [
+   212,
+   "c_double"
+  ],
+  "mRaining": [
+   220,
+   "c_double"
+  ],
+  "mAmbientTemp": [
+   228,
+   "c_double"
+  ],
+  "mTrackTemp": [
+   236,
+   "c_double"
+  ],
+  "mWind": [
+   244,
+   "vec3"
+  ],
+  "mMinPathWetness": [
+   268,
+   "c_double"
+  ],
+  "mMaxPathWetness": [
+   276,
+   "c_double"
+  ],
   "mGameMode": [
    284,
    "c_ubyte"
@@ -57,9 +88,25 @@
    "str",
    32
   ],
+  "mAvgPathWetness": [
+   332,
+   "c_double"
+  ],
   "mSessionTimeRemaining": [
    340,
    "c_float"
+  ],
+  "mCloudCoverage": [
+   350,
+   "c_ubyte"
+  ],
+  "mTrackLimitsStepsPerPenalty": [
+   351,
+   "c_ubyte"
+  ],
+  "mTrackLimitsStepsPerPoint": [
+   352,
+   "c_ubyte"
   ]
  },
  "VS": {
@@ -305,6 +352,10 @@
   "mLapInvalidated": [
    745,
    "c_bool"
+  ],
+  "mTrackLimitsSteps": [
+   767,
+   "c_ubyte"
   ],
   "mVirtualEnergy": [
    776,

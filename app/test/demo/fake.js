@@ -11,7 +11,7 @@
     races: [{ teamId: 't1', teamName: 'Team 1', car: 'BMW M4 GT3', eventName: '6h Watkins Glen', start, end: start + 6 * 3600e3, running: true }],
     team: { id: 't1', name: 'Team 1', car_number: '23', est_lap_time_seconds: 106.4, pit_delta_seconds: 50 },
     event: { name: '6h Watkins Glen', track: 'Watkins Glen', tyre_sets: 12 },
-    stints, members, starts, stintIdx: 3, lapsInStint: 12.4,
+    stints, members, starts, stintIdx: 3, lapsInStint: 12.4, consumption: { ve: { avg: 2.84, last: 2.91, n: 5 }, fuel: { avg: 2.31, last: 2.27, n: 5 }, fuelUnit: 'L' }, weather: { air: 22, track: 31.4, rain: 0, cloud: 30, wetAvg: 0, wetMin: 0, wetMax: 0, wind: 0, windKph: 11.5, windDir: 7, sky: 'Light Clouds' }, forecast: [['Clear', 23, 0, -1.2], ['Light Clouds', 22, 10, 0.3], ['Mostly Cloudy', 21, 20, 1.5], ['Light Rain', 19, 60, 2.7], ['Overcast', 18, 30, 3.9]].map(([sky, temp, rain, h], i) => ({ at: i / 4, sky, temp, rain, humidity: 55, windKph: 11.5, windDir: 7, clock: Date.now() + h * 3600e3, now: i === 1, past: i === 0 })), cuts: { count: 4, complete: true, allowed: 5, points: 2, openList: [], open: 0, byDriver: [{ name: 'Alex', n: 2 }, { name: 'Dana', n: 1 }, { name: 'Chris', n: 1 }], served: [{ lap: 61, body: 'Stop-and-Go · 10,4 s' }], laps: [{ lap: 91, driver: 'Alex', time: 107.412, stint: 4 }, { lap: 77, driver: 'Alex', time: 108.03, stint: 3 }, { lap: 52, driver: 'Dana', time: 107.9, stint: 2 }, { lap: 18, driver: 'Chris', time: 109.2, stint: 1 }] },
     status: 'ok',
     live: { slot: 14, carNumber: '23', driver: 'Alex', vehicle: 'BMW M4 GT3', carClass: 'GT3', driving: false, pitState: 'none', laps: 94, lastLap: 107.381, bestLap: 106.802, avgLap: 107.9, classPosition: 3, startClassPosition: 6, damagePct: 19, fuel: 45, stops: 3, ve: 52, veLapsLeft: 19.4, fuelLapsLeft: 21.7, forcedLeft: 16.3, vePerLap: 2.84, fuelPerLap: 2.31, timeRemaining: 3 * 3600 + 42 * 60 + 18 },
     driverData: { at: now - 2000, fuel: 61, ve: 52, tyres: [['fl', 78, 88], ['fr', 64, 99], ['rl', 83, 84], ['rr', 81, 72]].map(([pos, wear, temp]) => ({ pos, wear, temp, compound: 'Medium' })), damage: {} },
@@ -54,6 +54,8 @@
       10: { n: 10, from: 84, to: 93, ourAvg: 107.66, cars: pc([0.28, -0.35, null, 0.02, -0.21, 0.75]) },
       stint: { n: 15, from: 79, to: 93, ourAvg: 107.69, cars: pc([0.25, -0.3, null, 0.04, -0.2, 0.7]) } } };
     if (new URLSearchParams(location.search).get('toolbox') === 'leer') state.toolbox = null;
+    if (new URLSearchParams(location.search).get('laps') === 'geschaetzt') state.lapsGuess = true;
+    if (new URLSearchParams(location.search).get('cuts') === 'limit') state.cuts = Object.assign({}, state.cuts, { count: 5, points: 5, allowed: 5, open: 1, openList: [{ kind: 'Stop-and-Go', seconds: 10, reason: 'Track Limits', lap: 118 }] });
   }
   let cb = null;
   window.spotter = {

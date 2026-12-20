@@ -7,3 +7,5 @@ machbarkeitstest/*
 !machbarkeitstest/lmu_struct.py
 !machbarkeitstest/simulator.py
 !machbarkeitstest/sim_training.py
+lmu-mitschnitt/
+lmu-swagger/

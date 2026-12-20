@@ -109,7 +109,13 @@ function parse(buf) {
     }
     return null;
   };
-  return { info: si, vehicles, activeVehicles: active, playerHasVehicle, player, windowed, remoteDents };
+  // Ergebnis-Textstrom (XML-Zeilen zu Strafen, Track Limits, Kontakten), gleitendes Fenster.
+  let stream = '';
+  if (L.scoringStream) {
+    const len = Number(buf.readBigUInt64LE(L.scoringStreamSize));
+    if (len > 0) stream = buf.subarray(L.scoringStream, L.scoringStream + Math.min(len, L.scoringStreamMax)).toString('utf8').replace(/\0+$/, '');
+  }
+  return { info: si, vehicles, activeVehicles: active, playerHasVehicle, player, windowed, remoteDents, stream };
 }
 
 // Schneller Weg fürs Training: nur Sitzung, eigener Scoring-Eintrag und eigene Telemetrie.

@@ -18,6 +18,17 @@ function sameName(a, b) {
   return tx[0] === ty[0] && tx[tx.length - 1] === ty[ty.length - 1];
 }
 
+// Wetter jetzt aus der Sitzung (Shared Memory, für alle PCs gleich). Temperaturen in °C, Anteile 0–1, Wind in m/s.
+function weatherOf(si) {
+  if (si.mAmbientTemp == null || !isFinite(si.mAmbientTemp)) return null;
+  const r1 = x => (isFinite(x) ? Math.round(x * 10) / 10 : null);
+  const pct = x => (isFinite(x) ? Math.round(Math.max(0, Math.min(1, x)) * 100) : null);
+  const w = si.mWind || {};
+  const wind = isFinite(w.x) ? Math.hypot(w.x || 0, w.y || 0, w.z || 0) : null;
+  return { air: r1(si.mAmbientTemp), track: r1(si.mTrackTemp), rain: pct(si.mRaining), cloud: pct(si.mDarkCloud),
+    wetAvg: pct(si.mAvgPathWetness), wetMin: pct(si.mMinPathWetness), wetMax: pct(si.mMaxPathWetness), wind: r1(wind) };
+}
+
 // Teamauto finden. Reihenfolge: bestätigter Slot -> Fahrer-App-Slot -> Startnummer -> Namen.
 // LMU-Mischungsnamen auf Pitwall-Namen (Soft/Medium/Hard/Wet) bringen.
 function compound(name) {
@@ -203,9 +214,13 @@ class Tracker {
       ve: st.veFraction != null ? Math.round(st.veFraction * 1000) / 10 : (tel ? Math.round(tel.mVirtualEnergy * 1000) / 10 : null),
       timeRemaining: data.info.mSessionTimeRemaining > 0 ? data.info.mSessionTimeRemaining : Math.max(0, data.info.mEndET - et),
       track: data.info.mTrackName, session: data.info.mSession, phase: data.info.mGamePhase,
-      focus: standings.find(s => s.hasFocus)?.slotId ?? null, penalties: st.penalties ?? null,
+      focus: standings.find(s => s.hasFocus)?.slotId ?? null, penalties: st.penalties ?? (car.mNumPenalties >= 0 ? car.mNumPenalties : null),
       // Zielstatus des Teamautos: 0 fährt noch, 1 im Ziel, 2 DNF, 3 DQ. place = Platz gesamt.
       finish: car.mFinishStatus || 0, place: car.mPlace || null,
+      // Erlaubte Cut-Punkte (Sitzungsregel): Schritte bis zur Strafe / Schritte pro Punkt.
+      cutsAllowed: data.info.mTrackLimitsStepsPerPoint > 0 && data.info.mTrackLimitsStepsPerPenalty > 0
+        ? Math.round(data.info.mTrackLimitsStepsPerPenalty / data.info.mTrackLimitsStepsPerPoint * 100) / 100 : null,
+      weather: weatherOf(data.info),
     };
     // Anteil der laufenden Lap (aus Zeit seit Lap-Start / Ø-Lap), für Lap-Angaben mit Nachkommastelle.
     const ref = live.avgLap || live.lastLap;
@@ -224,6 +239,8 @@ class Tracker {
       }));
       live.damage = damageOf(tel.mDentSeverity);
       live.damagePct = damagePct(tel.mDentSeverity);
+      // Cut-Punkte nur am Fahrer-PC (Telemetrie): Schritte / Schritte pro Punkt.
+      if (data.info.mTrackLimitsStepsPerPoint > 0 && tel.mTrackLimitsSteps != null) live.cutPoints = Math.round(tel.mTrackLimitsSteps / data.info.mTrackLimitsStepsPerPoint * 100) / 100;
     } else {
       // Zuschauer/Spotter: Tankstand in % (Scoring, 0–255) und Schaden liefert LMU auch für fremde Autos echt.
       if (car.mFuelFraction > 0) live.fuel = Math.round(car.mFuelFraction / 255 * 1000) / 10;

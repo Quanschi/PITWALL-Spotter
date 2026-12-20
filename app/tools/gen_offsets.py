@@ -24,12 +24,14 @@ VS = ["mID","mDriverName","mVehicleName","mTotalLaps","mFinishStatus","mBestLapT
       "mUnderYellow","mInGarageStall","mFuelFraction","mLapDist",
       "mSector","mLastSector1","mLastSector2","mCurSector1","mCurSector2","mBestSector1","mBestSector2","mLocalVel"]
 SI = ["mTrackName","mSession","mCurrentET","mEndET","mNumVehicles","mGamePhase","mInRealtime",
-      "mPlayerName","mGameMode","mSessionTimeRemaining","mServerName"]
+      "mPlayerName","mGameMode","mSessionTimeRemaining","mServerName",
+      "mDarkCloud","mRaining","mAmbientTemp","mTrackTemp","mWind","mMinPathWetness","mMaxPathWetness","mAvgPathWetness",
+      "mCloudCoverage","mTrackLimitsStepsPerPenalty","mTrackLimitsStepsPerPoint"]
 TI = ["mID","mLapNumber","mFuel","mFuelCapacity","mDentSeverity","mLastImpactET","mLastImpactMagnitude",
       "mFrontTireCompoundName","mRearTireCompoundName","mVirtualEnergy","mBatteryChargeFraction",
       "mOverheating","mDetached","mScheduledStops","mVehicleName","mWheel",
       "mElapsedTime","mLapStartET","mPos","mLocalVel","mGear","mEngineRPM",
-      "mUnfilteredThrottle","mUnfilteredBrake","mUnfilteredSteering","mLapInvalidated","mCurrentSector","mTrackName"]
+      "mUnfilteredThrottle","mUnfilteredBrake","mUnfilteredSteering","mLapInvalidated","mCurrentSector","mTrackName","mTrackLimitsSteps"]
 TW = ["mPressure","mTemperature","mWear","mFlat","mDetached","mTireCarcassTemperature","mCompoundIndex","mOptimalTemp"]
 
 L = S.LMUData
@@ -38,6 +40,9 @@ layout = {
   "scoringInfo": L.scoring.offset + S.ScoringData.scoringInfo.offset,
   "vehScoring": L.scoring.offset + S.ScoringData.vehScoringInfo.offset,
   "vehScoringSize": C.sizeof(S.VehicleScoring),
+  "scoringStreamSize": L.scoring.offset + S.ScoringData.scoringStreamSize.offset,
+  "scoringStream": L.scoring.offset + S.ScoringData.scoringStream.offset,
+  "scoringStreamMax": S.ScoringData.scoringStream.size,
   "telemetry": L.telemetry.offset,
   "activeVehicles": L.telemetry.offset + S.TelemetryData.activeVehicles.offset,
   "playerVehicleIdx": L.telemetry.offset + S.TelemetryData.playerVehicleIdx.offset,

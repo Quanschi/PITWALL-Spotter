@@ -6,9 +6,10 @@ const { Training, sessionKind } = require('./training');
 const rest = require('./lmu/rest');
 const { Tracker } = require('./detect');
 const { Toolbox } = require('./toolbox');
+const { PenaltyLog } = require('./penalties');
 const P = require('./plan');
 
-const READ_MS = 200, REST_MS = 5000, DRIVER_SEND_MS = 5000, FAST_MS = 4;
+const READ_MS = 200, REST_MS = 5000, FORECAST_MS = 30000, DRIVER_SEND_MS = 5000, FAST_MS = 4;
 
 class Engine {
   constructor({ sync, settings, memName = 'LMU_Data', trainingDir = null, onState = () => {}, log = () => {} }) {
@@ -16,10 +17,13 @@ class Engine {
     this.sm = new SharedMemory(memName);
     this.tracker = new Tracker({ cleanLaps: settings.get('replanCleanLaps') });
     this.rest = null; this.restAt = 0; this.restOk = false;
+    this.fc = null; this.fcAt = 0; this.sessTime = null;
     this.result = { status: 'no_lmu', events: [] };
     this.feed = [];            // „Erkannt“-Liste fürs Overlay
     this.finish = null;        // Zusammenfassung nach dem Zieleinlauf
     this.toolbox = new Toolbox(); // Aufholen / Stopps offen, nur lokal
+    this.penLog = new PenaltyLog(); // Strafen/Cut-Punkte des Teamautos aus dem LMU-Textstrom, nur im Speicher
+    this.penTeam = null;
     this.lapsAtStintStart = null; this.stintIdx = null;
     this.hint = null; this.ignoredAt = null; this.lastDriverSend = 0; this.lastSent = {};
     this.windowed = null; this.timer = null; this.fast = null;
@@ -67,14 +71,25 @@ class Engine {
       this.restAt = now;
       rest.poll().then(r => { this.rest = r; this.restOk = r.ok; }).catch(() => { this.restOk = false; });
     }
+    if (now - this.fcAt > FORECAST_MS && this.settings.get('useRest') !== false) {
+      this.fcAt = now;
+      rest.forecast().then(f => { this.fc = f; }).catch(() => { this.fc = null; });
+    }
     const buf = this.sm.snapshot();
     const data = buf ? parse(buf) : null;
     if (data) this.windowed = data.windowed;
+    this.sessTime = data ? { session: data.info.mSession, et: data.info.mCurrentET, end: data.info.mEndET } : null;
     this.sessionKind = data && data.vehicles.length ? sessionKind(data.info.mSession) : null;
     const pi = data ? data.vehicles.findIndex(v => v.mIsPlayer) : -1;
     this.scoringIdx = pi >= 0 ? pi : null;
     this.result = this.tracker.update(data, this.rest, this.cfg(), now);
     if (data) this.toolbox.update(data, this.rest);
+    if (data && this.result.status === 'ok' && this.result.live) {
+      const tid = this.sync.team?.id || null;
+      if (tid !== this.penTeam) { this.penLog.reset(); this.penTeam = tid; }
+      try { this.penLog.feed(data.stream, { id: this.result.live.slot, driver: this.result.live.driver }, this.result.live.laps); }
+      catch (e) { if (!this.penErr) { this.penErr = true; this.log('strafen', e.message); } }
+    }
     if (this.result.status !== this.lastStatus) { this.lastStatus = this.result.status; this.log('status', this.result.status, data ? data.info.mTrackName + ' · ' + data.vehicles.length + ' Autos' : 'kein LMU'); }
     // Nach Pitwall geschrieben wird nur im Rennen – Training und Quali ändern den Stintplan nicht.
     if (this.result.status === 'ok' && this.sessionKind === 'quali') this.checkQualiEnd(data, now);
@@ -171,6 +186,7 @@ class Engine {
   // Laps beim Start des laufenden Stints, wenn die App mitten im Rennen startet:
   // Stint 1 beginnt bei 0; sonst Summe der von der App erfassten Laps davor, sonst aus der Zeit geschätzt.
   resumeLapsAtStart(live, idx, list) {
+    this.resumeGuess = false;
     if (idx == null || !live.laps) return live.laps || 0;
     if (idx === 0) return 0;
     // Am genauesten: die erfassten Laps aller Stints davor.
@@ -187,10 +203,26 @@ class Engine {
       const first = Math.min(...mine);
       if (rec.some(l => l.lap === first - 1 && l.stint_position === idx)) return first - 1;
     }
+    // Ab hier nur noch geschätzt: Anzeige mit „~“, nichts davon wird in Pitwall eingetragen.
+    this.resumeGuess = true;
+    // Aus VE/Sprit: seit dem Nachfüllen verbraucht ÷ Verbrauch pro Lap (unabhängig davon, wann gestoppt wurde).
+    if (!live.inPits) { const s = this.energyStart(live); if (s != null) return s; }
     const team = this.sync.team, lap = live.avgLap || live.lastLap || team?.est_lap_time_seconds;
     const start = team?.raceStart ? P.stintStarts(team.raceStart, list)[idx] : null;
     if (start != null && lap > 0) return Math.max(0, live.laps - Math.max(0, Math.floor((Date.now() - start) / 1000 / lap)));
     return live.laps;
+  }
+
+  // Stintbeginn aus der verbrauchten Energie: (100 % − jetzt) ÷ Verbrauch pro Lap. Setzt voraus, dass beim Stopp voll gemacht wurde.
+  energyStart(live) {
+    const team = this.sync.team || {}, e = this.energy(live);
+    const isFuel = team.resource_type === 'Fuel';
+    const cons = Number(team.consumption_per_lap) > 0 ? Number(team.consumption_per_lap) : null;
+    const vePer = this.perLap('ve', 2) ?? (!isFuel ? cons : null);
+    const fuelPer = this.perLap('fuel', 2) ?? (isFuel && cons && Number(team.tank_liters) > 0 ? cons / Number(team.tank_liters) * 100 : null);
+    const since = e.ve != null && vePer ? (100 - e.ve) / vePer : e.fuel != null && fuelPer ? (100 - e.fuel) / fuelPer : null;
+    if (since == null || !(since >= 0)) return null;
+    return Math.min(live.laps, Math.max(0, Math.round(live.laps + (live.lapFrac || 0) - since)));
   }
 
   // Die Stoppzahl allein reicht nicht: Wechselt dieser PC vom Fahrer zum Spotter (oder findet das Auto neu),
@@ -199,13 +231,109 @@ class Engine {
   currentStintIdx(live) {
     const list = this.stintsPlayable();
     if (!list.length) return null;
-    let idx = live.stops || 0;
+    // Stop-and-Go-Strafen zählen nicht als Stintwechsel (LMU zählt sie evtl. als Stopp mit).
+    let idx = Math.max(0, (live.stops || 0) - this.penaltyCount(live));
     const rec = (this.sync.laps || []).filter(l => l.lap <= live.laps && l.stint_position > 0);
     if (rec.length) idx = Math.max(idx, rec.reduce((a, l) => (l.lap > a.lap ? l : a)).stint_position - 1);
     const sameRace = this.stintIdx != null && live.laps + 1 >= (this.lapsAtStintStart ?? 0);
     if (this.stintIdx != null && !sameRace) this.minIdx = 0;
     if (sameRace) idx = Math.max(idx, this.stintIdx, this.minIdx || 0);
+    // Stopp läuft, ist aber noch nicht als echter Boxenstopp erkannt: im alten Stint bleiben.
+    if (this.pitFrom && !this.pitFrom.real) idx = Math.min(idx, this.pitFrom.idx);
     return Math.min(idx, list.length - 1);
+  }
+
+  // Cuts im Rennen: ungültige Laps (LMU schreibt keine Rundenzeit). Fehlen aufgezeichnete Laps, ist es eine Mindestzahl.
+  // Erlaubte Anzahl kennt die App (noch) nicht.
+  cutsInfo(live) {
+    const rec = (this.sync.laps || []).filter(l => l.lap <= live.laps);
+    const bad = rec.filter(l => l.valid === false).sort((a, b) => b.lap - a.lap);
+    const byDriver = {};
+    for (const l of bad) { const n = l.driver_name || '–'; byDriver[n] = (byDriver[n] || 0) + 1; }
+    const pen = this.penLog.view(live.penalties);
+    const fromLog = pen.served.map(p => ({ lap: p.servedLap ?? p.lap, body: [p.kind, p.seconds ? p.seconds + ' s' : null].filter(Boolean).join(' · ') }));
+    const fromInc = (this.sync.incidents || []).filter(i => i.kind === 'Stop-and-Go' && (i.lap == null || i.lap <= live.laps + 1))
+      .map(i => ({ lap: i.lap ?? null, body: i.body || 'Stop-and-Go' }));
+    // Abgesessen: aus dem LMU-Textstrom; erkannte Stop-and-Go aus Pitwall nur, wenn der Strom nichts dazu hat.
+    const served = fromLog.length ? fromLog : fromInc;
+    const d = this.sync.state().driverData || {};
+    const points = live.cutPoints ?? d.cutPoints ?? pen.points ?? null;
+    return { count: bad.length, complete: rec.length >= live.laps - 1, allowed: live.cutsAllowed ?? null, points, open: live.penalties ?? null,
+      openList: pen.open.map(p => ({ kind: p.kind, seconds: p.seconds, reason: p.reason, lap: p.lap })),
+      laps: bad.map(l => ({ lap: l.lap, driver: l.driver_name || null, time: l.lap_time ?? null, stint: l.stint_position ?? null })),
+      byDriver: Object.entries(byDriver).map(([name, n]) => ({ name, n })).sort((a, b) => b.n - a.n), served };
+  }
+
+  // Text für einen Strafen-Vorfall: Art, Sekunden, Grund aus dem LMU-Textstrom, sonst nur die Anzahl.
+  penaltyText(live) {
+    const p = this.penLog.view(live.penalties).open.slice(-1)[0];
+    if (!p) return `Offene Strafen: ${live.penalties}`;
+    return [p.kind, p.seconds ? `${p.seconds} s` : null, p.reason].filter(Boolean).join(' · ');
+  }
+
+  // Stop-and-Go-Strafen in diesem Rennen: als Vorfall gespeichert (auch von anderen Apps) oder hier erkannt.
+  penaltyCount(live) {
+    const laps = new Set((this.sync.incidents || []).filter(i => i.kind === 'Stop-and-Go' && (i.lap == null || i.lap <= live.laps + 1)).map(i => i.lap));
+    for (const l of this.penaltyLaps || []) if (l <= live.laps + 1) laps.add(l);
+    return laps.size;
+  }
+
+  energy(live) {
+    const d = this.sync.state().driverData || {};
+    return { ve: live.ve ?? d.ve ?? null, fuel: (live.driving ? live.fuel : d.fuel ?? live.fuel) ?? null };
+  }
+
+  // Echter Boxenstopp: VE oder Sprit nachgefüllt, Fahrer gewechselt oder neue Reifen. Sonst Stop-and-Go.
+  serviced(live, atOut) {
+    const f = this.pitFrom, e = this.energy(live);
+    if (f.driverIn && live.driver && String(f.driverIn).trim().toLowerCase() !== String(live.driver).trim().toLowerCase()) return true;
+    if (f.tires && Object.values(f.tires).some(Boolean)) return true;
+    const up = (a, b) => a != null && b != null && b - a >= 3;
+    if (up(f.veIn, e.ve) || up(f.fuelIn, e.fuel)) return true;
+    if (!atOut) return false;
+    // Nichts messbar (keine VE/Sprit-Werte): wie bisher als echten Stopp zählen.
+    if (e.ve == null && e.fuel == null) return true;
+    // Stand vor dem Stopp unbekannt: voll heißt nachgefüllt.
+    if (f.veIn == null && f.fuelIn == null) return (e.ve ?? 0) >= 95 || (e.fuel ?? 0) >= 95;
+    return false;
+  }
+
+  // Echter Stopp: nächster Stint, gezählte Laps und Standzeit eintragen.
+  async pitReal(list) {
+    const f = this.pitFrom;
+    f.real = true;
+    this.minIdx = Math.max(this.minIdx || 0, f.idx + 1);
+    const done = list[f.idx], next = list[f.idx + 1];
+    if (!this.sync.isWriter(done)) return;
+    if (done && f.laps > 0) {
+      // Gemessener Verbrauch pro Lap (VE in %, bei Sprit-Teams Liter) für Pitwall „Gemessen übernehmen“.
+      const cons = f.used != null && f.used > 0 && f.resLaps > 0 ? Math.round(f.used / f.resLaps * 100) / 100 : null;
+      // Echte Dauer des Stints (Start bis Ende des Stopps), damit sich die Uhrzeiten der folgenden Stints sofort verschieben.
+      const team = this.sync.team;
+      const start = team?.raceStart ? P.stintStarts(team.raceStart, list)[f.idx] : null;
+      const mins = start != null ? Math.round((Date.now() - start) / 60000) : null;
+      const dur = mins != null && mins >= 1 && mins <= 24 * 60 && mins !== done.duration_minutes ? { duration_minutes: mins } : {};
+      await this.sync.updateStint(done.id, { laps: f.laps, laps_by_app: true, ...dur, ...(cons != null ? { consumption_per_lap: cons } : {}) }, 'Laps');
+    }
+    if (next && f.seconds != null) await this.sync.updateStint(next.id, { pit_seconds: f.seconds, ...(f.tires ? { tires_actual: f.tires } : {}) }, 'Box');
+  }
+
+  // Raus aus der Boxengasse: echter Stopp, Stop-and-Go oder Durchfahrt.
+  async pitDone(list, live) {
+    const f = this.pitFrom;
+    if (!f.stopped && (live.stopsRaw ?? 0) > (f.stopsIn ?? Infinity)) f.stopped = true; // Stehen nicht erkannt, LMU hat aber gezählt
+    if (f.stopped && !f.real && this.serviced(live, true)) await this.pitReal(list);
+    if (!f.real) {
+      this.stintEnd = null;
+      if (f.stopped) {
+        const lap = f.lap ?? live.laps + 1;
+        (this.penaltyLaps || (this.penaltyLaps = [])).push(lap);
+        this.push({ type: 'stop_go', lap, seconds: f.seconds }, live);
+        if (this.sync.isWriter(list[f.idx])) this.sync.addIncident({ stint_id: list[f.idx]?.id || null, lap, driver_name: live.driver, source: 'app', occurred_at: new Date().toISOString(),
+          kind: 'Stop-and-Go', body: f.seconds != null ? `Stop-and-Go · ${f.seconds.toFixed(1).replace('.', ',')} s` : 'Stop-and-Go', damage: null });
+      }
+    }
+    this.pitFrom = null;
   }
 
   async handle({ live, events }) {
@@ -213,29 +341,58 @@ class Engine {
     // Stint beim Reinfahren merken: LMU zählt die Stopps schon während des Stopps hoch.
     // Die Einfahrrunde (die Runde, in der das Auto in die Boxengasse fährt) gehört noch zum alten Stint –
     // egal ob die Ziellinie vor oder hinter der Box liegt. Die Box-Anfrage zählt nicht: Sie kommt oft Runden vorher.
+    live.stopsRaw = live.stops || 0;
     if (events.some(e => e.type === 'pit_in') && !this.pitFrom && this.stintIdx != null) {
-      const endLap = live.laps + 1;
-      this.pitFrom = { idx: this.stintIdx, endLap, laps: Math.max(0, endLap - (this.lapsAtStintStart ?? live.laps)), used: this.resourceUsed(live), resLaps: live.laps - (this.resLapStart ?? live.laps), stopped: false };
+      const endLap = live.laps + 1, e = this.energy(live);
+      // Geschätzter Stintbeginn: keine Laps eintragen, lieber den Planwert stehen lassen.
+      this.pitFrom = { idx: this.stintIdx, endLap, laps: this.lapsGuess ? 0 : Math.max(0, endLap - (this.lapsAtStintStart ?? live.laps)), used: this.resourceUsed(live), resLaps: live.laps - (this.resLapStart ?? live.laps),
+        stopped: false, real: false, veIn: e.ve, fuelIn: e.fuel, driverIn: live.driver, stopsIn: live.stopsRaw };
       this.stintEnd = { idx: this.stintIdx, endLap };
     }
-    // Ein erkannter Stopp schaltet weiter, auch wenn die Stoppzahl gerade nicht stimmt.
-    if (this.pitFrom && events.some(e => e.type === 'pit_stop')) { this.pitFrom.stopped = true; this.minIdx = Math.max(this.minIdx || 0, this.pitFrom.idx + 1); }
+    const stopEv = events.find(e => e.type === 'pit_stop');
+    if (this.pitFrom && stopEv) Object.assign(this.pitFrom, { stopped: true, seconds: stopEv.seconds, tires: stopEv.tires || null, lap: stopEv.lap + 1 });
+    // Ein Stopp schaltet erst weiter, wenn er als echter Boxenstopp erkannt ist (auch wenn die Stoppzahl gerade nicht stimmt).
+    if (this.pitFrom && this.pitFrom.stopped && !this.pitFrom.real && this.serviced(live, false)) await this.pitReal(list);
+    if (this.pitFrom && events.some(e => e.type === 'pit_out')) await this.pitDone(list, live);
     const idx = this.currentStintIdx(live);
     if (idx !== this.stintIdx) {
       // Beim ersten Blick (App neu gestartet, z. B. nach einem Update) nicht bei 0 anfangen, sondern den laufenden Stint wiederfinden.
       const first = this.stintIdx == null;
-      if (first && live.inPits && idx > 0) {
+      // App startet in der Boxengasse: Ist der Stopp schon gezählt? LMU zählt ihn erst beim Stehen.
+      // Erkennbar an der zuletzt aufgezeichneten Lap: gehört sie zum Stint davor, läuft schon der neue Stint.
+      const lastRec = first && live.inPits ? (this.sync.laps || []).filter(l => l.lap <= live.laps && l.stint_position > 0).sort((x, y) => y.lap - x.lap)[0] : null;
+      const counted = lastRec ? lastRec.stint_position <= idx : null;
+      if (first && live.inPits && idx > 0 && counted !== false) {
         // App startet mitten im Stopp (z. B. Update): der Stint davor endet jetzt, beim Rausfahren wird er nachgetragen.
-        this.lapsAtStintStart = live.laps;
-        this.pitFrom = { idx: idx - 1, laps: Math.max(0, live.laps - this.resumeLapsAtStart(live, idx - 1, list)), used: null, resLaps: 0 };
+        this.lapsAtStintStart = live.laps; this.lapsGuess = !counted;
+        // Ohne Aufzeichnung ist unklar, ob der Stopp schon gezählt ist: dann nichts eintragen statt in den falschen Stint.
+        if (counted) {
+          const before = this.resumeLapsAtStart(live, idx - 1, list);
+          // Ob nachgefüllt wurde, ist hier nicht messbar: als echten Stopp zählen (LMU und Aufzeichnung sagen „neuer Stint“).
+          this.pitFrom = { idx: idx - 1, laps: this.resumeGuess ? 0 : Math.max(0, live.laps - before), used: null, resLaps: 0, stopped: true, real: false };
+          await this.pitReal(list);
+        }
+      } else if (first && live.inPits && counted === false) {
+        // App startet auf der Einfahrt, der Stopp kommt noch: wie „Box rein“ behandeln.
+        this.lapsAtStintStart = this.resumeLapsAtStart(live, idx, list); this.lapsGuess = this.resumeGuess;
+        const endLap = live.laps + 1, e = this.energy(live);
+        this.pitFrom = { idx, endLap, laps: this.lapsGuess ? 0 : Math.max(0, endLap - this.lapsAtStintStart), used: null, resLaps: 0, stopped: false, real: false,
+          veIn: e.ve, fuelIn: e.fuel, driverIn: live.driver, stopsIn: live.stopsRaw };
+        this.stintEnd = { idx, endLap };
       } else if (first || live.laps + 1 < (this.lapsAtStintStart ?? 0)) {
-        this.lapsAtStintStart = this.resumeLapsAtStart(live, idx, list);
+        this.lapsAtStintStart = this.resumeLapsAtStart(live, idx, list); this.lapsGuess = this.resumeGuess;
       } else {
-        // Neuer Stint beginnt nach der Einfahrrunde des alten.
-        this.lapsAtStintStart = this.stintEnd && this.stintEnd.idx === idx - 1 ? this.stintEnd.endLap : live.laps;
+        // Neuer Stint beginnt nach der Einfahrrunde des alten (selbst gesehen = genau).
+        const seen = this.stintEnd && this.stintEnd.idx === idx - 1;
+        this.lapsAtStintStart = seen ? this.stintEnd.endLap : live.laps; this.lapsGuess = !seen;
       }
       this.stintIdx = idx; this.resStart = null;
-    } else if (live.laps + 1 < (this.lapsAtStintStart ?? 0)) this.lapsAtStintStart = this.resumeLapsAtStart(live, idx, list);
+    } else if (live.laps + 1 < (this.lapsAtStintStart ?? 0)) { this.lapsAtStintStart = this.resumeLapsAtStart(live, idx, list); this.lapsGuess = this.resumeGuess; }
+    // Geschätzter Stintbeginn: nach jeder Lap mit dem dann besser gemessenen Verbrauch neu schätzen.
+    else if (this.lapsGuess && idx > 0 && !live.inPits && events.some(e => e.type === 'lap')) { const s = this.energyStart(live); if (s != null) this.lapsAtStintStart = s; }
+    // Echte Stopps: jeder Stint nach dem ersten beginnt mit einem. LMU meldet nach einem Wechsel Fahrer → Spotter teils 0 Stopps
+    // und zählt Stop-and-Go evtl. mit.
+    if (idx != null) live.stops = Math.max(Math.max(0, live.stopsRaw - this.penaltyCount(live)), idx);
     if (this.resStart == null && !live.inPits) { this.resStart = this.resource(live); this.resLapStart = live.laps; }
     const cur = idx != null ? list[idx] : null;
     const writer = this.sync.isWriter(cur);
@@ -251,28 +408,6 @@ class Engine {
 
     for (const ev of events) {
       this.push(ev, live);
-      // Stopp ohne erkannte Standzeit (App lief erst ab Mitte des Stopps): beim Rausfahren trotzdem eintragen.
-      const missed = ev.type === 'pit_out' && this.pitFrom && idx > this.pitFrom.idx;
-      // Durchfahrt (Strafe) ohne Stopp: kein Stintende.
-      if (ev.type === 'pit_out' && this.pitFrom && idx === this.pitFrom.idx && !this.pitFrom.stopped) { this.pitFrom = null; this.stintEnd = null; }
-      if (ev.type === 'pit_stop' || missed) {
-        const from = this.pitFrom || { idx: Math.max(0, (idx ?? 1) - 1), laps: 0 };
-        this.pitFrom = null;
-        if (!writer) continue;
-        const done = list[from.idx], next = list[from.idx + 1];
-        if (done && from.laps > 0) {
-          // Gemessener Verbrauch pro Lap (VE in %, bei Sprit-Teams Liter) für Pitwall „Gemessen übernehmen“.
-          const cons = from.used != null && from.used > 0 && from.resLaps > 0 ? Math.round(from.used / from.resLaps * 100) / 100 : null;
-          // Echte Dauer des Stints (Start bis Ende des Stopps), damit sich die Uhrzeiten der folgenden Stints sofort verschieben.
-          const team = this.sync.team;
-          const start = team?.raceStart ? P.stintStarts(team.raceStart, list)[from.idx] : null;
-          const mins = start != null ? Math.round((Date.now() - start) / 60000) : null;
-          const dur = mins != null && mins >= 1 && mins <= 24 * 60 && mins !== done.duration_minutes ? { duration_minutes: mins } : {};
-          await this.sync.updateStint(done.id, { laps: from.laps, laps_by_app: true, ...dur, ...(cons != null ? { consumption_per_lap: cons } : {}) }, 'Laps');
-        }
-        if (next && ev.type === 'pit_stop') await this.sync.updateStint(next.id, { pit_seconds: ev.seconds, ...(ev.tires ? { tires_actual: ev.tires } : {}) }, 'Box');
-        if (ev.type === 'pit_stop') continue;
-      }
       if (!writer) continue;
       if (ev.type === 'lap') {
         const d = this.sync.state().driverData || {};
@@ -308,7 +443,7 @@ class Engine {
     // Fahrer-PC: alle 5 s Sprit, VE, Reifen, Schaden an die Spotter.
     if (live.driving && Date.now() - this.lastDriverSend > DRIVER_SEND_MS) {
       this.lastDriverSend = Date.now();
-      const payload = { slot: live.slot, fuel: live.fuel, fuelLiters: live.fuelLiters, ve: live.ve, tyres: live.tyres, damage: live.damage, damagePct: live.damagePct };
+      const payload = { slot: live.slot, fuel: live.fuel, fuelLiters: live.fuelLiters, ve: live.ve, tyres: live.tyres, damage: live.damage, damagePct: live.damagePct, cutPoints: live.cutPoints ?? null };
       const changed = Object.fromEntries(Object.entries(payload).filter(([k, v]) => JSON.stringify(v) !== JSON.stringify(this.lastSent[k])));
       this.lastSent = payload;
       this.sync.sendDriver({ ...changed, slot: live.slot });
@@ -327,16 +462,58 @@ class Engine {
 
   // Verbrauch pro Lap aus den aufgezeichneten Laps des laufenden Stints (letzte 5, ohne Box-Laps und Nachtanken).
   perLap(key, min = 1) {
+    const last = this.usedPerLap(key).slice(-5).map(x => x.used);
+    return last.length >= min ? last.reduce((x, y) => x + y, 0) / last.length : null;
+  }
+  usedPerLap(key) {
     const rows = (this.sync.laps || []).filter(l => l.lap > (this.lapsAtStintStart ?? 0) && l[key] != null).sort((a, b) => a.lap - b.lap);
     const d = [];
     for (let i = 1; i < rows.length; i++) {
       const a = rows[i - 1], b = rows[i];
       if (b.lap !== a.lap + 1 || a.pit || b.pit) continue;
       const used = Number(a[key]) - Number(b[key]);
-      if (used > 0 && used < 25) d.push(used);
+      if (used > 0 && used < 25) d.push({ lap: b.lap, used });
     }
-    const last = d.slice(-5);
-    return last.length >= min ? last.reduce((x, y) => x + y, 0) / last.length : null;
+    return d;
+  }
+
+  // Vorhersage der laufenden Sitzungsart. Zeitpunkt je Knoten = Anteil der Sitzungsdauer (nur bei Zeitrennen).
+  forecastView(now) {
+    const t = this.sessTime;
+    if (!this.fc || !t) return null;
+    const kind = sessionKind(t.session);
+    const nodes = this.fc[kind === 'race' ? 'RACE' : kind === 'quali' ? 'QUALIFY' : 'PRACTICE'];
+    if (!nodes) return null;
+    const timed = t.end > 0 && t.end < 7 * 86400 && t.et >= 0 && t.et <= t.end + 600;
+    const prog = timed ? Math.min(1, t.et / t.end) : null;
+    let cur = -1;
+    if (prog != null) nodes.forEach((n, i) => { if (n.at <= prog) cur = i; });
+    return nodes.map((n, i) => ({ ...n, clock: timed ? now + (n.at * t.end - t.et) * 1000 : null, now: i === cur, past: i < cur }));
+  }
+
+  // Wind: LMU meldet im Shared Memory oft 0, dann gilt der laufende Vorhersage-Abschnitt (km/h + Richtung).
+  weatherView(w) {
+    if (!w) return null;
+    const cur = (this.forecastView(Date.now()) || []).find(n => n.now);
+    if (w.wind > 0) return { ...w, windKph: Math.round(w.wind * 36) / 10, windDir: null, sky: cur ? cur.sky : null };
+    return { ...w, windKph: cur ? cur.windKph : null, windDir: cur ? cur.windDir : null, sky: cur ? cur.sky : null };
+  }
+
+  // Verbrauch für den Reiter Jetzt: Ø der letzten 5 Laps und die zuletzt gefahrene Lap (nur wenn sie selbst messbar war).
+  // VE in %, Sprit in Litern (Tankanteil × Tankgröße), ohne Tankgröße in %.
+  consumption(live) {
+    const lastLap = Math.max(0, ...(this.sync.laps || []).map(l => l.lap));
+    const one = (key, f) => {
+      const d = this.usedPerLap(key), last = d.slice(-5);
+      if (!last.length) return null;
+      const end = d[d.length - 1];
+      return { avg: f(last.reduce((x, y) => x + y.used, 0) / last.length), last: end.lap === lastLap ? f(end.used) : null, n: last.length };
+    };
+    const team = this.sync.team || {}, dd = this.sync.state().driverData || {};
+    const liters = live.fuelLiters ?? dd.fuelLiters, pct = live.driving ? live.fuel : dd.fuel ?? live.fuel;
+    const tank = liters > 0 && pct > 0 ? liters / pct * 100 : Number(team.tank_liters) > 0 ? Number(team.tank_liters) : null;
+    const r2 = x => Math.round(x * 100) / 100;
+    return { ve: one('ve', r2), fuel: one('fuel', x => r2(tank ? x * tank / 100 : x)), fuelUnit: tank ? 'L' : '%' };
   }
 
   // Beim Start nachtragen, was aus den aufgezeichneten Laps (von irgendeiner App im Team) hervorgeht,
@@ -434,7 +611,7 @@ class Engine {
     if (live.penalties != null) {
       if (this.lastPenalties != null && live.penalties > this.lastPenalties) {
         this.sync.addIncident({ stint_id: cur?.id || null, lap: live.laps + 1, driver_name: live.driver, source: 'app', occurred_at: new Date().toISOString(),
-          kind: 'Strafe', body: `Offene Strafen: ${live.penalties}`, damage: null });
+          kind: 'Strafe', body: this.penaltyText(live), damage: null });
       }
       this.lastPenalties = live.penalties;
     }
@@ -455,8 +632,8 @@ class Engine {
   push(ev, live) {
     const text = {
       pit_request: 'Box angefragt', pit_in: 'Box rein', pit_out: 'Box raus',
-      pit_stop: `Stopp ${ev.stop} · ${ev.seconds?.toFixed(1).replace('.', ',')} s`, driver_change: `Fahrerwechsel ${ev.from} → ${ev.to}`,
-      slow_lap: `L ${ev.lap} · +${ev.lost?.toFixed(1).replace('.', ',')} s`, impact: `Kontakt · L ${ev.lap}`,
+      pit_stop: `Stopp · ${ev.seconds?.toFixed(1).replace('.', ',')} s`, driver_change: `Fahrerwechsel ${ev.from} → ${ev.to}`,
+      stop_go: `Stop-and-Go · L ${ev.lap} · bleibt im Stint`, slow_lap: `L ${ev.lap} · +${ev.lost?.toFixed(1).replace('.', ',')} s`, impact: `Kontakt · L ${ev.lap}`,
     }[ev.type];
     if (!text) return;
     this.feed.unshift({ at: Date.now(), type: ev.type, text, lap: ev.lap ?? live.laps });
@@ -601,6 +778,11 @@ class Engine {
       ...s, status: res.status, live: res.live || null, candidates: res.candidates || null,
       dbLive: s.live, feed: this.feed, hint: this.hint && this.hint.kind ? this.hint : null,
       stintIdx: this.stintIdx, currentStintId: this.stintIdx != null ? list[this.stintIdx]?.id : null,
+      lapsGuess: !!this.lapsGuess,
+      cuts: res.live ? this.cutsInfo(res.live) : null,
+      consumption: res.live ? this.consumption(res.live) : null,
+      weather: res.live ? this.weatherView(res.live.weather) : null,
+      forecast: res.live ? this.forecastView(Date.now()) : null,
       lapsInStint: res.live && this.lapsAtStintStart != null ? Math.max(0, Math.round((res.live.laps - this.lapsAtStintStart + (res.live.lapFrac || 0)) * 10) / 10) : null,
       starts: s.team ? P.stintStarts(s.team.raceStart, s.stints) : [],
       restOk: this.restOk, windowed: this.windowed,

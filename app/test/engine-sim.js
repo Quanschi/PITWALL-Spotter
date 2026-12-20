@@ -25,12 +25,13 @@ const sync = {
   sendDriver: () => {},
 };
 const settings = { get: k => ({ replanCleanLaps: 5, useRest: false, replanThreshold: 1, replanAgain: 1 })[k] };
-let last = null;
+let last = null, lastOk = null;
 const eng = new Engine({ sync, settings, memName: 'LMU_Data_Pitwall_Test', onState: s => { last = s; }, log: (...a) => console.log('log', ...a) });
 eng.start();
 const seen = new Set();
 const iv = setInterval(() => {
   if (!last) return;
+  if (last.status === 'ok') lastOk = last;
   const L = last.live || {};
   const line = `${last.status} driver=${L.driver} laps=${L.laps} pit=${L.pitState} stops=${L.stops} stint=${last.stintIdx} inStint=${last.lapsInStint}`;
   if (!seen.has(line)) { seen.add(line); console.log(line); }
@@ -40,6 +41,7 @@ setTimeout(() => {
   console.log('FEED', JSON.stringify(eng.feed.map(f => f.text)));
   console.log('FINISH', JSON.stringify(last.finish && { ...last.finish, drivers: last.finish.drivers.map(d => d.name + ' ' + d.laps) }));
   const T = last.toolbox; console.log('TOOLBOX', T ? JSON.stringify({ cls: T.carClass, left: Math.round(T.timeLeft), cars: T.cars.map(c => [c.classPos, c.slot, c.us, c.avg && +c.avg.toFixed(2), c.energy && c.energy.kind, c.energy && +c.energy.per.toFixed(2), c.stops]) }) : null);
+  { const o = lastOk || {}; console.log('NEU', JSON.stringify({ cuts: o.cuts && { points: o.cuts.points, allowed: o.cuts.allowed, count: o.cuts.count, open: o.cuts.open }, consumption: o.consumption, weather: o.weather })); }
   console.log('WRITES', JSON.stringify(writes));
   process.exit(0);
 }, Number(process.argv[2] || 32) * 1000);

@@ -112,7 +112,7 @@ class Sync {
       this.db.from('team_incidents').select('*').eq('team_id', teamId).order('occurred_at'),
       this.db.from('team_plan_changes').select('*').eq('team_id', teamId).order('created_at', { ascending: false }).limit(10),
       this.db.from('team_live').select('*').eq('team_id', teamId).maybeSingle(),
-      this.db.from('team_laps').select('lap, lap_time, valid, clean, pit, yellow, stint_position, driver_name, ve, fuel, class_position, damage_pct, recorded_at').eq('team_id', teamId).order('lap'),
+      this.allLaps(teamId),
     ]);
     this.stints = st.data || [];
     this.members = (mem.data || []).map(m => ({ user_id: m.user_id, name: m.profiles?.username || m.manual_name || '' }));
@@ -180,6 +180,18 @@ class Sync {
   sendDriver(payload) {
     if (!this.liveChannel || !this.isMember()) return;
     this.liveChannel.send({ type: 'broadcast', event: 'driver', payload: { ...payload, role: 'driver', name: this.profile?.username || '', slot: payload.slot, at: Date.now() } });
+  }
+
+  // Alle Laps des Rennens: Supabase liefert höchstens 1000 Zeilen pro Anfrage, deshalb in Teilen laden.
+  async allLaps(teamId) {
+    const out = [], PAGE = 1000;
+    for (let from = 0; ; from += PAGE) {
+      const r = await this.db.from('team_laps').select('lap, lap_time, valid, clean, pit, yellow, stint_position, driver_name, ve, fuel, class_position, damage_pct, recorded_at')
+        .eq('team_id', teamId).order('lap').range(from, from + PAGE - 1);
+      if (r.error) return r;
+      out.push(...(r.data || []));
+      if (!r.data || r.data.length < PAGE) return { data: out, error: null };
+    }
   }
 
   // Wer schreibt Ereignisse? Fahrer-PC (live), sonst der eingetragene Spotter des Stints, sonst der erste Spotter.

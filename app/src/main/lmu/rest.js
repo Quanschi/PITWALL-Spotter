@@ -1,7 +1,8 @@
-// Lokale LMU-Seite auf diesem PC. Nur lesend, nur diese zwei Adressen, alle 5 s.
+// Lokale LMU-Seite auf diesem PC. Nur lesend, nur diese drei Adressen (alle aus LMUs Swagger),
+// Wertung/Sitzung alle 5 s, Wettervorhersage alle 30 s.
 // Keine Verbindung zu LMU-Servern, kein Login, kein Token.
 const BASE = 'http://127.0.0.1:6397';
-const ALLOWED = new Set(['/rest/watch/sessionInfo', '/rest/watch/standings']);
+const ALLOWED = new Set(['/rest/watch/sessionInfo', '/rest/watch/standings', '/rest/sessions/weather']);
 
 async function get(path) {
   if (!ALLOWED.has(path)) throw new Error('nicht erlaubt: ' + path);
@@ -33,4 +34,26 @@ async function poll() {
   };
 }
 
-module.exports = { poll };
+// Wettervorhersage aus LMUs Boxenmenü: je Sitzungsart 5 Knoten (Start, 25/50/75 % der Sitzung, Ende).
+// Wind kommt als Stufe; die Zahl steht im Text („7.2 kph“), sonst Stufe × 3,6 km/h.
+const NODES = [['START', 0], ['NODE_25', 0.25], ['NODE_50', 0.5], ['NODE_75', 0.75], ['FINISH', 1]];
+function node(n, at) {
+  const num = k => (n[k] && typeof n[k].currentValue === 'number' ? n[k].currentValue : null);
+  const str = k => (n[k] && typeof n[k].stringValue === 'string' ? n[k].stringValue : '');
+  const kph = parseFloat(str('WNV_WINDSPEED'));
+  const step = num('WNV_WINDSPEED');
+  return { at, sky: str('WNV_SKY'), temp: num('WNV_TEMPERATURE'), rain: num('WNV_RAIN_CHANCE'), humidity: num('WNV_HUMIDITY'),
+    windKph: isFinite(kph) ? kph : step != null ? Math.round(step * 36) / 10 : null, windDir: num('WNV_WINDDIRECTION') };
+}
+async function forecast() {
+  const j = await get('/rest/sessions/weather');
+  if (!j || typeof j !== 'object') return null;
+  const out = {};
+  for (const kind of ['PRACTICE', 'QUALIFY', 'RACE']) {
+    const s = j[kind];
+    if (s && typeof s === 'object' && NODES.every(([k]) => s[k] && typeof s[k] === 'object')) out[kind] = NODES.map(([k, at]) => node(s[k], at));
+  }
+  return Object.keys(out).length ? out : null;
+}
+
+module.exports = { poll, forecast };

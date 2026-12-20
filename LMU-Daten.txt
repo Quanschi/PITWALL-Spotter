@@ -214,4 +214,27 @@ HINWEISE
 - Reifen (Verschleiß, Temperatur, Druck) gibt es nur vom Fahrer-PC; der Spotter bekommt sie per Pitwall-Live-Kanal alle 5 s.
 - Temperaturen im Shared Memory sind Kelvin, nicht °C.
 - Zeiten sind Sekunden als Kommazahl; -1 heißt "noch keine".
-- LMU verbietet Stat-Tracker (04.11.): nur lesen, nur lokal, nur das Teamauto auswerten.
+- LMU-Erklärung 04.11.2026: verboten sind Tools, die sich mit Steam-Login/Spiel-Token an LMUs Online-Dienst (RaceControl)
+  hängen und SR/DR-Rang und Ergebnis-Historie abfragen (gegen EULA/Datenschutz, Rate-Limit + IP-Sperre).
+  Lokale Daten (Shared Memory, 127.0.0.1:6397) betrifft das nicht. Shared Memory ist offiziell (Header unter Support/SharedMemoryInterface).
+  Die lokale REST-Schnittstelle ist inoffiziell. „Broadcast-Tools nicht betroffen“ steht nur bei Traxion, nicht auf der LMU-Seite.
+  Eigene Regel der App: nur lesen (GET), nur lokal, sparsam abfragen, Daten anderer Autos nur live anzeigen, nicht speichern/hochladen.
+
+NEU GENUTZT (20.12., alles Shared Memory, Details: LMU-Datenbasis.md)
+Feld                                   | Wert                         | Bedeutung                                  | wer
+mTrackLimitsSteps (Telemetrie)         | Ganzzahl 0–255               | Cut-Schritte des eigenen Autos             | nur Fahrer-PC
+mTrackLimitsStepsPerPoint (Sitzung)    | Ganzzahl                     | Schritte pro Cut-Punkt                     | alle
+mTrackLimitsStepsPerPenalty (Sitzung)  | Ganzzahl                     | Schritte bis zur Strafe                    | alle
+  → Cut-Punkte = Steps / PerPoint, erlaubt = PerPenalty / PerPoint (z. B. 2 / 5). Fahrer-App schickt die Punkte an die Spotter.
+mAmbientTemp / mTrackTemp (Sitzung)    | Kommazahl, °C                | Luft / Strecke                             | alle
+mRaining / mDarkCloud (Sitzung)        | 0–1                          | Regen / Wolken                             | alle
+mMin/Avg/MaxPathWetness (Sitzung)      | 0–1                          | Nässe auf der Ideallinie                   | alle
+mWind (Sitzung)                        | Vektor, m/s                  | Wind (Stärke = Länge)                      | alle
+scoringStream + scoringStreamSize      | Text, XML-Zeilen, max. 64 KB | <Penalty> Art/Sekunden/Grund, „served“, <TrackLimits CurrentPoints> | Fahrer-PC sicher, Spotter unbestätigt
+  → gleitendes Fenster, die App liest mit, entfernt Doppelungen und merkt sich nur Zeilen des eigenen Teamautos, nur im Speicher.
+Wettervorhersage: nicht im Shared Memory, nur lokale Schnittstelle GET /rest/sessions/weather (in LMUs Swagger, live geprüft 20.12.), alle 30 s.
+  PRACTICE / QUALIFY / RACE × START, NODE_25, NODE_50, NODE_75, FINISH (Anteil der Sitzungsdauer), je {currentValue, stringValue}:
+  WNV_SKY (Text „Light Clouds“), WNV_TEMPERATURE (°C), WNV_RAIN_CHANCE (%), WNV_HUMIDITY (%), WNV_WINDSPEED (Stufe, Text „7.2 kph“), WNV_WINDDIRECTION (0 = Nord … 6 = West).
+  Wind im Shared Memory (mWind) war im Training 0 → App nimmt den Wind aus dem laufenden Vorhersage-Abschnitt.
+Mitschreiber fürs Rennen: LMU-Mitschreiber.bat → lmu-mitschnitt/ (nur lesend, nur eigenes Auto, andere ohne Namen; nicht im Git).
+

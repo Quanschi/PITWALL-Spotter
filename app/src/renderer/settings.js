@@ -122,7 +122,7 @@ function renderOverlay() {
       ${radio('whenDriving', [['hide', 'Overlay ausblenden', 'Die App sendet still im Hintergrund.'], ['box', 'Nur in der Box zeigen', 'Verschwindet beim Rausfahren.'], ['show', 'Overlay zeigen', 'Wie als Spotter.']])}</div>
     <div class="cols"><div>
     <div class="card"><div class="lbl" style="margin-bottom:4px">Platz und Aussehen</div>
-      <div class="set"><div class="t">Position</div><div style="display:flex;align-items:center;gap:24px">${chk('rememberPos', 'merken', s.rememberPos)}${chk('lockPos', 'sperren', s.lockPos)}<button class="btn" data-act="resetpos">Zurücksetzen</button></div></div>
+      <div class="set"><div class="t">Position</div><div style="display:flex;align-items:center;gap:16px;flex-wrap:wrap;justify-content:flex-end">${chk('rememberPos', 'merken', s.rememberPos)}${chk('lockPos', 'sperren', s.lockPos)}<button type="button" class="btn" data-act="resetpos" style="white-space:nowrap">Zurücksetzen</button></div></div>
       <div class="set"><div class="t">Höhe</div>${sel('overlayHeight', [['jetzt', 'Automatisch'], ['500', 'Kompakt'], ['620', 'Mittel'], ['800', 'Groß'], ['full', 'Volle Bildschirmhöhe']])}</div>
       <div class="set"><div class="t">Skalierung</div><div style="display:flex;align-items:center;gap:10px"><input type="range" min="70" max="150" step="5" value="${s.scale}" data-key="scale" data-num="1" aria-label="Skalierung" style="width:200px"><span class="mono" style="width:44px">${s.scale} %</span></div></div>
       <div class="set"><div class="t">Deckkraft</div><div style="display:flex;align-items:center;gap:10px"><input type="range" min="60" max="100" step="2" value="${s.opacity}" data-key="opacity" data-num="1" aria-label="Deckkraft" style="width:200px"><span class="mono" style="width:44px">${s.opacity} %</span></div></div>
@@ -175,7 +175,7 @@ function renderTraining() {
   const laps = [...where].sort((a, b) => (b.valid - a.valid) || (a.time - b.time));
   const best = laps.find(l => l.valid);
   const tankChip = l => `<span class="mono" style="font-size:11px;font-weight:700;border-radius:6px;padding:3px 8px;${l.tank === 'Quali' ? 'color:#93B4E8;background:rgba(110,159,219,.16)' : l.tank === 'Voll' ? 'color:#F2B866;background:rgba(255,176,32,.14)' : 'color:var(--text);background:var(--panel2)'}">${l.tank} · ${l.tankPct} %</span>`;
-  const cols = '44px 96px 72px 72px 72px 52px 124px minmax(0,1fr) 124px 64px';
+  const cols = '40px 88px 60px 60px 60px 44px 108px minmax(0,1fr) 92px 48px';
   const head = `<div style="display:flex;align-items:center;gap:14px"><h1>Training</h1>${chip}<div style="flex:1"></div>
       <div class="seg" role="tablist" style="display:flex;gap:12px">${[['mine', 'Meine Runden'], ['team', 'Team-Runden']].map(([k, l]) => `<button type="button" role="tab" class="btn ${ui.tTab === k ? 'primary' : ''}" aria-selected="${ui.tTab === k}" data-act="ttab" data-id="${k}">${l}</button>`).join('')}</div></div>`;
   if (ui.tTab === 'team') return head + renderTeamLaps(T);
@@ -190,12 +190,12 @@ function renderTraining() {
     <div style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:18px">
       <div class="card" style="display:flex;flex-direction:column;gap:14px">
         <div style="display:flex;align-items:baseline;gap:14px"><span class="lbl" style="flex:1">${L ? 'Lap ' + L.lap : 'Live'}</span><span class="mono" style="color:var(--muted)">${T.rate ? T.rate + ' Werte/s' : ''}</span></div>
-        <div style="display:flex;align-items:baseline;gap:14px">
+        <div style="display:flex;align-items:baseline;flex-wrap:wrap;gap:6px 14px">
           <span class="mono" style="font-size:28px;font-weight:700">${L ? lapTime(L.lapTime) : '–:––,–––'}</span>
           ${L && L.best ? `<span class="mono" style="color:var(--violet)">${lapTime(L.best)}</span>` : ''}
           <div style="flex:1"></div>
-          <span class="mono" style="font-size:20px;font-weight:700">${L ? L.speed : '–'}</span><span class="lbl">km/h</span>
-          <span class="mono" style="font-size:20px;font-weight:700;margin-left:6px">${L ? (L.gear < 0 ? 'R' : L.gear === 0 ? 'N' : L.gear) : '–'}</span><span class="lbl">Gang</span>
+          <span style="display:flex;align-items:baseline;gap:6px;white-space:nowrap"><span class="mono" style="font-size:20px;font-weight:700">${L ? L.speed : '–'}</span><span class="lbl">km/h</span>
+          <span class="mono" style="font-size:20px;font-weight:700;margin-left:8px">${L ? (L.gear < 0 ? 'R' : L.gear === 0 ? 'N' : L.gear) : '–'}</span><span class="lbl">Gang</span></span>
         </div>
         ${bar('Gas', L ? L.gas : 0, 'var(--green)', L ? L.gas + '%' : '–')}
         ${bar('Bremse', L ? L.brake : 0, 'var(--red)', L ? L.brake + '%' : '–')}
@@ -203,12 +203,12 @@ function renderTraining() {
       </div>
       <div class="card">
         <div style="display:flex;align-items:center;gap:12px;margin-bottom:6px"><span class="lbl" style="flex:1">Daten vom Auto</span><span class="mono" style="font-size:12px;color:${T.check.every(x => x.ok) ? 'var(--green)' : 'var(--muted)'}">${T.check.filter(x => x.ok).length} von ${T.check.length}</span></div>
-        <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:28px">${T.check.map(x => `<div style="display:flex;align-items:center;gap:10px;min-height:34px;border-bottom:1px solid var(--line)"><span class="dot" style="width:8px;height:8px;background:${x.ok ? 'var(--green)' : 'var(--red)'}"></span><span style="flex:1;font-size:13px">${x.label}</span><span class="mono" style="font-size:12px;color:var(--muted)">${x.text}</span></div>`).join('')}</div>
+        <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:16px">${T.check.map(x => `<div style="display:flex;align-items:center;gap:8px;min-height:34px;border-bottom:1px solid var(--line)"><span class="dot" style="width:8px;height:8px;background:${x.ok ? 'var(--green)' : 'var(--red)'}"></span><span style="flex:1;min-width:0;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${x.label}</span><span class="mono" style="font-size:12px;color:var(--muted);white-space:nowrap">${x.text}</span></div>`).join('')}</div>
       </div>
     </div>
     <div class="card" style="padding:0;overflow:hidden">
-      <div role="row" style="display:grid;grid-template-columns:${cols};gap:12px;align-items:center;min-height:38px;padding:0 16px;background:var(--panel2)">${['Lap', 'Zeit', 'S1', 'S2', 'S3', 'Top', 'Tank', 'Gültig'].map(h => `<span role="columnheader" class="lbl">${h}</span>`).join('')}<span></span><span></span></div>
-      ${laps.length ? laps.map(l => `<div role="row" style="display:grid;grid-template-columns:${cols};gap:12px;align-items:center;min-height:48px;padding:0 16px;border-top:1px solid var(--line);font-size:13px">
+      <div role="row" style="display:grid;grid-template-columns:${cols};gap:10px;align-items:center;min-height:38px;padding:0 16px;background:var(--panel2)">${['Lap', 'Zeit', 'S1', 'S2', 'S3', 'Top', 'Tank', 'Gültig'].map(h => `<span role="columnheader" class="lbl">${h}</span>`).join('')}<span></span><span></span></div>
+      ${laps.length ? laps.map(l => `<div role="row" style="display:grid;grid-template-columns:${cols};gap:10px;align-items:center;min-height:48px;padding:0 16px;border-top:1px solid var(--line);font-size:13px">
         <span class="mono">${l.lap}</span><span class="mono" style="font-weight:700;color:${l === best ? 'var(--violet)' : l.valid ? 'var(--text)' : 'var(--muted)'}">${lapTime(l.time)}</span>
         <span class="mono">${secT(l.s1)}</span><span class="mono">${secT(l.s2)}</span><span class="mono">${secT(l.s3)}</span><span class="mono">${l.top}</span>
         <span>${tankChip(l)}</span><span style="color:${l.valid ? 'var(--green)' : 'var(--amber)'}">${l.valid ? 'ja' : esc(l.reason || 'nein')}</span>

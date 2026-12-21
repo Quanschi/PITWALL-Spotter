@@ -59,7 +59,7 @@ class Sync {
       races: this.races, team: this.team, event: this.event, stints: this.stints, members: this.members,
       incidents: this.incidents, comments: this.comments, planChanges: this.planChanges, live: this.live,
       presence: Object.values(this.presence), driverData: this.driverFresh() ? this.driverData : null,
-      online: this.online, pending: this.pending.length, isMember: this.isMember(), clockSkew: this.clockSkew || 0,
+      online: this.online, pending: this.pending.length, planRev: this.planRev || 0, isMember: this.isMember(), clockSkew: this.clockSkew || 0,
     };
   }
 
@@ -157,6 +157,7 @@ class Sync {
     this.live = live.data || null;
     if (!laps.error) this.laps = laps.data || [];
     this.applyRaceStart();
+    this.planRev = (this.planRev || 0) + 1;
     await this.loadComments();
     if (!current()) return;
     this.emit();
@@ -169,6 +170,31 @@ class Sync {
     this.comments = data || [];
   }
 
+  // Eine geänderte/neue Zeile aus Realtime in den lokalen Stand übernehmen.
+  applyRow(table, row) {
+    const upsert = (list, sort) => { const i = list.findIndex(x => x.id === row.id); const out = list.slice(); if (i >= 0) out[i] = { ...out[i], ...row }; else out.push(row); return out.sort(sort); };
+    if (table === 'team_stints') { this.stints = upsert(this.stints, (a, b) => a.position - b.position); this.planRev = (this.planRev || 0) + 1; }
+    else if (table === 'team_incidents') this.incidents = upsert(this.incidents, (a, b) => String(a.occurred_at).localeCompare(String(b.occurred_at)));
+    else if (table === 'team_plan_changes') { this.planChanges = upsert(this.planChanges, (a, b) => String(b.created_at).localeCompare(String(a.created_at))).slice(0, 10); this.planRev = (this.planRev || 0) + 1; }
+    else if (table === 'team_event_teams') {
+      this.team = { ...this.team, ...row };
+      this.applyRaceStart(); this.planRev = (this.planRev || 0) + 1;
+    }
+  }
+
+  applyDelete(table, old) {
+    if (!old || !old.id) return false;
+    if (table === 'team_stints') {
+      const n = this.stints.length;
+      this.stints = this.stints.filter(s => s.id !== old.id);
+      this.comments = this.comments.filter(c => c.stint_id !== old.id);
+      if (this.stints.length !== n) this.planRev = (this.planRev || 0) + 1;
+      return this.stints.length !== n;
+    }
+    if (table === 'team_incidents') { const n = this.incidents.length; this.incidents = this.incidents.filter(i => i.id !== old.id); return this.incidents.length !== n; }
+    return false;
+  }
+
   subscribe(teamId) {
     const refresh = () => { clearTimeout(this.refreshTimer); this.refreshTimer = setTimeout(() => this.loadTeam(teamId), 300); };
     this.dbChannel = this.db.channel('spotter-db-' + teamId);
@@ -177,13 +203,29 @@ class Sync {
       team_stints: id => this.stints.some(s => s.id === id), team_incidents: id => this.incidents.some(i => i.id === id),
       team_laps: id => this.laps.some(l => l.id === id), team_event_members: id => this.members.some(m => m.id === id),
     };
+    // Stintplan, Plan-Änderungen, Teamwerte und Vorfälle: die Zeile aus der Meldung direkt übernehmen statt alles neu zu laden.
+    // Vorher: jede Meldung -> 300 ms warten -> 3 Abfragen nacheinander (Team, 6 Tabellen, Kommentare). Pitwall schreibt bei
+    // einer Lap-Änderung mehrere Stints nacheinander, jede Meldung schob das Neuladen weiter nach hinten (Overlay kam spät).
+    // Gekürzte Meldung (Supabase lässt bei zu großen Zeilen Felder weg und setzt errors): dann wie bisher neu laden.
+    const local = (table, p) => {
+      if (!this.team || this.team.id !== teamId) return;
+      if (p.errors && p.errors.length) return refresh();
+      if (p.eventType === 'DELETE') return this.applyDelete(table, p.old) ? this.emit() : undefined;
+      if (!p.new || !p.new.id) return refresh();
+      this.applyRow(table, p.new);
+      this.emit();
+    };
     for (const [table, has] of Object.entries(known))
-      this.dbChannel.on('postgres_changes', { event: 'DELETE', schema: 'public', table }, p => { if (p.old && has(p.old.id)) refresh(); });
+      this.dbChannel.on('postgres_changes', { event: 'DELETE', schema: 'public', table }, p => {
+        if (!p.old || !has(p.old.id)) return;
+        if (table === 'team_stints' || table === 'team_incidents') local(table, { ...p, eventType: 'DELETE' }); else refresh();
+      });
     this.dbChannel.on('postgres_changes', { event: '*', schema: 'public', table: 'team_event_members', filter: 'team_id=eq.' + teamId }, () => refresh());
     for (const table of ['team_stints', 'team_incidents', 'team_plan_changes', 'team_event_teams'])
       this.dbChannel.on('postgres_changes', { event: '*', schema: 'public', table, filter: (table === 'team_event_teams' ? 'id' : 'team_id') + '=eq.' + teamId }, p => {
         if (table === 'team_incidents' && p.eventType === 'INSERT' && p.new) this.noteServerTime(p.new.created_at);
-        refresh();
+        if (p.eventType === 'DELETE') return;   // kommt über die ungefilterten Löschungen oben
+        local(table, p);
       });
     // team_live ändert sich nach jeder Lap: nur diese Zeile übernehmen, nicht das ganze Team neu laden.
     this.dbChannel.on('postgres_changes', { event: '*', schema: 'public', table: 'team_live', filter: 'team_id=eq.' + teamId }, p => {
@@ -201,7 +243,10 @@ class Sync {
     });
     this.dbChannel.on('postgres_changes', { event: '*', schema: 'public', table: 'team_stint_comments' }, p => {
       const sid = (p.new && p.new.stint_id) || (p.old && p.old.stint_id);
-      if (!sid || this.stints.some(s => s.id === sid)) refresh();
+      if (!sid || !this.stints.some(s => s.id === sid)) return;
+      // Nur die Kommentare neu holen, nicht das ganze Team.
+      clearTimeout(this.commentTimer);
+      this.commentTimer = setTimeout(() => this.loadComments().then(() => { if (this.team && this.team.id === teamId) this.emit(); }).catch(() => {}), 300);
     });
     // Nach einem Verbindungsabbruch kommen verpasste Änderungen nicht nach: dann einmal alles neu laden.
     let joined = false;
@@ -244,7 +289,7 @@ class Sync {
   async setOpenStint(id) { if (id !== this.openStint) { this.openStint = id; await this.track(); } }
 
   async leave() {
-    clearTimeout(this.refreshTimer); clearTimeout(this.trackTimer); this.trackTimer = null; this.trackedAt = 0;
+    clearTimeout(this.refreshTimer); clearTimeout(this.commentTimer); clearTimeout(this.trackTimer); this.trackTimer = null; this.trackedAt = 0;
     if (this.dbChannel) await this.db.removeChannel(this.dbChannel);
     if (this.liveChannel) await this.db.removeChannel(this.liveChannel);
     this.dbChannel = this.liveChannel = null; this.presence = {}; this.driverData = null;

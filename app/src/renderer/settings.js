@@ -175,7 +175,7 @@ function renderTraining() {
   const laps = [...where].sort((a, b) => (b.valid - a.valid) || (a.time - b.time));
   const best = laps.find(l => l.valid);
   const tankChip = l => `<span class="mono" style="font-size:11px;font-weight:700;border-radius:6px;padding:3px 8px;${l.tank === 'Quali' ? 'color:#93B4E8;background:rgba(110,159,219,.16)' : l.tank === 'Voll' ? 'color:#F2B866;background:rgba(255,176,32,.14)' : 'color:var(--text);background:var(--panel2)'}">${l.tank} · ${l.tankPct} %</span>`;
-  const cols = '40px 88px 60px 60px 60px 44px 108px minmax(0,1fr) 92px 48px';
+  const cols = '40px 88px 60px 60px 60px 44px 108px minmax(0,1fr) 176px';
   const head = `<div style="display:flex;align-items:center;gap:14px"><h1>Training</h1>${chip}<div style="flex:1"></div>
       <div class="seg" role="tablist" style="display:flex;gap:12px">${[['mine', 'Meine Runden'], ['team', 'Team-Runden']].map(([k, l]) => `<button type="button" role="tab" class="btn ${ui.tTab === k ? 'primary' : ''}" aria-selected="${ui.tTab === k}" data-act="ttab" data-id="${k}">${l}</button>`).join('')}</div></div>`;
   if (ui.tTab === 'team') return head + renderTeamLaps(T);
@@ -207,13 +207,12 @@ function renderTraining() {
       </div>
     </div>
     <div class="card" style="padding:0;overflow:hidden">
-      <div role="row" style="display:grid;grid-template-columns:${cols};gap:10px;align-items:center;min-height:38px;padding:0 16px;background:var(--panel2)">${['Lap', 'Zeit', 'S1', 'S2', 'S3', 'Top', 'Tank', 'Gültig'].map(h => `<span role="columnheader" class="lbl">${h}</span>`).join('')}<span></span><span></span></div>
+      <div role="row" style="display:grid;grid-template-columns:${cols};gap:10px;align-items:center;min-height:38px;padding:0 16px;background:var(--panel2)">${['Lap', 'Zeit', 'S1', 'S2', 'S3', 'Top', 'Tank', 'Gültig'].map(h => `<span role="columnheader" class="lbl">${h}</span>`).join('')}<span></span></div>
       ${laps.length ? laps.map(l => `<div role="row" style="display:grid;grid-template-columns:${cols};gap:10px;align-items:center;min-height:48px;padding:0 16px;border-top:1px solid var(--line);font-size:13px">
         <span class="mono">${l.lap}</span><span class="mono" style="font-weight:700;color:${l === best ? 'var(--violet)' : l.valid ? 'var(--text)' : 'var(--muted)'}">${lapTime(l.time)}</span>
         <span class="mono">${secT(l.s1)}</span><span class="mono">${secT(l.s2)}</span><span class="mono">${secT(l.s3)}</span><span class="mono">${l.top}</span>
         <span>${tankChip(l)}</span><span style="color:${l.valid ? 'var(--green)' : 'var(--amber)'}">${l.valid ? 'ja' : esc(l.reason || 'nein')}</span>
-        <span style="display:flex;justify-content:flex-end">${l.valid ? `<button type="button" class="btn ${l.shared ? '' : 'primary'}" data-act="${l.shared ? 'unshare' : 'share'}" data-id="${esc(l.id)}" ${ui.shareBusy === l.id ? 'disabled' : ''} style="min-height:36px;padding:0 14px;${l.shared ? 'color:var(--green)' : ''}">${ui.shareBusy === l.id ? '…' : l.shared ? 'Geteilt' : 'Teilen'}</button>` : ''}</span>
-        <span style="display:flex;justify-content:flex-end"><button type="button" class="btn ${ui.delArm === l.id ? 'danger' : ''}" data-act="dellap" data-id="${esc(l.id)}" aria-label="Lap ${l.lap} löschen" style="min-height:36px;padding:0 12px">${ui.delArm === l.id ? 'Löschen?' : '<svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/></svg>'}</button></span>
+        <span style="display:flex;justify-content:flex-end;gap:8px">${l.valid ? `<button type="button" class="btn ${l.shared ? '' : 'primary'}" data-act="${l.shared ? 'unshare' : 'share'}" data-id="${esc(l.id)}" ${ui.shareBusy === l.id ? 'disabled' : ''} style="min-height:36px;padding:0 14px;${l.shared ? 'color:var(--green)' : ''}">${ui.shareBusy === l.id ? '…' : l.shared ? 'Geteilt' : 'Teilen'}</button>` : ''}<button type="button" class="btn ${ui.delArm === l.id ? 'danger' : ''}" data-act="dellap" data-id="${esc(l.id)}" aria-label="Lap ${l.lap} löschen" style="min-height:36px;padding:0 12px">${ui.delArm === l.id ? 'Löschen?' : '<svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/></svg>'}</button></span>
       </div>`).join('') : `<div style="min-height:56px;display:flex;align-items:center;padding:0 16px;color:var(--muted);border-top:1px solid var(--line)">–</div>`}
     </div>`;
 }

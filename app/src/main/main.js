@@ -22,7 +22,7 @@ const DEFAULTS = {
   scale: 100, opacity: 94, startTab: 'jetzt', clickThrough: false, display: 0,
   blocks: { live: true, driver: true, laps: true, tank: true, tyres: true, next: true, feed: true, hint: true },
   replanThreshold: 1.0, replanCleanLaps: 5, replanAgain: 1.0,
-  shortcuts: { toggle: 'Ctrl+Shift+P', mouse: 'Ctrl+Shift+M', tab1: 'Ctrl+Shift+1', tab2: 'Ctrl+Shift+2', tab3: 'Ctrl+Shift+3', tab4: 'Ctrl+Shift+4', incident: 'Ctrl+Shift+V', driverChange: 'Ctrl+Shift+F' },
+  shortcuts: { toggle: 'Ctrl+Shift+P', mouse: 'Ctrl+Shift+M', tab1: 'Ctrl+Shift+1', tab2: 'Ctrl+Shift+2', tab3: 'Ctrl+Shift+3', tab4: 'Ctrl+Shift+4', tab5: '', incident: 'Ctrl+Shift+V', driverChange: 'Ctrl+Shift+F' },
   autostart: false, tray: true, autoUpdate: true, useRest: true,
   trainingRecord: true,
 };
@@ -203,7 +203,7 @@ function registerShortcuts() {
   const reg = (acc, fn) => { try { if (acc) globalShortcut.register(acc, fn); } catch (e) { log('shortcut', acc, e.message); } };
   reg(sc.toggle, () => { overlayOn = !overlayOn; send(engine.state()); });
   reg(sc.mouse, () => { overlayInteractive = !overlayInteractive; applyClickThrough(); send(engine.state()); });
-  ['tab1', 'tab2', 'tab3', 'tab4'].forEach((k, i) => reg(sc[k], () => overlayWin?.webContents.send('action', { type: 'tab', tab: ['jetzt', 'box', 'plan', 'vorfaelle'][i] })));
+  ['tab1', 'tab2', 'tab3', 'tab4', 'tab5'].forEach((k, i) => reg(sc[k], () => overlayWin?.webContents.send('action', { type: 'tab', tab: ['jetzt', 'box', 'plan', 'vorfaelle', 'toolbox'][i] })));
   reg(sc.incident, () => overlayWin?.webContents.send('action', { type: 'incident' }));
   reg(sc.driverChange, () => overlayWin?.webContents.send('action', { type: 'driverChange' }));
 }
@@ -239,6 +239,9 @@ const commands = {
     send(engine.state());
     return { ok: true };
   },
+  // Beim Belegen eines Tastenkürzels die globalen Kürzel kurz abschalten, sonst löst die gedrückte Kombination die alte Aktion aus.
+  pauseShortcuts: async ({ on }) => { if (on) globalShortcut.unregisterAll(); else registerShortcuts(); return { ok: true }; },
+  setOverlayOn: async ({ on }) => { overlayOn = !!on; send(engine.state()); return { ok: true }; },
   setSection: async ({ section }) => { settingsSection = section; send(engine.state()); return { ok: true }; },
   checks: async () => engine.checks(),
   shareLap: async ({ id }) => {

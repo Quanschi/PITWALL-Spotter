@@ -1,7 +1,7 @@
-// Einstellungsfenster: Status, Overlay, Fahrer-Modus, Tastenkürzel, Allgemein.
+// Einstellungsfenster: Status, Training, Einstellungen (Overlay, Tastenkürzel, Fahrer-Modus, Allgemein).
 const cmd = (name, args) => window.spotter.cmd(name, args);
 let S = null;
-const ui = { section: 'status', check: null, checkKey: 0, loginErr: '', busy: false, rec: null, delArm: null, tTab: 'mine', team: null, teamTrack: null, selA: null, selB: null, cache: {}, loading: {}, shareBusy: null, tErr: '' };
+const ui = { section: 'status', sTab: 'overlay', check: null, conflict: null, keyErr: null, checkKey: 0, loginErr: '', busy: false, rec: null, delArm: null, tTab: 'mine', team: null, teamTrack: null, selA: null, selB: null, cache: {}, loading: {}, shareBusy: null, tErr: '' };
 const $nav = document.getElementById('nav');
 const $main = document.getElementById('main');
 
@@ -10,9 +10,22 @@ window.spotter.onAction(a => { if (a.type === 'section') go(a.section === 'start
 
 function busyTyping() { const a = document.activeElement; return a && (a.tagName === 'SELECT' || (a.tagName === 'INPUT' && a.type !== 'checkbox' && a.type !== 'radio' && a.type !== 'range')); }
 function set(key, value) { cmd('setSetting', { key, value }); }
-function go(section) { ui.section = section; ui.check = null; cmd('setSection', { section }); render(); }
+// Einstellungen hat Reiter; die alten Bereichsnamen (overlay, keys, driver, general) öffnen den passenden Reiter.
+const STABS = [['overlay', 'Overlay'], ['keys', 'Tastenkürzel'], ['driver', 'Fahrer-Modus'], ['general', 'Allgemein']];
+function go(section) {
+  if (STABS.some(([id]) => id === section)) { ui.sTab = section; section = 'settings'; }
+  if (ui.rec) stopRec();
+  ui.section = section; ui.check = null; ui.conflict = null; ui.keyErr = null;
+  // Die App zeigt die Overlay-Vorschau nur, solange der Reiter Overlay offen ist.
+  cmd('setSection', { section: section === 'settings' ? ui.sTab : section }); render();
+}
 
-const SECTIONS = [['status', 'Status'], ['overlay', 'Overlay'], ['driver', 'Fahrer-Modus'], ['training', 'Training'], ['keys', 'Tastenkürzel'], ['general', 'Allgemein']];
+const SECTIONS = [['status', 'Status'], ['training', 'Training'], ['settings', 'Einstellungen']];
+const NAV_ICON = {
+  status: '<path d="M3 12h4l3-8 4 16 3-8h4"/>',
+  training: '<circle cx="12" cy="14" r="8"/><path d="M12 10v4l2.5 2.5M10 2h4M19 6l1.5-1.5"/>',
+  settings: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
+};
 
 function render() {
   if (!S) return;
@@ -20,12 +33,12 @@ function render() {
   const tst = S.training && S.training.status;
   const dot = { status: st === 'ok' ? 'var(--green)' : S.team ? 'var(--amber)' : 'var(--muted)', training: tst ? { rec: 'var(--green)', pause: 'var(--muted)', wait: 'var(--amber)' }[tst] : null };
   $nav.innerHTML = `<div class="brand">PIT<b>WALL</b> <small>SPOTTER</small></div>
-    ${SECTIONS.map(([id, l]) => `<button type="button" class="nav ${ui.section === id ? 'on' : ''}" data-go="${id}" ${ui.section === id ? 'aria-current="page"' : ''}><span class="dot" style="width:8px;height:8px;background:${dot[id] || (ui.section === id ? 'var(--amber)' : 'transparent')}"></span>${l}</button>`).join('')}
+    ${SECTIONS.map(([id, l]) => `<button type="button" class="nav ${ui.section === id ? 'on' : ''}" data-go="${id}" ${ui.section === id ? 'aria-current="page"' : ''}><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${NAV_ICON[id]}</svg><span style="flex:1">${l}</span><span class="dot" style="width:8px;height:8px;background:${dot[id] || 'transparent'}"></span></button>`).join('')}
     ${S.user ? `<div class="me"><div class="avatar">${esc((S.user.name || S.user.email || '?')[0].toUpperCase())}</div><div style="min-width:0"><div style="font-size:13px;font-weight:600" class="ell">${esc(S.user.name || S.user.email)}</div><div style="font-size:12px;color:var(--muted)">${S.team ? esc(S.team.name || '') : 'angemeldet'}</div></div></div>` : ''}`;
   if (!S.user) { $main.innerHTML = renderLogin(); return; }
   // Die Prüfliste bleibt beim Neuzeichnen bestehen, damit ihre Animation nicht neu startet.
   const panel = $main.querySelector('.checkpanel');
-  $main.innerHTML = `<div class="stack">${{ status: renderStatus, overlay: renderOverlay, driver: renderDriver, training: renderTraining, keys: renderKeys, general: renderGeneral }[ui.section]()}</div>`;
+  $main.innerHTML = `<div class="stack">${{ status: renderStatus, training: renderTraining, settings: renderSettings }[ui.section]()}</div>`;
   const slot = $main.querySelector('.checkpanel');
   if (panel && slot && panel.dataset.k === slot.dataset.k) slot.replaceWith(panel);
 }
@@ -44,14 +57,13 @@ function renderStatus() {
   const L = S.live || {};
   const live = S.status === 'ok';
   const role = L.driving ? 'Fahrer' : 'Spotter';
-  const chip = live ? `<span class="livechip" style="color:var(--green);background:rgba(34,197,94,.12)"><span class="dot pulse" style="width:8px;height:8px;background:var(--green)"></span>LIVE · ${role} · Overlay ${S.overlayOn ? 'an' : 'aus'}</span>`
+  const chip = live ? `<span class="livechip" style="color:var(--green);background:rgba(34,197,94,.12)"><span class="dot pulse" style="width:8px;height:8px;background:var(--green)"></span>LIVE · ${role}</span>`
     : `<span class="livechip" style="color:var(--muted);background:var(--panel2)"><span class="dot" style="width:8px;height:8px;background:var(--muted)"></span>${S.team ? 'wartet auf LMU' : 'kein Rennen'}</span>`;
   const races = S.races || [];
   const sel = S.team ? S.team.id : '';
   const fmt = r => `${esc(r.eventName)} · ${new Date(r.start).toLocaleString('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })} · ${esc(r.teamName)}${r.car ? ' · ' + esc(r.car) : ''}`;
   const carNo = S.settings.carNumber || (S.team && S.team.car_number) || '';
   const crew = crewList();
-  const modes = [['auto', 'Automatisch', 'Fährst du selbst, sendet die App still. Schaust du zu, zeigt sie das Overlay.'], ['spotter', 'Immer Spotter', 'Overlay an, sendet keine Fahrer-Daten.'], ['driver', 'Immer Fahrer', 'Kein Overlay, sendet die Daten deines Autos.']];
   return `
     <div style="display:flex;align-items:center;gap:14px"><h1>Status</h1>${chip}<div style="flex:1"></div>
       ${S.update ? `<button type="button" class="btn upd" data-act="update">${ICON.update}Update ${esc(S.update)} · Neu starten</button>` : ''}
@@ -63,12 +75,13 @@ function renderStatus() {
       <div style="display:flex;flex-direction:column;gap:8px"><label for="num" class="lbl">Startnummer</label><input id="num" data-key="carNumber" class="mono" type="text" value="${esc(carNo ? '#' + String(carNo).replace('#', '') : '')}" placeholder="#" style="width:110px;min-height:44px;font-size:15px"></div>
       <div style="display:flex;align-items:center;gap:8px;min-height:44px;font-size:13px">${live ? `<span class="dot" style="width:8px;height:8px;background:var(--green)"></span>${esc([L.vehicle, 'Slot ' + L.slot].filter(Boolean).join(' · '))}${S.settings.confirmedSlot ? ` <button class="btn" data-act="rejectcar" style="min-height:30px">Anderes Auto</button>` : ''}` : S.status === 'no_car' ? '<span class="dot" style="width:8px;height:8px;background:var(--amber)"></span>Auto nicht eindeutig' : ''}</div>
     </div>
+    <div class="card ovcard"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--muted)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 2 8l10 5 10-5-10-5z"/><path d="m2 16 10 5 10-5"/><path d="m2 12 10 5 10-5"/></svg>
+      <label class="switch" style="font-size:14px;font-weight:600"><input type="checkbox" data-act="overlayon" ${S.overlayOn ? 'checked' : ''}>Overlay</label>
+      <div style="flex:1"></div><button type="button" class="btn" data-go="overlay">Overlay einstellen</button></div>
     <div class="card"><div class="lbl" style="margin-bottom:6px">Fahrer und Spotter</div>
       ${crew.length ? crew.map(p => `<div class="set"><div style="display:flex;align-items:center;gap:12px"><div style="width:4px;height:28px;border-radius:2px;background:${p.color}"></div><div><div class="t">${esc(p.name)}</div><div class="s">${p.role}${p.ver ? ` · <span class="mono" style="color:${p.ver.old ? 'var(--amber)' : 'inherit'}">${esc(p.ver.text)}</span>` : ''}</div></div></div><div class="mono" style="display:flex;align-items:center;gap:8px;font-size:12px;color:${p.c}"><span class="dot" style="width:8px;height:8px;background:${p.c}"></span>${p.state}</div></div>`).join('') : '<div style="color:var(--muted);font-size:13px">–</div>'}
     </div>
-    <div class="card" style="display:flex;flex-direction:column;gap:12px"><div class="lbl">Was macht die App auf diesem PC?</div>
-      <div class="grid3" role="radiogroup">${modes.map(([id, t, s]) => `<label class="opt ${S.settings.mode === id ? 'on' : ''}"><input type="radio" name="mode" value="${id}" data-key="mode" ${S.settings.mode === id ? 'checked' : ''} style="margin-top:3px"><span><span class="t">${t}</span><span class="s">${s}</span></span></label>`).join('')}</div>
-    </div>`;
+`;
 }
 
 function crewList() {
@@ -81,8 +94,8 @@ function crewList() {
     ids.add(uid || name);
     const p = pres.find(x => x.user_id === uid);
     let state = 'offline', c = 'var(--red)';
-    if (p && p.role === 'driver') { state = S.driverData ? 'sendet · vor ' + Math.max(0, Math.round((Date.now() - (S.driverData.at || Date.now())) / 1000)) + ' s' : 'live'; c = 'var(--green)'; }
-    else if (p) { state = 'live · Overlay an'; c = 'var(--green)'; }
+    if (p && p.role === 'driver') { state = S.driverData ? 'sendet' : 'live'; c = 'var(--green)'; }
+    else if (p) { state = 'live'; c = 'var(--green)'; }
     // Version der App: veraltete gelb, ohne Angabe = vor 0.7.14.
     const ver = p ? { text: p.version || 'alte Version', old: verOld(p.version, S.version) } : null;
     out.push({ name, role, state, c, ver, color: colorFor(S, uid, name) });
@@ -117,7 +130,6 @@ function renderOverlay() {
   const chk = (key, label, val) => `<label class="switch"><input type="checkbox" data-key="${key}" ${val ? 'checked' : ''}>${label}</label>`;
   const blocks = [['live', 'Live-Leiste Fahrer und Spotter'], ['driver', 'Fahrer, Stint, Platz in der Klasse'], ['laps', 'Laps im Stint und im Rennen'], ['tank', 'VE, Tank, Schaden, Box in'], ['tyres', 'Reifen'], ['hint', 'Hinweis Plan anpassen'], ['feed', 'Erkannt'], ['next', 'Als Nächstes']];
   return `
-    <div style="display:flex;align-items:center;gap:14px"><h1>Overlay</h1><div style="flex:1"></div>${chk('preview', 'Vorschau auf dem Bildschirm', s.preview)}</div>
     <div class="card"><div class="lbl" style="margin-bottom:10px">Wenn du selbst fährst</div>
       ${radio('whenDriving', [['hide', 'Overlay ausblenden', 'Die App sendet still im Hintergrund.'], ['box', 'Nur in der Box zeigen', 'Verschwindet beim Rausfahren.'], ['show', 'Overlay zeigen', 'Wie als Spotter.']])}</div>
     <div class="cols"><div>
@@ -135,21 +147,17 @@ function renderOverlay() {
       <div style="display:grid;grid-template-columns:1fr;gap:12px">${blocks.map(([k, l]) => `<label class="switch"><input type="checkbox" data-block="${k}" ${(s.blocks || {})[k] !== false ? 'checked' : ''}>${l}</label>`).join('')}</div></div>
     <div class="card"><div class="lbl" style="margin-bottom:4px">Plan anpassen fragen</div>
       <div class="set"><div class="t">Langsamer als Plan ab</div>${sel('replanThreshold', [[0.5, '0,5 s pro Lap'], [1, '1,0 s pro Lap'], [1.5, '1,5 s pro Lap'], [2, '2,0 s pro Lap']], true)}</div>
-      <div class="set"><div class="t">Gemessen über</div>${sel('replanCleanLaps', [[3, '3 saubere Laps'], [5, '5 saubere Laps'], [8, '8 saubere Laps']], true)}</div>
+      <div class="set"><div class="t">Gemessen über</div>${sel('replanCleanLaps', [[3, '3 Laps'], [5, '5 Laps'], [8, '8 Laps']], true)}</div>
       <div class="set"><div class="t">Nach Ignorieren wieder ab</div>${sel('replanAgain', [[0.5, '+0,5 s mehr'], [1, '+1,0 s mehr'], [2, '+2,0 s mehr']], true)}</div>
     </div></div></div>`;
 }
 
 // ---------- Fahrer-Modus ----------
 function renderDriver() {
-  const L = S.live || {};
-  const driving = !!L.driving;
-  const d = driving ? L : S.driverData;
-  const rows = [['Sprit', d && d.fuel != null ? Math.round(d.fuel) + ' %' : '–'], ['VE', d && d.ve != null ? Math.round(d.ve) + ' %' : '–'], ['Reifen', d && d.tyres ? d.tyres.map(t => t.wear + '%').join(' · ') : '–'], ['Schaden', d && d.damage ? (Object.keys(d.damage).length ? Object.entries(d.damage).map(([k, v]) => ({ front: 'vorn', rear: 'hinten', left: 'links', right: 'rechts' }[k] || k) + ' ' + v).join(' · ') : 'keiner') : '–']];
+  const modes = [['auto', 'Automatisch', 'Fährst du selbst, sendet die App still. Schaust du zu, zeigt sie das Overlay.'], ['spotter', 'Immer Spotter', 'Overlay an, sendet keine Fahrer-Daten.'], ['driver', 'Immer Fahrer', 'Kein Overlay, sendet die Daten deines Autos.']];
   return `
-    <div style="display:flex;align-items:center;gap:14px"><h1>Fahrer-Modus</h1>${driving ? `<span class="livechip" style="color:var(--green);background:rgba(34,197,94,.12)"><span class="dot pulse" style="width:8px;height:8px;background:var(--green)"></span>sendet alle 5 s</span>` : `<span class="livechip" style="color:var(--muted);background:var(--panel2)">${S.driverData ? 'empfängt vom Fahrer-PC' : 'fährt nicht'}</span>`}</div>
-    <div class="card"><div class="lbl" style="margin-bottom:4px">${driving ? 'Was dieser PC an die Spotter sendet' : 'Daten vom Fahrer-PC'}</div>
-      ${rows.map(([k, v]) => `<div class="set"><div class="t">${k}</div><div class="mono">${esc(v)}</div></div>`).join('')}
+    <div class="card" style="display:flex;flex-direction:column;gap:12px"><div class="lbl">Was macht die App auf diesem PC?</div>
+      <div class="grid3" role="radiogroup">${modes.map(([id, t, x]) => `<label class="opt ${S.settings.mode === id ? 'on' : ''}"><input type="radio" name="mode" value="${id}" data-key="mode" ${S.settings.mode === id ? 'checked' : ''} style="margin-top:3px"><span><span class="t">${t}</span><span class="s">${x}</span></span></label>`).join('')}</div>
     </div>
     <div class="card"><div class="set"><div><div class="t">LMU-Seite (127.0.0.1:6397) mitlesen</div><div class="s">Startnummer, Kamera-Auto, VE</div></div><label class="switch"><input type="checkbox" data-key="useRest" ${S.settings.useRest !== false ? 'checked' : ''}></label></div></div>`;
 }
@@ -187,9 +195,8 @@ function renderTraining() {
       <div style="flex:1"></div>
       <label class="switch"><input type="checkbox" data-key="trainingRecord" ${S.settings.trainingRecord !== false ? 'checked' : ''}>Im Training automatisch aufzeichnen</label>
     </div>
-    <div style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:18px">
       <div class="card" style="display:flex;flex-direction:column;gap:14px">
-        <div style="display:flex;align-items:baseline;gap:14px"><span class="lbl" style="flex:1">${L ? 'Lap ' + L.lap : 'Live'}</span><span class="mono" style="color:var(--muted)">${T.rate ? T.rate + ' Werte/s' : ''}</span></div>
+        <div style="display:flex;align-items:baseline;gap:14px"><span class="lbl" style="flex:1">${L ? 'Lap ' + L.lap : 'Live'}</span><span class="mono" style="font-size:12px;color:${T.check.length && T.check.every(x => x.ok) ? 'var(--green)' : 'var(--muted)'}" title="${esc(T.check.filter(x => !x.ok).map(x => x.label).join(', '))}">${T.check.filter(x => x.ok).length} von ${T.check.length} Werten erfasst</span><span class="mono" style="color:var(--muted)">${T.rate ? T.rate + ' Werte/s' : ''}</span></div>
         <div style="display:flex;align-items:baseline;flex-wrap:wrap;gap:6px 14px">
           <span class="mono" style="font-size:28px;font-weight:700">${L ? lapTime(L.lapTime) : '–:––,–––'}</span>
           ${L && L.best ? `<span class="mono" style="color:var(--violet)">${lapTime(L.best)}</span>` : ''}
@@ -201,11 +208,6 @@ function renderTraining() {
         ${bar('Bremse', L ? L.brake : 0, 'var(--red)', L ? L.brake + '%' : '–')}
         ${steerBar(L ? L.steer : 0)}
       </div>
-      <div class="card">
-        <div style="display:flex;align-items:center;gap:12px;margin-bottom:6px"><span class="lbl" style="flex:1">Daten vom Auto</span><span class="mono" style="font-size:12px;color:${T.check.every(x => x.ok) ? 'var(--green)' : 'var(--muted)'}">${T.check.filter(x => x.ok).length} von ${T.check.length}</span></div>
-        <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:16px">${T.check.map(x => `<div style="display:flex;align-items:center;gap:8px;min-height:34px;border-bottom:1px solid var(--line)"><span class="dot" style="width:8px;height:8px;background:${x.ok ? 'var(--green)' : 'var(--red)'}"></span><span style="flex:1;min-width:0;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${x.label}</span><span class="mono" style="font-size:12px;color:var(--muted);white-space:nowrap">${x.text}</span></div>`).join('')}</div>
-      </div>
-    </div>
     <div class="card" style="padding:0;overflow:hidden">
       <div role="row" style="display:grid;grid-template-columns:${cols};gap:10px;align-items:center;min-height:38px;padding:0 16px;background:var(--panel2)">${['Lap', 'Zeit', 'S1', 'S2', 'S3', 'Top', 'Tank', 'Gültig'].map(h => `<span role="columnheader" class="lbl">${h}</span>`).join('')}<span></span></div>
       ${laps.length ? laps.map(l => `<div role="row" style="display:grid;grid-template-columns:${cols};gap:10px;align-items:center;min-height:48px;padding:0 16px;border-top:1px solid var(--line);font-size:13px">
@@ -332,24 +334,60 @@ document.addEventListener('mousemove', e => {
 });
 
 // ---------- Tastenkürzel ----------
+const KEY_LABEL = { toggle: 'Overlay ein / aus', mouse: 'Maus ans Overlay', tab1: 'Reiter Jetzt', tab2: 'Reiter Box', tab3: 'Reiter Stintplan', tab4: 'Reiter Vorfälle', tab5: 'Reiter Toolbox', incident: 'Neuer Vorfall', driverChange: 'Fahrerwechsel' };
+const KEY_GROUPS = [['Overlay', ['toggle', 'mouse']], ['Reiter', ['tab1', 'tab2', 'tab3', 'tab4', 'tab5']], ['Aktionen', ['incident', 'driverChange']]];
+const KEY_DEFAULT = { toggle: 'Ctrl+Shift+P', mouse: 'Ctrl+Shift+M', tab1: 'Ctrl+Shift+1', tab2: 'Ctrl+Shift+2', tab3: 'Ctrl+Shift+3', tab4: 'Ctrl+Shift+4', tab5: '', incident: 'Ctrl+Shift+V', driverChange: 'Ctrl+Shift+F' };
+// Gespeichert wird im Electron-Format (Ctrl+Shift+P), angezeigt auf Deutsch.
+const keyText = acc => acc ? acc.split('+').map(k => ({ Ctrl: 'Strg', Shift: 'Umschalt', Alt: 'Alt', Space: 'Leertaste' }[k] || k)).join(' + ') : 'nicht belegt';
+function startRec(id) { ui.rec = id; ui.conflict = null; ui.keyErr = null; cmd('pauseShortcuts', { on: true }); render(); document.querySelector(`[data-rec="${id}"]`)?.focus(); }
+function stopRec() { ui.rec = null; cmd('pauseShortcuts', { on: false }); }
+function setKey(id, acc) { set('shortcuts', { ...KEY_DEFAULT, ...S.settings.shortcuts, [id]: acc }); }
 function renderKeys() {
-  const sc = S.settings.shortcuts || {};
-  const rows = [['toggle', 'Overlay ein / aus'], ['mouse', 'Maus ans Overlay'], ['tab1', 'Reiter Jetzt'], ['tab2', 'Reiter Box'], ['tab3', 'Reiter Stintplan'], ['tab4', 'Reiter Vorfälle'], ['incident', 'Neuer Vorfall'], ['driverChange', 'Fahrerwechsel']];
-  return `<h1>Tastenkürzel</h1><div class="card">${rows.map(([k, l]) => `<div class="set"><div class="t">${l}</div><kbd tabindex="0" role="button" data-rec="${k}" class="${ui.rec === k ? 'rec' : ''}" aria-label="${l}: ${esc(sc[k] || '')}">${ui.rec === k ? '…' : esc((sc[k] || '–').replace(/\+/g, ' + '))}</kbd></div>`).join('')}</div>`;
+  const sc = { ...KEY_DEFAULT, ...(S.settings.shortcuts || {}) };
+  const row = id => {
+    const rec = ui.rec === id, val = sc[id], changed = val !== KEY_DEFAULT[id];
+    const cf = ui.conflict && ui.conflict.id === id ? ui.conflict : null;
+    return `<div class="krow"><div class="kline">
+      <span class="t" style="flex:1">${KEY_LABEL[id]}</span>
+      ${changed && KEY_DEFAULT[id] ? `<span class="mono" style="font-size:11px;color:var(--muted)">Standard: ${keyText(KEY_DEFAULT[id])}</span>` : ''}
+      <button type="button" class="kchip ${rec ? 'rec' : ''} ${val ? '' : 'empty'} ${cf ? 'bad' : ''}" data-rec="${id}" aria-label="${KEY_LABEL[id]}: ${esc(keyText(val))}. Klicken und neue Tasten drücken.">${rec ? '<span class="dot pulse" style="width:8px;height:8px;background:var(--amber)"></span>Tasten drücken …' : esc(keyText(val))}</button>
+      <button type="button" class="ibtn" data-act="keyreset" data-id="${id}" aria-label="${KEY_LABEL[id]} auf Standard zurücksetzen" title="Auf Standard zurücksetzen" style="${changed ? '' : 'visibility:hidden'}"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5"/></svg></button>
+      <button type="button" class="ibtn" data-act="keyclear" data-id="${id}" aria-label="${KEY_LABEL[id]} entfernen" title="Kürzel entfernen" style="${val ? '' : 'visibility:hidden'}"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+    </div>
+    ${cf ? `<div class="kmsg bad" role="alert"><span style="flex:1"><span class="mono">${esc(keyText(cf.acc))}</span> ist schon bei „${KEY_LABEL[cf.other]}“ belegt.</span><button type="button" class="btn" data-act="keyswap">Tauschen</button><button type="button" class="btn" data-act="keycancel">Abbrechen</button></div>` : ''}
+    ${ui.keyErr === id ? `<div class="kmsg warn" role="alert">Mit Strg, Alt oder Umschalt kombinieren, sonst stört das Kürzel im Spiel.</div>` : ''}
+    </div>`;
+  };
+  return KEY_GROUPS.map(([title, ids]) => `<div class="card kcard"><div class="lbl" style="padding:10px 0 2px">${title}</div>${ids.map(row).join('')}</div>`).join('');
 }
 
 // ---------- Allgemein ----------
 function renderGeneral() {
   const s = S.settings;
   const chk = (key, val) => `<label class="switch"><input type="checkbox" data-key="${key}" ${val ? 'checked' : ''}></label>`;
-  return `<h1>Allgemein</h1>
-    <div class="card">
+  const name = S.user ? (S.user.name || S.user.email || '') : '';
+  return `
+    <div class="card"><div class="lbl" style="margin-bottom:4px">App</div>
       <div class="set"><div class="t">Mit Windows starten</div>${chk('autostart', s.autostart)}</div>
       <div class="set"><div class="t">Beim Schließen im Infobereich bleiben</div>${chk('tray', s.tray)}</div>
       <div class="set"><div class="t">Updates automatisch laden</div>${chk('autoUpdate', s.autoUpdate)}</div>
-      <div class="set"><div class="t">Version</div><div style="display:flex;align-items:center;gap:12px"><span class="mono">${esc(S.version || '')}</span>${S.update ? `<button type="button" class="btn upd" data-act="update">${ICON.update}Update ${esc(S.update)} · Neu starten</button>` : ''}</div></div>
+      <div class="set"><div class="t">Version <span class="mono" style="color:var(--muted);font-weight:400;margin-left:6px">${esc(S.version || '')}</span></div>${S.update ? `<button type="button" class="btn upd" data-act="update">${ICON.update}Update ${esc(S.update)} · Neu starten</button>` : ''}</div>
     </div>
-    <div class="card" style="display:flex;gap:16px"><button class="btn" data-act="pitwall">Pitwall öffnen</button><button class="btn" data-act="signout">Abmelden</button><div style="flex:1"></div><button class="btn danger" data-act="quit">Beenden</button></div>`;
+    <div class="card"><div class="lbl" style="margin-bottom:4px">Konto</div>
+      <div class="set"><div style="display:flex;align-items:center;gap:12px;min-width:0"><div class="avatar">${esc((name || '?')[0].toUpperCase())}</div><div style="min-width:0"><div class="t ell">${esc(name)}</div><div class="s">${S.team ? esc(S.team.name || '') : 'angemeldet'}</div></div></div>
+        <div style="display:flex;gap:12px"><button type="button" class="btn" data-act="pitwall">Pitwall öffnen</button><button type="button" class="btn" data-act="signout">Abmelden</button></div></div>
+    </div>
+    <div style="display:flex"><div style="flex:1"></div><button type="button" class="btn danger" data-act="quit">App beenden</button></div>`;
+}
+
+// ---------- Einstellungen (Reiter) ----------
+function renderSettings() {
+  const t = ui.sTab;
+  const right = t === 'overlay' ? `<label class="switch"><input type="checkbox" data-key="preview" ${S.settings.preview ? 'checked' : ''}>Vorschau auf dem Bildschirm</label>`
+    : t === 'keys' ? '<button type="button" class="btn" data-act="keyresetall">Alle zurücksetzen</button>' : '';
+  const tabs = `<div class="stabs" role="tablist" aria-label="Einstellungen">${STABS.map(([id, l]) => `<button type="button" role="tab" class="stab ${t === id ? 'on' : ''}" aria-selected="${t === id}" data-go="${id}">${l}</button>`).join('')}</div>`;
+  return `<div style="display:flex;align-items:center;gap:14px"><h1>Einstellungen</h1><div style="flex:1"></div>${right}</div>${tabs}
+    ${{ overlay: renderOverlay, keys: renderKeys, driver: renderDriver, general: renderGeneral }[t]()}`;
 }
 
 // ---------- Ereignisse ----------
@@ -357,7 +395,7 @@ document.addEventListener('click', async e => {
   const g = e.target.closest('[data-go]');
   if (g) return go(g.dataset.go);
   const r = e.target.closest('[data-rec]');
-  if (r) { ui.rec = r.dataset.rec; render(); return; }
+  if (r) { if (ui.rec === r.dataset.rec) { stopRec(); render(); } else startRec(r.dataset.rec); return; }
   const t = e.target.closest('[data-act]');
   if (!t) return;
   switch (t.dataset.act) {
@@ -379,6 +417,15 @@ document.addEventListener('click', async e => {
       else { ui.delArm = t.dataset.id; setTimeout(() => { if (ui.delArm === t.dataset.id) { ui.delArm = null; render(); } }, 4000); }
       render(); break;
     case 'rejectcar': cmd('rejectCar'); break;
+    case 'keyreset': ui.conflict = null; ui.keyErr = null; setKey(t.dataset.id, KEY_DEFAULT[t.dataset.id]); break;
+    case 'keyclear': ui.conflict = null; ui.keyErr = null; setKey(t.dataset.id, ''); break;
+    case 'keyresetall': ui.conflict = null; ui.keyErr = null; set('shortcuts', { ...KEY_DEFAULT }); break;
+    case 'keycancel': ui.conflict = null; render(); break;
+    case 'keyswap': {
+      const c = ui.conflict; ui.conflict = null;
+      const sc = { ...KEY_DEFAULT, ...S.settings.shortcuts };
+      set('shortcuts', { ...sc, [c.id]: c.acc, [c.other]: sc[c.id] }); break;
+    }
     case 'update': t.disabled = true; cmd('installUpdate'); break;
     case 'pitwall': cmd('openPitwall'); break;
     case 'signout': cmd('signOut'); break;
@@ -388,6 +435,7 @@ document.addEventListener('click', async e => {
 document.addEventListener('change', e => {
   const t = e.target;
   if (t.dataset.act === 'race') { cmd('selectRace', { teamId: t.value || null }); return; }
+  if (t.dataset.act === 'overlayon') { cmd('setOverlayOn', { on: t.checked }); return; }
   if (t.dataset.actChange === 'ttrack') { ui.teamTrack = t.value; ui.team = null; ui.selA = ui.selB = null; t.blur(); render(); return; }
   if (t.dataset.block) { set('blocks', { ...S.settings.blocks, [t.dataset.block]: t.checked }); return; }
   const k = t.dataset.key;
@@ -401,16 +449,27 @@ document.addEventListener('keydown', e => {
   if (e.key === 'Enter' && e.target.dataset && e.target.dataset.key === 'carNumber') e.target.blur();
   if (ui.rec) {
     e.preventDefault();
-    if (e.key === 'Escape') { ui.rec = null; return render(); }
-    if (['Control', 'Shift', 'Alt', 'Meta'].includes(e.key)) return;
-    const mods = [e.ctrlKey && 'Ctrl', e.shiftKey && 'Shift', e.altKey && 'Alt'].filter(Boolean);
-    if (!mods.length) return;
-    const key = e.key.length === 1 ? e.key.toUpperCase() : e.key;
-    set('shortcuts', { ...S.settings.shortcuts, [ui.rec]: [...mods, key].join('+') });
-    ui.rec = null;
-  } else if ((e.key === 'Enter' || e.key === ' ') && e.target.dataset && e.target.dataset.rec) { e.preventDefault(); ui.rec = e.target.dataset.rec; render(); }
+    const id = ui.rec;
+    if (e.key === 'Escape') { stopRec(); return render(); }
+    if (['Control', 'Shift', 'Alt', 'Meta', 'AltGraph'].includes(e.key)) return;
+    const mods = [e.ctrlKey && 'Ctrl', e.altKey && 'Alt', e.shiftKey && 'Shift'].filter(Boolean);
+    // Taste über e.code, damit Umschalt+1 nicht als „!“ gespeichert wird.
+    const c = e.code || '';
+    const key = c.startsWith('Key') ? c.slice(3) : c.startsWith('Digit') ? c.slice(5) : c.startsWith('Numpad') && /\d$/.test(c) ? 'num' + c.slice(6) : /^F\d+$/.test(c) ? c : e.key === ' ' ? 'Space' : e.key.length === 1 ? e.key.toUpperCase() : e.key;
+    stopRec();
+    if (!mods.length) { ui.keyErr = id; return render(); }
+    const acc = [...mods, key].join('+');
+    const sc = { ...KEY_DEFAULT, ...S.settings.shortcuts };
+    const other = Object.keys(sc).find(k => k !== id && sc[k] && sc[k].toLowerCase() === acc.toLowerCase());
+    if (other) { ui.conflict = { id, other, acc }; return render(); }
+    ui.keyErr = null; setKey(id, acc);
+  } else if ((e.key === 'Enter' || e.key === ' ') && e.target.dataset && e.target.dataset.rec) { e.preventDefault(); startRec(e.target.dataset.rec); }
 });
-document.addEventListener('focusout', e => { if (e.target.dataset && e.target.dataset.key === 'carNumber') setTimeout(render, 0); });
+document.addEventListener('focusout', e => {
+  if (e.target.dataset && e.target.dataset.key === 'carNumber') setTimeout(render, 0);
+  // Aufnahme abbrechen, wenn man woandershin klickt oder tabbt.
+  if (ui.rec && e.target.dataset && e.target.dataset.rec && e.relatedTarget && !e.relatedTarget.dataset.rec) { stopRec(); setTimeout(render, 0); }
+});
 document.addEventListener('submit', async e => {
   e.preventDefault();
   const email = document.getElementById('em')?.value || '', password = document.getElementById('pw')?.value || '';

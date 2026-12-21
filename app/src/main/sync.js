@@ -344,7 +344,7 @@ class Sync {
       if (!r.error && r.data && this.team && this.team.id === team_id) {
         this.live = { ...(this.live || {}), race_started_at: r.data.race_started_at };
         this.applyRaceStart();
-        if (r.data.race_started_at !== iso) this.log('race start abgelehnt, bleibt', r.data.race_started_at);
+        if (new Date(r.data.race_started_at).getTime() !== ms) this.log('race start abgelehnt, bleibt', r.data.race_started_at);
       }
       return r;
     });

@@ -361,7 +361,7 @@ class Engine {
     const planned = this.plannedSnap && done && this.plannedSnap.id === done.id ? this.plannedSnap.laps : null;
     if (planned > 0 && f.laps > 0 && Math.abs(f.laps - planned) >= 2 && list.length > f.idx + 1)
       this.stintDev = { idx: f.idx, planned, actual: f.laps, at: Date.now() };
-    if (!this.sync.isWriter(done)) return;
+    let lapsPatch = null;
     if (done && f.laps > 0) {
       // Gemessener Verbrauch pro Lap (VE in %, bei Sprit-Teams Liter) für Pitwall „Gemessen übernehmen“.
       const cons = f.used != null && f.used > 0 && f.resLaps > 0 ? Math.round(f.used / f.resLaps * 100) / 100 : null;
@@ -370,9 +370,23 @@ class Engine {
       const start = team?.raceStart ? P.stintStarts(team.raceStart, list)[f.idx] : null;
       const mins = start != null ? Math.round((this.serverNow() - start) / 60000) : null;
       const dur = mins != null && mins >= 1 && mins <= 24 * 60 && mins !== done.duration_minutes ? { duration_minutes: mins } : {};
-      await this.sync.updateStint(done.id, { laps: f.laps, laps_by_app: true, ...dur, ...(cons != null ? { consumption_per_lap: cons } : {}) }, 'Laps');
+      lapsPatch = { laps: f.laps, laps_by_app: true, ...dur, ...(cons != null ? { consumption_per_lap: cons } : {}) };
     }
-    if (next && f.seconds != null) await this.sync.updateStint(next.id, { pit_seconds: f.seconds, ...(f.tires ? { tires_actual: f.tires } : {}) }, 'Box');
+    const boxPatch = next && f.seconds != null ? { pit_seconds: f.seconds, ...(f.tires ? { tires_actual: f.tires } : {}) } : null;
+    if (!this.sync.isWriter(done)) {
+      // Ersatz wie bei den Laps: Beim Fahrerwechsel gibt der Fahrer-PC das Auto ab, gilt für die anderen aber noch kurz
+      // als Schreiber (Anwesenheit kommt verzögert) – dann schrieb niemand den Stopp (Ende-zu-Ende-Test 21.12.).
+      const team = this.sync.team && this.sync.team.id;
+      setTimeout(() => {
+        if (!this.sync.team || this.sync.team.id !== team) return;
+        const now = id => (this.sync.stints || []).find(s => s.id === id);
+        if (lapsPatch && now(done.id) && !now(done.id).laps_by_app) { this.log('stint backup', done.position); this.sync.updateStint(done.id, lapsPatch, 'Laps'); }
+        if (boxPatch && now(next.id) && now(next.id).pit_seconds == null) { this.log('box backup', next.position); this.sync.updateStint(next.id, boxPatch, 'Box'); }
+      }, LAP_BACKUP_MS);
+      return;
+    }
+    if (lapsPatch) await this.sync.updateStint(done.id, lapsPatch, 'Laps');
+    if (boxPatch) await this.sync.updateStint(next.id, boxPatch, 'Box');
   }
 
   // Raus aus der Boxengasse: echter Stopp, Stop-and-Go oder Durchfahrt.
@@ -540,7 +554,8 @@ class Engine {
   resource(live) {
     const fuelTeam = this.sync.team?.resource_type === 'Fuel';
     if (fuelTeam) return live.fuelLiters ?? this.sync.state().driverData?.fuelLiters ?? null;
-    return live.ve ?? null;
+    // Spotter-PC hat keine eigene VE: Wert vom Fahrer-PC (sonst fehlte der Verbrauch nach jedem Stopp mit Fahrerwechsel).
+    return live.ve ?? this.sync.state().driverData?.ve ?? null;
   }
   resourceUsed(live) { const now = this.resource(live); return this.resStart != null && now != null ? this.resStart - now : null; }
 

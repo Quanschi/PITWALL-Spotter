@@ -13,7 +13,7 @@ nav{width:230px;padding:16px 12px;border-right:1px solid var(--line);display:fle
 main{flex:1;min-width:0;padding:28px 32px;overflow-y:auto;position:relative}
 h1{margin:0;font:700 30px Rajdhani,sans-serif}
 .stack{display:flex;flex-direction:column;gap:18px;max-width:1000px}
-.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:18px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:18px 22px}
 .card .lbl{font-size:11px;letter-spacing:1.2px}
 .set{display:flex;align-items:center;justify-content:space-between;gap:16px;min-height:52px;border-bottom:1px solid var(--line)}
 .set:last-child{border-bottom:0}
@@ -56,3 +56,33 @@ kbd.rec{border-color:var(--amber);color:var(--amber)}
 .btn{min-height:40px;padding:0 16px;font-size:13px;border-radius:8px}
 
 .btn.upd{gap:8px;color:var(--green);border-color:rgba(34,197,94,.55)}
+
+/* Menü mit Symbolen, Einstellungen mit Reitern */
+.nav svg{flex:none}
+.stabs{display:flex;gap:4px;padding:4px;background:var(--panel);border:1px solid var(--line);border-radius:10px;align-self:flex-start}
+.stab{all:unset;box-sizing:border-box;display:flex;align-items:center;min-height:38px;padding:0 16px;border-radius:7px;cursor:pointer;font-size:13px;font-weight:600;color:var(--muted)}
+.stab:hover{color:var(--text)}
+.stab.on{background:var(--panel2);color:var(--text)}
+.stab:focus-visible{outline:2px solid var(--amber)}
+/* Karten mit etwas mehr Luft zum Rand, Auswahllisten schmaler */
+.set select{width:180px;flex:none;min-height:36px}
+.ovcard{display:flex;align-items:center;gap:16px;padding:14px 22px}
+/* Tastenkürzel */
+.kcard{padding:4px 22px 8px}
+.krow{border-bottom:1px solid var(--line)}
+.krow:last-child{border-bottom:0}
+.kline{display:flex;align-items:center;gap:12px;min-height:46px}
+.kline .t{font-size:14px;font-weight:600}
+.kchip{all:unset;box-sizing:border-box;display:flex;align-items:center;justify-content:center;gap:6px;min-width:210px;min-height:36px;padding:0 12px;border-radius:8px;border:1px solid var(--line);background:var(--panel2);cursor:pointer;font:12px 'JetBrains Mono',monospace;color:var(--text)}
+.kchip:hover{border-color:var(--line2)}
+.kchip:focus-visible{outline:2px solid var(--amber);outline-offset:2px}
+.kchip.rec{border-color:var(--amber);color:var(--amber);background:rgba(255,176,32,.08)}
+.kchip.empty{color:var(--muted);border-style:dashed}
+.kchip.bad{border-color:var(--red)}
+.ibtn{all:unset;box-sizing:border-box;width:34px;height:34px;display:flex;align-items:center;justify-content:center;border-radius:8px;color:var(--muted);cursor:pointer}
+.ibtn:hover{background:var(--panel2);color:var(--text)}
+.ibtn:focus-visible{outline:2px solid var(--amber)}
+.kmsg{display:flex;align-items:center;gap:12px;margin:0 0 10px;padding:8px 12px;border-radius:8px;font-size:13px}
+.kmsg.bad{background:rgba(232,92,74,.12);color:#F28B7D}
+.kmsg.warn{background:rgba(255,176,32,.1);color:var(--amber)}
+.kmsg .btn{min-height:32px}

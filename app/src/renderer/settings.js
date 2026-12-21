@@ -159,7 +159,7 @@ function renderDriver() {
     <div class="card" style="display:flex;flex-direction:column;gap:12px"><div class="lbl">Was macht die App auf diesem PC?</div>
       <div class="grid3" role="radiogroup">${modes.map(([id, t, x]) => `<label class="opt ${S.settings.mode === id ? 'on' : ''}"><input type="radio" name="mode" value="${id}" data-key="mode" ${S.settings.mode === id ? 'checked' : ''} style="margin-top:3px"><span><span class="t">${t}</span><span class="s">${x}</span></span></label>`).join('')}</div>
     </div>
-    <div class="card"><div class="set"><div><div class="t">LMU-Seite (127.0.0.1:6397) mitlesen</div><div class="s">Startnummer, Kamera-Auto, VE</div></div><label class="switch"><input type="checkbox" data-key="useRest" ${S.settings.useRest !== false ? 'checked' : ''}></label></div></div>`;
+    <div class="card"><div class="set"><div><div class="t">Fahrerdaten aufzeichnen</div></div><label class="switch"><input type="checkbox" data-key="useRest" ${S.settings.useRest !== false ? 'checked' : ''}></label></div></div>`;
 }
 
 // ---------- Training ----------

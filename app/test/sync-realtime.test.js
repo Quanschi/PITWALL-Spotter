@@ -47,7 +47,7 @@ function fakeDb({ delayFor = () => 0 } = {}) {
   assert.strictEqual(sync.team.id, 'B', 'späte Antwort vom vorigen Rennen überschreibt nichts');
   assert.strictEqual(sync.stints[0].id, 'st-B');
 
-  // 2) Löschung eines eigenen Stints (ungefiltert, nur ID) -> neu laden; fremde ID -> nichts.
+  // 2) Löschung eines eigenen Stints (ungefiltert, nur ID) -> lokal entfernen, ohne Abfrage; fremde ID -> nichts.
   f = fakeDb(); sync = new Sync({ storage: { getItem() { return null; }, setItem() {}, removeItem() {} } });
   sync.db = f.db; sync.user = { id: 'u1' };
   await sync.selectRace('T');
@@ -57,8 +57,35 @@ function fakeDb({ delayFor = () => 0 } = {}) {
   let n = f.loads.length;
   del.fn({ old: { id: 'fremd' } }); await wait(350);
   assert.strictEqual(f.loads.length, n, 'fremde Löschung lädt nicht neu');
-  del.fn({ old: { id: 'st-T' } }); await wait(350);
-  assert.strictEqual(f.loads.length, n + 1, 'eigene Löschung lädt neu');
+  assert.strictEqual(sync.stints.length, 1);
+  del.fn({ old: { id: 'st-T' } });
+  assert.strictEqual(sync.stints.length, 0, 'eigene Löschung sofort übernommen');
+  await wait(350);
+  assert.strictEqual(f.loads.length, n, 'ohne Neuladen');
+  sync.stints = [{ id: 'st-T', position: 0 }];
+
+  // 2b) Laps in Pitwall geändert: Zeilen aus der Meldung sofort übernehmen, ohne Abfrage, Reihenfolge nach Position.
+  const upd = ch.handlers.find(h => h.filter.table === 'team_stints' && h.filter.event === '*');
+  let emits = 0; sync.onChange = () => emits++;
+  const rev = sync.state().planRev;
+  upd.fn({ eventType: 'UPDATE', new: { id: 'st-T', team_id: 'T', position: 0, laps: 25 } });
+  upd.fn({ eventType: 'INSERT', new: { id: 'st-neu', team_id: 'T', position: 1, laps: 12 } });
+  assert.strictEqual(sync.stints[0].laps, 25, 'Änderung sofort da');
+  assert.deepStrictEqual(sync.stints.map(s => s.id), ['st-T', 'st-neu']);
+  assert.strictEqual(emits, 2, 'Overlay bekommt jede Änderung sofort');
+  assert.ok(sync.state().planRev > rev, 'Planstand zählt hoch');
+  // Gekürzte Meldung (zu große Zeile) -> wie bisher neu laden.
+  upd.fn({ eventType: 'UPDATE', new: { id: 'st-T' }, errors: ['payload too large'] });
+  await wait(350);
+  assert.strictEqual(f.loads.length, n + 1, 'gekürzte Meldung lädt neu');
+  n = f.loads.length;
+  // Teamwerte (z. B. Rundenzeit) übernommen, Rennstart bleibt berechnet.
+  ch.handlers.find(h => h.filter.table === 'team_event_teams').fn({ eventType: 'UPDATE', new: { id: 'T', slot_time: '2026-12-20T13:00:00Z', est_lap_time_seconds: 101 } });
+  assert.strictEqual(sync.team.est_lap_time_seconds, 101);
+  assert.ok(Number.isFinite(sync.team.raceStart));
+  await wait(350);
+  assert.strictEqual(f.loads.length, n, 'ohne Neuladen');
+  sync.onChange = () => {};
 
   // 3) Verbindung weg und wieder da -> einmal neu laden (verpasste Änderungen).
   n = f.loads.length;

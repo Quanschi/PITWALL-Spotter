@@ -193,8 +193,14 @@ function sendThrottled(state) {
   const now = Date.now();
   // Zahlen 1x pro Sekunde, Ereignisse sofort
   const urgent = !lastState || state.feed[0]?.at !== lastState.feed?.[0]?.at || state.status !== lastState.status || state.training?.status !== lastState.training?.status || state.sessionKind !== lastState.sessionKind;
-  if (urgent || now - lastSendAt >= 1000) { lastSendAt = now; send(state); } else { pendingSend = state; }
+  if (urgent || now - lastSendAt >= 1000) { lastSendAt = now; send(state); return; }
+  pendingSend = state;
+  // Stintplan geändert (z. B. Laps in Pitwall angepasst): nicht bis zur nächsten vollen Sekunde warten.
+  // Kurz sammeln, weil Pitwall mehrere Stints direkt hintereinander ändert.
+  if (state.planRev !== lastState.planRev && !planSendTimer)
+    planSendTimer = setTimeout(() => { planSendTimer = null; if (pendingSend) { send(pendingSend); pendingSend = null; lastSendAt = Date.now(); } }, 150);
 }
+let planSendTimer = null;
 setInterval(() => { if (pendingSend) { send(pendingSend); pendingSend = null; lastSendAt = Date.now(); } }, 1000);
 
 function registerShortcuts() {

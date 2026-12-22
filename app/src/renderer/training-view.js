@@ -301,9 +301,11 @@
   const cR = [232, 92, 74], cA = [255, 176, 32], cG = [52, 199, 105], cN = [150, 156, 166], cB = [38, 43, 51];
   const ramp = f => f < 0.5 ? mix(cR, cA, f * 2) : mix(cA, cG, f * 2 - 1);
   // Zeitgewinn an Runden-Meter m, -1 (A schneller) bis 1 (A langsamer), siehe Analysis.gainMap
-  const gainAt = m => { const g = V.gain ||= A.gainMap(V.a, V.b, V.len), f = clamp(m / V.len, 0, 1) * g.length - 0.5, i = clamp(Math.floor(f), 0, g.length - 2); return clamp(g[i] + (g[i + 1] - g[i]) * (f - i), -1, 1); };
+  const gainAt = m => { const g = V.gain ||= A.gainMap(V.a, V.b, V.len), f = clamp(m / V.len, 0, 1) * g.length - 0.5, i = Math.floor(f), a = g.at(i % g.length); return a + (g[(i + 1) % g.length] - a) * (f - i); };
+  // Farbstärke ohne Knick bei null, damit Rot und Grün weich ineinander laufen
+  const tint = (from, m) => { const g = gainAt(m), s = Math.abs(g); return mix(from, g < 0 ? cG : cR, s * (1.6 - 0.6 * s)); };
   // Runde in Stücke gleicher Farbe teilen. Jedes reicht etwas ins nächste hinein, damit keine Fugen bleiben.
-  function shades(col, lap, step = 5) {
+  function shades(col, lap, step) {
     const end = lap.c.d.at(-1), out = [];
     let from = lap.c.d[0], cur = col(from);
     for (let m = from + step; m <= end; m += step) { const k = col(m); if (k !== cur) { out.push([from, Math.min(end, m + 2), cur]); from = m; cur = k; } }
@@ -316,10 +318,10 @@
       if (kind === 'speed') return ramp(Math.round((A.at(c, 'v', m) - vmin) / (vmax - vmin || 1) * 12) / 12);
       if (kind === 'gear') return ramp(clamp((Math.round(A.at(c, 'n', m)) - 1) / 5, 0, 1));
       if (kind === 'pedal') return A.at(c, 'b', m) > 0.1 ? RED : A.at(c, 'g', m) > 0.5 ? GREEN : AMBER;
-      if (kind === 'gain') return mix(cN, gainAt(m) < 0 ? cG : cR, Math.round(Math.abs(gainAt(m)) * 16) / 16);
+      if (kind === 'gain') return tint(cN, m);
       return AMBER;
     };
-    return shades(col, V.a, kind === 'gain' ? 5 : 8).map(([a, b, k]) => `<path d="${path(stretch(V.a, a, b))}" stroke="${k}" ${attrs}/>`).join('');
+    return shades(col, V.a, kind === 'gain' ? 3 : 8).map(([a, b, k]) => `<path d="${path(stretch(V.a, a, b))}" stroke="${k}" ${attrs}/>`).join('');
   }
   function mapLayers() {
     const R = V.rp, kind = opts.color[mode()], cmp = !!V.b, showB = cmp && opts.lineB, fastA = !cmp || V.a.time <= V.b.time;
@@ -331,7 +333,7 @@
     const lineA = kind === 'driver' || kind === 'plain' ? one(0) : colored(kind, `${base} ${showB && fastA ? 'stroke-width="3.5" stroke-dasharray="11 8"' : 'stroke-width="5" stroke-linecap="round"'}`);
     // Ganz herausgezoomt: wo A Zeit gewinnt oder verliert
     let band = '';
-    if (cmp && kind === 'driver') band = `<path d="${path(stretch(V.ref, 0, V.len))}" stroke="#262B33" ${base} stroke-width="18"/>` + shades(m => mix(cB, gainAt(m) < 0 ? cG : cR, Math.round(Math.abs(gainAt(m)) ** 0.7 * 18) / 20), V.ref).map(([a, b, k]) => `<path d="${path(stretch(V.ref, a, b))}" stroke="${k}" ${base} stroke-width="18"/>`).join('');
+    if (cmp && kind === 'driver') band = `<path d="${path(stretch(V.ref, 0, V.len))}" stroke="#262B33" ${base} stroke-width="18"/>` + shades(m => tint(cB, m), V.ref, 3).map(([a, b, k]) => `<path d="${path(stretch(V.ref, a, b))}" stroke="${k}" ${base} stroke-width="18"/>`).join('');
     $('trlines').innerHTML = `<g id="trgain">${band}</g>` + (showB ? fastA ? one(1) + lineA : lineA + one(1) : lineA);
     const rails = !opts.brakes ? '' : V.runs.map((r, i) => i && !showB ? '' : V.zones[i].map(z => {
       const end = z.gas ?? z.end, off = 9 + i * 3.5, pts = [];

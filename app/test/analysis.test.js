@@ -125,9 +125,9 @@ for (const side of [1, -1]) {
 {
   const d = Array.from({ length: 501 }, (_, i) => i * 2), t = d.map(m => m / 50), a = { time: 20.2, c: { d, t: t.map((x, i) => x + 0.2 * Math.min(1, Math.max(0, (d[i] - 400) / 200))) } }, b = { time: 20, c: { d, t } };
   const g = A.gainMap(a, b, 1000), at = m => g[Math.round(m / 5)];
-  assert.strictEqual(g.length, 200); assert(at(500) > 0.95 && Math.abs(at(200)) < 0.01 && Math.abs(at(800)) < 0.01);
-  assert(g.every((v, i) => !i || Math.abs(v - g[i - 1]) < 0.15), 'weicher Übergang'); // keine Sprünge
-  assert(A.gainMap(b, a, 1000)[100] < -0.95);
+  assert.strictEqual(g.length, 200); assert(at(500) > 0.9 && Math.abs(at(200)) < 0.01 && Math.abs(at(800)) < 0.01);
+  assert(g.every((v, i) => Math.abs(v - g.at(i - 1)) < 0.08), 'weicher Übergang, auch über Start/Ziel');
+  assert(A.gainMap(b, a, 1000)[100] < -0.9);
   assert(A.gainMap(b, b, 1000).every(v => v === 0));
 }
 

@@ -50,9 +50,10 @@
   function gainMap(a, b, len, step = 5) {
     const n = Math.max(1, Math.round(len / step)), dl = delta(a, b, len, n), W = Math.ceil(90 / step), w = Array.from({ length: 2 * W + 1 }, (_, i) => Math.exp(-(((i - W) * step / 35) ** 2) / 2));
     const raw = Array.from({ length: n }, (_, i) => (dl[i + 1].dt - dl[i].dt) / (len / n));
-    const v = raw.map((_, i) => { let s = 0, g = 0; w.forEach((f, j) => { const k = i + j - W; if (k >= 0 && k < n) { s += raw[k] * f; g += f; } }); return s / g; });
+    // Rundum geglättet, damit Start und Ziel nahtlos anschließen
+    const sum = w.reduce((x, y) => x + y), soft = r => r.map((_, i) => w.reduce((x, f, j) => x + f * r[(((i + j - W) % n) + n) % n], 0) / sum), v = soft(raw);
     const top = Math.max(0.0004, v.map(Math.abs).sort((x, y) => x - y)[Math.floor(n * 0.9)]);
-    return v.map(x => Math.max(-1, Math.min(1, x / top)));
+    return soft(v.map(x => Math.max(-1, Math.min(1, x / top)))); // nochmal, sonst kippt die Farbe neben starken Stellen hart
   }
 
   // Bremsphasen: Beginn, Ende und der Punkt, an dem danach wieder Gas kommt.

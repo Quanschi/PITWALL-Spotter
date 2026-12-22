@@ -79,3 +79,4 @@
 .trbars i{flex:1;max-width:26px;background:var(--line2);border-radius:3px}
 .trbars i.best{background:var(--amber)}
 .trbars i.off{background:var(--red);opacity:.5}
+.trnote{position:absolute;left:8px;bottom:6px;font-size:12px;color:var(--muted)}

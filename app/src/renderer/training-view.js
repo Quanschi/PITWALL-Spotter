@@ -10,6 +10,7 @@
   const save = () => { try { localStorage.setItem(STORE, JSON.stringify({ opts, filt: { ...filt, q: '' } })); } catch {} };
 
   let S = null, root = null, view = 'home', sel = { a: null, b: null };
+  let turnRows = [];
   let team = null, teamLoading = false, delArm = null, msg = '', sig = '';
   const cache = {};
   let V = null; // laufende Vergleichsansicht
@@ -146,6 +147,7 @@
     try {
       const a = await load(la), b = lb ? await load(lb) : null;
       if (a.c.d.length < 10 || (b && b.c.d.length < 10)) throw new Error('Diese Runde hat keine Streckendaten');
+      turnRows = (await cmd('turns').catch(() => null))?.rows || turnRows;
       view = 'lap'; build(a, b);
     } catch (e) { msg = e.message; view = 'home'; home(); }
   }
@@ -172,9 +174,9 @@
     const pts = runs.map(r => line(r.c));
     const xs = pts.flat().map(p => p[0]), ys = pts.flat().map(p => p[1]);
     const box = { x: Math.min(...xs) - 40, y: Math.min(...ys) - 40, w: Math.max(...xs) - Math.min(...xs) + 80, h: Math.max(...ys) - Math.min(...ys) + 80 };
-    const corners = A.turns(ref.track, len, ref.c), zones = runs.map(r => A.brakes(r.c)), sectors = A.sectorEnds(ref);
+    const turnDef = A.turnDef(turnRows, ref.track, ref.trackLen), corners = A.turns(turnDef, ref.c), zones = runs.map(r => A.brakes(r.c)), sectors = A.sectorEnds(ref);
     const dl = b ? A.delta(a, b, len) : null;
-    V = { a, b, runs, len, ref, box, corners, zones, sectors, dl, t: a.c.t[0], playing: false, zoom: 1, cx: box.x + box.w / 2, cy: box.y + box.h / 2, loop: null, mark: null, last: 0, raf: 0 };
+    V = { a, b, runs, len, ref, box, turnDef, corners, zones, sectors, dl, t: a.c.t[0], playing: false, zoom: 1, cx: box.x + box.w / 2, cy: box.y + box.h / 2, loop: null, mark: null, last: 0, raf: 0 };
 
     const vmax = Math.max(...runs.flatMap(r => r.c.v)) || 1;
     const chart = (key, max, h, colors) => runs.map((r, i) => `<path d="${path(r.c.d.map((d, k) => [d / len * 1000, h - r.c[key][k] / max * (h - 4) - 2]))}" fill="none" stroke="${colors[i]}" stroke-width="1.4" vector-effect="non-scaling-stroke"/>`).join('');
@@ -209,6 +211,7 @@
           ${runs.map((r, i) => `<circle id="trdot${i}" fill="${COL[i]}" stroke="var(--carbon)" stroke-width="2" vector-effect="non-scaling-stroke"/>`).join('')}
         </svg>
         <div id="trlabels"></div>
+        ${turnDef ? '' : '<div class="trnote">Kurven für diese Strecke noch nicht festgelegt</div>'}
         ${runs.map((r, i) => `<div class="trholo" id="trholo${i}" style="border-color:${COL[i]}"></div>`).join('')}
         <div class="trzoom"><button type="button" class="ibtn" data-tr="zin" aria-label="Vergrößern">+</button><button type="button" class="ibtn" data-tr="zout" aria-label="Verkleinern">−</button><button type="button" class="ibtn" data-tr="zfit" aria-label="Ganze Strecke">⛶</button></div>
       </div>
@@ -222,7 +225,7 @@
         ${row('Speed', 56, chart('v', vmax, 56, COL), 'trv-v')}
         ${row('Gas', 36, chart('g', 1, 36, ['var(--green)', COL[1]]), 'trv-g')}
         ${row('Bremse', 36, chart('b', 1, 36, ['var(--red)', COL[1]]), 'trv-b')}
-        <div class="trc"><span></span><span class="s" id="trhint">Klick auf eine Kurve spielt sie in Schleife. Rechtsklick setzt Start und Ende selbst.</span><span></span></div>
+        <div class="trc"><span></span><span class="s" id="trhint">${corners.length ? 'Klick auf eine Kurve spielt sie in Schleife. ' : ''}Rechtsklick setzt Start und Ende selbst.</span><span></span></div>
       </div>
     </div>`;
     panels();
@@ -237,9 +240,9 @@
 
   const PANELS = {
     corners: ['Kurven', () => {
-      if (!V.corners.length) return '<div class="s">Für diese Strecke sind die offiziellen Kurven noch nicht geprüft.</div>';
+      if (!V.corners.length) return '<div class="s">Kurven für diese Strecke noch nicht festgelegt.</div>';
       const hits = V.b ? A.compareLine(V.a.c, V.b.c, V.len, undefined, V.corners).apex : [];
-      const mine = A.turns(V.a.track, V.len, V.a.c);
+      const mine = A.turns(V.turnDef, V.a.c);
       return `<table class="trt"><thead><tr><th>Kurve</th><th>Min. km/h</th><th>Gang</th><th>Apex</th></tr></thead><tbody>${V.corners.map(k => {
         const own = mine.find(x => x.n === k.n);
         const h = hits.find(x => x.d === k.d);

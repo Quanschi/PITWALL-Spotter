@@ -524,6 +524,12 @@ class Sync {
 
   // Geteilte Lap ins gemeinsame Streckenmodell einrechnen. `laps` dient als Versionsnummer:
   // hat gleichzeitig jemand anderes gespeichert, wird einmal neu gelesen.
+  // Offizielle Kurvennummern aller Strecken (null = gerade nicht abrufbar).
+  async trackTurns() {
+    const { data, error } = await this.db.from('track_turns').select('track, length_m, turns');
+    return error ? null : data;
+  }
+
   async shareTrack(track, gz) {
     const { score } = JSON.parse(zlib.gunzipSync(gz));
     if (!score?.d?.length) return; // Laps älterer Versionen haben keine Streckendaten

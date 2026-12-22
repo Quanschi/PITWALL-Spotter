@@ -293,6 +293,14 @@ const commands = {
     for (const k of ['ambient', 'trackTemp', 'rain', 'wetness', 'cloud', 'wind', 'compoundF', 'compoundR']) env[k] = j[k] ?? null;
     return { ok: true, time: j.time, trackLen: j.trackLen || null, channels: out, slow, env };
   },
+  // Kurvennummern aus der Datenbank; letzte Antwort bleibt für offline gespeichert.
+  turns: async () => {
+    const file = path.join(DATA, 'turns.json');
+    let rows = await sync.trackTurns().catch(() => null);
+    if (rows) { try { fs.writeFileSync(file, JSON.stringify(rows)); } catch {} }
+    else { try { rows = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { rows = []; } }
+    return { ok: true, rows };
+  },
   keepLap: async ({ id, keep }) => { const ok = engine.training.setKeep(id, keep); send(engine.state()); return { ok }; },
   keepSession: async ({ session, keep }) => { const ok = engine.training.keepSession(session, keep); send(engine.state()); return { ok }; },
   deleteLap: async ({ id }) => { const ok = engine.training.remove(id); send(engine.state()); return { ok }; },

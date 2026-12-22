@@ -4,6 +4,7 @@ const fs = require('fs');
 const { Sync } = require('./sync');
 const { Engine } = require('./engine');
 const trackdata = require('./trackdata');
+const lapview = require('./lapview');
 const fg = require('./foreground');
 
 if (!app.requestSingleInstanceLock()) { app.quit(); process.exit(0); }
@@ -26,6 +27,7 @@ const DEFAULTS = {
   shortcuts: { toggle: 'Ctrl+Shift+P', mouse: 'Ctrl+Shift+M', tab1: 'Ctrl+Shift+1', tab2: 'Ctrl+Shift+2', tab3: 'Ctrl+Shift+3', tab4: 'Ctrl+Shift+4', tab5: '', incident: 'Ctrl+Shift+V', driverChange: 'Ctrl+Shift+F' },
   autostart: false, tray: true, autoUpdate: true, useRest: true,
   trainingRecord: true,
+  trainRef: 'best', trainRefLap: null, // Vergleichsrunde im Trainings-Overlay: best | team | last | pick
 };
 
 const settings = {
@@ -274,27 +276,14 @@ const commands = {
     if (res.ok) { engine.training.setShared(id, false); send(engine.state()); }
     return res;
   },
-  teamLaps: async ({ track }) => ({ ok: true, laps: await sync.teamLaps(track) }),
-  // Kanäle für Karte und Kurven, auf ~50 Werte/s ausgedünnt.
+  teamLaps: async ({ track }) => { const laps = await sync.teamLaps(track); return { ok: !!laps, laps: laps || [] }; },
   lapData: async ({ local, path: filePath }) => {
     let gz;
     if (local) { const r = engine.training.read(local); if (!r) return { ok: false }; gz = r.gz; }
     else gz = await sync.fetchLap(String(filePath));
     if (!gz) return { ok: false };
-    // Fremde Runden: Größenlimit, damit eine manipulierte Datei die App nicht lahmlegt.
-    let j;
-    try { j = JSON.parse(require('zlib').gunzipSync(gz, { maxOutputLength: 64 * 1024 * 1024 })); }
-    catch (e) { console.error('lapData:', e.message); return { ok: false }; }
-    if (!j || !j.channels || !Array.isArray(j.channels.t)) return { ok: false };
-    const c = j.channels, step = Math.max(1, Math.round(c.t.length / ((j.time || 100) * 50)));
-    const out = {};
-    for (const k of ['t', 'd', 'x', 'z', 'v', 'g', 'b', 's', 'n']) out[k] = (c[k] || []).filter((_, i) => i % step === 0);
-    const slow = {}, sc = j.slow || {};
-    for (const k of ['t', 'bias', 'absSet', 'tcSet', 'tcSlip', 'tcCut', ...['press', 'wear', 'tempM', 'brakeTemp'].flatMap(n => ['FL', 'FR', 'RL', 'RR'].map(w => n + w))]) if (Array.isArray(sc[k])) slow[k] = sc[k];
-    const env = {};
-    for (const k of ['ambient', 'trackTemp', 'rain', 'wetness', 'cloud', 'wind', 'compoundF', 'compoundR']) env[k] = j[k] ?? null;
-    const setup = j.setup && typeof j.setup === 'object' ? Object.fromEntries(Object.entries(j.setup).filter(([, v]) => typeof v === 'string').slice(0, 250)) : null;
-    return { ok: true, time: j.time, trackLen: j.trackLen || null, channels: out, slow, env, setup };
+    try { const v = lapview.view(gz); return v ? { ok: true, ...v } : { ok: false }; }
+    catch (e) { log('lapData', e.message); return { ok: false }; }
   },
   // Kurvennummern: lokal gespeichert, aus der Datenbank nur Neues (trackdata.js).
   turns: async () => ({ ok: true, rows: await (turnData ??= trackdata.create(path.join(DATA, 'turns.json'), sync))() }),

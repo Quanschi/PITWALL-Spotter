@@ -12,7 +12,7 @@ const removed = [];
 const query = () => {
   const f = [];
   const q = {
-    select: () => q, eq: (k, v) => (f.push(r => r[k] === v), q), gt: (k, v) => (f.push(r => r[k] > v), q),
+    select: () => q, eq: (k, v) => (f.push(r => r[k] === v), q), in: (k, v) => (f.push(r => v.includes(r[k])), q), gt: (k, v) => (f.push(r => r[k] > v), q),
     delete: () => ({ eq: (k, v) => { rows.splice(rows.findIndex(r => r[k] === v), 1); return Promise.resolve({}); } }),
     upsert: row => { rows.push(row); return Promise.resolve({}); },
     then: (ok, bad) => Promise.resolve({ data: rows.filter(r => f.every(x => x(r))) }).then(ok, bad),
@@ -33,6 +33,12 @@ const self = Object.assign(Object.create(Sync.prototype), {
   assert.strictEqual(sent[1].setup.VM_REAR_WING, '3', 'mit Haken geht es mit');
   rows.splice(rows.findIndex(r => r.id === 'me/mit.json.gz'), 1);
   assert.ok(res.ok);
+  // Mit Modell geteilt: ersetzt auch die alte Runde, die noch unter dem Lackierungsnamen steht
+  rows.push({ id: 'me/lack.json.gz', user_id: 'me', track: 'U', vehicle: 'BMW Team #1', lap_time: 110 });
+  const m = await self.shareLap({ id: 'modell', track: 'U', vehicle: 'BMW Team #1', model: 'BMW M4 LMGT3', time: 105, at: Date.now() }, gz);
+  assert.deepStrictEqual(m.replaced, ['lack']);
+  assert.strictEqual(rows.find(r => r.id === 'me/modell.json.gz').vehicle, 'BMW M4 LMGT3');
+  rows.splice(rows.findIndex(r => r.id === 'me/modell.json.gz'), 1); removed.length = 1;
   assert.deepStrictEqual(res.replaced, ['alt'], 'nur die eigene langsamere im selben Auto');
   assert.deepStrictEqual(removed, ['me/alt.json.gz']);
   assert.deepStrictEqual(rows.map(r => r.id).sort(), ['du/fremd.json.gz', 'me/anderes-auto.json.gz', 'me/neu.json.gz', 'me/schneller.json.gz']);

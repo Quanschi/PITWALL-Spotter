@@ -135,11 +135,30 @@
     return { avg, sd, percent: 100 * (1 - sd / avg) };
   }
 
+  // Wo über eine Session Zeit liegen bleibt: je Kurve der Schnitt aller Durchfahrten gegen die eigene beste.
+  // laps: vorbereitete gültige Runden. Ergebnis nach Verlust sortiert, brake/apex = Schnitt minus beste Durchfahrt.
+  const LOSS_BEFORE = 200, LOSS_AFTER = 100;
+  function timeLoss(def, laps, len) {
+    if (!def || laps.length < 2) return [];
+    const mean = a => a.reduce((x, y) => x + y, 0) / a.length;
+    const zones = laps.map(l => brakes(l.c)), apex = laps.map(l => turns(def, l.c));
+    return def.turns.map(([n, m], i) => {
+      const prev = def.turns[i - 1], next = def.turns[i + 1];
+      const from = Math.max(m - LOSS_BEFORE, prev ? (prev[1] + m) / 2 : 0), to = Math.min(m + LOSS_AFTER, next ? (m + next[1]) / 2 : len);
+      const pass = laps.map((l, k) => {
+        const z = zones[k].filter(x => x.from >= from && x.from < m).at(-1), a = apex[k].find(x => x.n === String(n));
+        return { lap: l, time: timeAt(l, to, len) - timeAt(l, from, len), brake: z ? z.from : null, v: a ? a.v : null };
+      }).sort((x, y) => x.time - y.time);
+      const best = pass[0], diff = key => pass.every(p => p[key] != null) ? mean(pass.map(p => p[key])) - best[key] : null;
+      return { n: String(n), d: m, from, to, loss: mean(pass.map(p => p.time)) - best.time, best: best.lap, slowest: pass.at(-1).lap, brake: diff('brake'), apex: diff('v') };
+    }).sort((x, y) => y.loss - x.loss);
+  }
+
   // Gespeicherte oder geladene Runde (Meta + Kanäle) für die Anzeige vorbereiten.
   function prepare(meta, channels) {
     return { ...meta, c: track(channels) };
   }
 
-  const api = { point, track, at, timeAt, delta, brakes, corners, turnDef, turns, offset, compareLine, sectorEnds, consistency, prepare };
+  const api = { point, track, at, timeAt, delta, brakes, corners, turnDef, turns, offset, compareLine, sectorEnds, consistency, timeLoss, prepare };
   if (typeof module !== 'undefined') module.exports = api; else window.Analysis = api;
 })();

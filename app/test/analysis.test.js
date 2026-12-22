@@ -56,4 +56,19 @@ assert.strictEqual(A.consistency([100]), null);
   assert.strictEqual(A.turns(null, c).length, 0);
 }
 
+// Zeitverlust je Kurve: Schnitt gegen die eigene beste Durchfahrt, mit Bremspunkt und Scheiteltempo
+{
+  const def = { track: 'T', length_m: 1000, turns: [['1', 500], ['2', 900]] };
+  const good = lap(), early = lap(20);
+  const L = A.timeLoss(def, [early, good], 1000);
+  assert.strictEqual(L[0].n, '1');
+  assert.strictEqual(L[0].best, good);
+  assert.strictEqual(L[0].slowest, early);
+  assert.ok(L[0].loss > 0 && L[0].loss < early.time - good.time + 1e-9);
+  assert.strictEqual(L[0].brake, -10, 'im Schnitt 10 m früher gebremst');
+  assert.ok(L[0].apex < -5, 'am Scheitel langsamer');
+  assert.strictEqual(A.timeLoss(def, [good], 1000).length, 0);
+  assert.strictEqual(A.timeLoss(null, [good, early], 1000).length, 0);
+}
+
 console.log('analysis ok');

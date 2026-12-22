@@ -9,128 +9,41 @@
   const filt = { q: '', track: '', car: '', tank: '', who: '', ...saved.filt, q2: undefined };
   const save = () => { try { localStorage.setItem(STORE, JSON.stringify({ opts, filt: { ...filt, q: '' } })); } catch {} };
 
+  if (filt.car && !/^(cls|car):/.test(filt.car)) filt.car = ''; // Filter aus älteren Versionen
   let S = null, root = null, view = 'home', sel = { a: null, b: null };
-  let turnRows = [], shareArm = null, shareSetup = false;
-  let team = null, teamLoading = false, delArm = null, msg = '', sig = '';
+  let turnRows = [], team = null, offline = false, sig = '';
   const cache = {};
   let V = null; // laufende Vergleichsansicht
 
-  const lapTime = t => { if (!(t > 0)) return '–'; const m = Math.floor(t / 60), r = t - m * 60; return m + ':' + r.toFixed(3).padStart(6, '0').replace('.', ','); };
-  const num = (t, n = 3) => t > 0 ? t.toFixed(n).replace('.', ',') : '–';
-  const gap = d => (d > 0 ? '+' : d < 0 ? '−' : '±') + Math.abs(d).toFixed(3).replace('.', ',');
+  const { lapTime, num, gap } = TrainingHome;
 
-  // ---------- Runden-Liste (lokal und Team) ----------
+  // ---------- Runden (lokal und Team) ----------
+  // Auto = Modell („BMW M4 LMGT3“); ältere Runden kennen nur den Lackierungsnamen.
   function laps() {
     const T = S.training || { laps: [] };
     const me = (S.user && S.user.name) || 'Ich';
-    const mine = (T.laps || []).map(l => ({ key: 'L:' + l.id, id: l.id, own: true, local: true, name: me, track: l.track, car: l.vehicle, time: l.time, s1: l.s1, s2: l.s2, s3: l.s3, tank: l.tank, tankPct: l.tankPct, valid: l.valid, reason: l.reason, lap: l.lap, at: l.at, shared: l.shared, keep: l.keep, session: l.session, sessionKeep: l.sessionKeep, hasSetup: l.hasSetup }));
+    const mine = (T.laps || []).map(l => ({ ...l, key: 'L:' + l.id, own: true, local: true, name: me, car: l.model || l.vehicle }));
     const others = (team || []).filter(l => !(S.user && l.user_id === S.user.id && mine.some(m => String(l.file_path).endsWith('/' + m.id + '.json.gz'))))
-      .map(l => ({ key: 'T:' + l.file_path, path: l.file_path, own: !!(S.user && l.user_id === S.user.id), local: false, name: l.driver_name || '–', track: l.track, car: l.vehicle, time: Number(l.lap_time), s1: Number(l.s1) || null, s2: Number(l.s2) || null, tank: l.tank, tankPct: l.tank_pct, valid: true, lap: l.lap, at: Date.parse(l.driven_at), shared: true }));
+      .map(l => ({ key: 'T:' + l.file_path, path: l.file_path, own: !!(S.user && l.user_id === S.user.id), local: false, name: l.driver_name || '–', track: l.track, car: l.vehicle, time: Number(l.lap_time), s1: Number(l.s1) || null, s2: Number(l.s2) || null, s3: Number(l.s3) || null, tank: l.tank, tankPct: l.tank_pct, valid: true, lap: l.lap, at: Date.parse(l.driven_at), shared: true }));
     return [...mine, ...others];
   }
 
-  function filtered() {
-    const q = filt.q.trim().toLowerCase();
-    return laps().filter(l => (!filt.track || l.track === filt.track) && (!filt.car || l.car === filt.car) && (!filt.tank || l.tank === filt.tank)
-      && (!filt.who || (filt.who === 'mine' ? l.own : !l.own))
-      && (!q || [l.name, l.track, l.car, l.tank, lapTime(l.time)].join(' ').toLowerCase().includes(q)))
-      .sort((a, b) => b.at - a.at);
+  async function loadTeam() {
+    if (team) return;
+    team = [];
+    const r = await cmd('teamLaps', { track: null }).catch(() => null);
+    offline = !(r && r.ok); team = (r && r.laps) || [];
+    if (view === 'home') home.draw();
   }
+  async function turns() { turnRows = (await cmd('turns').catch(() => null))?.rows || turnRows; return turnRows; }
 
-  // Letzte eigene gültige Runde gegen die schnellste andere auf derselben Strecke (gleiches Auto zuerst).
-  function quickPair() {
-    const all = laps().filter(l => l.valid);
-    const last = all.filter(l => l.own && l.local).sort((a, b) => b.at - a.at)[0];
-    if (!last) return null;
-    const same = all.filter(l => l.key !== last.key && l.track === last.track).sort((a, b) => (b.car === last.car) - (a.car === last.car) || a.time - b.time);
-    return { a: last, b: same[0] || null };
-  }
-
-  function loadTeam() {
-    if (team !== null || teamLoading) return;
-    teamLoading = true;
-    cmd('teamLaps', { track: null }).then(r => { team = (r && r.laps) || []; teamLoading = false; if (view === 'home') home(); })
-      .catch(() => { team = []; teamLoading = false; });
-  }
-
-  // ---------- Startseite ----------
-  function status() {
-    const T = S.training || {};
-    const c = { rec: ['var(--green)', 'zeichnet auf', true], pause: ['var(--muted)', 'pausiert'], wait: ['var(--amber)', 'wartet auf LMU'] }[T.status]
-      || ['var(--muted)', T.kind === 'training' ? 'nicht im Auto' : T.kind ? (T.kind === 'race' ? 'Rennen' : 'Quali') + ' · keine Aufnahme' : 'kein Training'];
-    return `<span class="livechip" style="color:${c[0]};background:var(--panel2)"><span class="dot ${c[2] ? 'pulse' : ''}" style="background:${c[0]}"></span>${c[1]}</span>`;
-  }
-
-  const options = (list, cur, all) => `<option value="">${all}</option>` + list.map(v => `<option value="${esc(v)}" ${v === cur ? 'selected' : ''}>${esc(v)}</option>`).join('');
-
-  function home() {
-    const T = S.training || {};
-    const all = laps();
-    const uniq = k => [...new Set(all.map(l => l[k]).filter(Boolean))].sort();
-    const byKey = k => all.find(l => l.key === k) || null;
-    const q = quickPair();
-    const a = byKey(sel.a), b = byKey(sel.b);
-    const card = (l, tag) => l ? `<div class="trpick"><b class="trtag ${tag}">${tag.toUpperCase()}</b><div><div class="t">${esc(l.name)} <span class="mono">${lapTime(l.time)}</span></div><div class="s">${esc(l.car || '–')} · ${esc(l.track || '–')}</div></div></div>`
-      : `<div class="trpick"><b class="trtag ${tag}">${tag.toUpperCase()}</b><div class="s">unten wählen</div></div>`;
-    root.innerHTML = `<div class="tr">
-      <div class="trhead"><h1>Training</h1>${status()}<div style="flex:1"></div>
-        <label class="switch"><input type="checkbox" data-tr="record" ${S.settings.trainingRecord !== false ? 'checked' : ''}>Automatisch aufzeichnen</label></div>
-      <div class="card trcur"><div><div class="lbl">Strecke</div><div class="t">${esc(T.track || '–')}</div></div><div><div class="lbl">Fahrzeug</div><div class="t">${esc(T.vehicle || '–')}</div></div></div>
-      <div class="card trquick">
-        <button type="button" class="btn primary" data-tr="quick" ${q && q.a ? '' : 'disabled'}>Letzte gegen beste Runde</button>
-        ${card(a, 'a')}${card(b, 'b')}
-        <button type="button" class="btn" data-tr="open" ${a ? '' : 'disabled'}>${b ? 'Vergleichen' : 'Ansehen'}</button>
-      </div>
-      <div class="trfilter">
-        <span class="trseg">${[['laps', 'Runden'], ['sessions', 'Sessions']].map(([k, t]) => `<button type="button" class="${opts.list === k ? 'on' : ''}" data-tr="list" data-k="${k}" aria-pressed="${opts.list === k}">${t}</button>`).join('')}</span>
-        <input type="text" id="trq" placeholder="Suchen" aria-label="Runden suchen" value="${esc(filt.q)}">
-        <select data-tr="track" aria-label="Strecke">${options(uniq('track'), filt.track, 'Alle Strecken')}</select>
-        <select data-tr="car" aria-label="Fahrzeug">${options(uniq('car'), filt.car, 'Alle Fahrzeuge')}</select>
-        <select data-tr="tank" aria-label="Tank">${options(['Quali', 'Mittel', 'Voll'], filt.tank, 'Jeder Tank')}</select>
-        <select data-tr="who" aria-label="Fahrer"><option value="">Alle</option><option value="mine" ${filt.who === 'mine' ? 'selected' : ''}>Meine</option><option value="team" ${filt.who === 'team' ? 'selected' : ''}>Team</option></select>
-      </div>
-      ${msg ? `<div class="err" role="status">${esc(msg)}</div>` : ''}
-      <div class="card trlist" id="trlist">${opts.list === 'sessions' ? sessions() : list()}</div>
-    </div>`;
-  }
-
-  function list() {
-    const rows = filtered();
-    if (!rows.length) return `<div class="trempty">${laps().length ? 'Keine Runde passt zum Filter.' : 'Noch keine Runde. Fahr im Training eine volle Runde, sie erscheint dann hier.'}</div>`;
-    return rows.map(l => `<div class="trrow ${l.valid ? '' : 'off'}">
-      <span class="trab"><button type="button" class="${sel.a === l.key ? 'on a' : ''}" data-tr="a" data-key="${esc(l.key)}" aria-label="Als A wählen" aria-pressed="${sel.a === l.key}">A</button><button type="button" class="${sel.b === l.key ? 'on b' : ''}" data-tr="b" data-key="${esc(l.key)}" aria-label="Als B wählen" aria-pressed="${sel.b === l.key}">B</button></span>
-      <span class="mono trtime">${lapTime(l.time)}</span>
-      <span class="trwho"><span class="t">${esc(l.name)}</span><span class="s">${esc(l.car || '–')} · ${esc(l.track || '–')} · ${new Date(l.at).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}</span></span>
-      <span class="s">${esc(l.tank || '–')}${l.tankPct != null ? ' ' + l.tankPct + ' %' : ''}</span>
-      <span class="s" style="color:${l.valid ? 'var(--green)' : 'var(--amber)'}">${l.valid ? 'gültig' : esc(l.reason || 'ungültig')}</span>
-      <span class="tract">${shareArm === l.id && l.local ? `<label class="switch"><input type="checkbox" data-tr="shsetup" ${shareSetup ? 'checked' : ''}>Setup mitteilen</label><button type="button" class="btn primary" data-tr="sharego" data-id="${esc(l.id)}">Runde teilen</button><button type="button" class="ibtn" data-tr="shareoff" aria-label="Abbrechen">✕</button>` : `${l.local ? `<button type="button" class="ibtn ${l.keep ? 'on' : ''}" data-tr="keep" data-id="${esc(l.id)}" aria-pressed="${!!l.keep}" aria-label="Behalten" title="Behalten">★</button>` : ''}
-        ${l.local && l.valid ? `<button type="button" class="btn" data-tr="${l.shared ? 'unshare' : 'share'}" data-id="${esc(l.id)}">${l.shared ? 'Zurückziehen' : 'Teilen'}</button>` : ''}
-        ${l.local ? `<button type="button" class="btn ${delArm === l.id ? 'danger' : ''}" data-tr="del" data-id="${esc(l.id)}">${delArm === l.id ? 'Wirklich löschen' : 'Löschen'}</button>` : ''}`}</span>
-    </div>`).join('');
-  }
-
-  // Eigene Runden je Session: Bestzeit, Schnitt und wie gleichmäßig (100 % = jedes Mal dieselbe Zeit).
-  function sessions() {
-    const groups = new Map();
-    for (const l of filtered().filter(x => x.local)) { const k = l.session || l.id; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(l); }
-    if (!groups.size) return '<div class="trempty">Noch keine Session mit eigenen Runden.</div>';
-    return [...groups.entries()].map(([key, ls]) => {
-      const inOrder = [...ls].sort((a, b) => a.at - b.at), ok = inOrder.filter(l => l.valid);
-      const c = ok.length >= 2 ? A.consistency(ok.map(l => l.time)) : null;
-      const sec = ok.length >= 2 ? ['s1', 's2', 's3'].map(s => ok.every(l => l[s] > 0) ? A.consistency(ok.map(l => l[s])) : null) : [null, null, null];
-      const worst = sec.reduce((w, x, i) => x && (w < 0 || x.percent < sec[w].percent) ? i : w, -1);
-      const best = ok.length ? Math.min(...ok.map(l => l.time)) : 0, slowest = ok.length ? Math.max(...ok.map(l => l.time)) : 0;
-      const pct = x => x ? x.percent.toFixed(1).replace('.', ',') + ' %' : '–';
-      const box = (label, val, sub, warn) => `<div class="trbox ${warn ? 'warn' : ''}"><span class="lbl">${label}</span><b class="mono">${val}</b><span class="s">${sub}</span></div>`;
-      const kept = ls.every(l => l.sessionKeep);
-      return `<div class="trsess">
-        <div class="trhead"><span class="t">${esc(ls[0].track || '–')}</span><span class="s">${esc(ls[0].car || '–')} · ${new Date(inOrder[0].at).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })} · ${ok.length} von ${ls.length} gültig</span><div style="flex:1"></div>
-          <button type="button" class="btn ${kept ? 'primary' : ''}" data-tr="keepses" data-id="${esc(key)}" aria-pressed="${kept}">${kept ? 'Session wird behalten' : 'Session behalten'}</button></div>
-        <div class="trboxes">${box('Beste', lapTime(best), 'Schnitt ' + (c ? lapTime(c.avg) : '–'))}${box('Konstanz', pct(c), c ? '± ' + num(c.sd) + ' s' : 'ab 2 gültigen Runden')}${sec.map((x, i) => box('Sektor ' + (i + 1), pct(x), x ? '± ' + num(x.sd) + ' s' : '–', i === worst)).join('')}</div>
-        <div class="trbars">${inOrder.map(l => `<i class="${l.valid ? '' : 'off'} ${l.valid && l.time === best ? 'best' : ''}" style="height:${l.valid && slowest > best ? 100 - (l.time - best) / (slowest - best) * 70 : l.valid ? 100 : 18}%" title="Runde ${l.lap}: ${lapTime(l.time)}${l.valid ? '' : ' (' + esc(l.reason || 'ungültig') + ')'}"></i>`).join('')}</div>
-      </div>`;
-    }).join('');
-  }
+  const home = TrainingHome.create({
+    get S() { return S; }, get root() { return root; }, get offline() { return offline; },
+    opts, filt, save, laps, load, turns,
+    reload: () => { team = null; return loadTeam(); },
+    redraw: () => { if (view === 'home') home.draw(); },
+    open: (a, b, how) => { sel = { a, b: b || null }; return open(how); },
+  });
 
   // ---------- Vergleich ----------
   async function load(l) {
@@ -140,16 +53,17 @@
     return (cache[l.key] = A.prepare({ time: r.time || l.time, s1: l.s1, s2: l.s2, name: l.name, car: l.car, track: l.track, trackLen: r.trackLen, slow: r.slow || {}, env: r.env || {}, setup: r.setup || null }, r.channels));
   }
 
-  async function open() {
+  async function open(how = {}) {
     const all = laps(), la = all.find(l => l.key === sel.a), lb = all.find(l => l.key === sel.b);
     if (!la) return;
-    msg = '';
+    home.say('');
     try {
       const a = await load(la), b = lb ? await load(lb) : null;
       if (a.c.d.length < 10 || (b && b.c.d.length < 10)) throw new Error('Diese Runde hat keine Streckendaten');
-      turnRows = (await cmd('turns').catch(() => null))?.rows || turnRows;
+      await turns();
       view = 'lap'; build(a, b);
-    } catch (e) { msg = e.message; view = 'home'; home(); }
+      if (how.turn) focusTurn(how.turn);
+    } catch (e) { home.say(e.message); view = 'home'; home.draw(); }
   }
 
   const COL = ['var(--amber)', 'var(--violet)'];
@@ -414,52 +328,30 @@
 
   // ---------- Bedienung ----------
   async function click(t) {
-    const act = t.dataset.tr, id = t.dataset.id;
+    const act = t.dataset.tr;
     switch (act) {
-      case 'a': case 'b': {
-        const other = act === 'a' ? 'b' : 'a';
-        sel[act] = sel[act] === t.dataset.key ? null : t.dataset.key;
-        if (sel[other] === sel[act]) sel[other] = null;
-        return home();
-      }
-      case 'quick': { const q = quickPair(); if (!q) return; sel = { a: q.a.key, b: q.b && q.b.key }; return open(); }
-      case 'open': return open();
-      case 'back': stop(); view = 'home'; return home();
-      case 'list': opts.list = t.dataset.k; save(); return home();
-      case 'keepses': { const on = t.getAttribute('aria-pressed') !== 'true'; await cmd('keepSession', { session: id, keep: on }); return; }
+      case 'back': stop(); view = 'home'; return home.draw();
       case 'setupall': opts.setupAll = !!t.dataset.k; save(); return panels();
       case 'panel': {
         const k = t.dataset.k;
         opts.panels = opts.panels.includes(k) ? opts.panels.filter(x => x !== k) : [...opts.panels, k];
         save(); t.classList.toggle('on'); t.setAttribute('aria-pressed', opts.panels.includes(k)); panels(); draw(); return placeCorners();
       }
-      case 'keep': { const l = laps().find(x => x.id === id); await cmd('keepLap', { id, keep: !(l && l.keep) }); return; }
-      case 'shareoff': shareArm = null; return home();
-      case 'share': case 'sharego': case 'unshare': {
-        const l = laps().find(x => x.id === id);
-        if (act === 'share' && l && l.hasSetup) { shareArm = id; shareSetup = false; return home(); }
-        t.disabled = true;
-        const r = await cmd(act === 'unshare' ? 'unshareLap' : 'shareLap', { id, setup: act === 'sharego' && shareSetup });
-        shareArm = null;
-        msg = r && r.ok ? '' : (r && r.error) || 'Hat nicht geklappt';
-        team = null; loadTeam(); return home();
-      }
-      case 'del': {
-        if (delArm === id) { delArm = null; await cmd('deleteLap', { id }); return; }
-        delArm = id; setTimeout(() => { if (delArm === id) { delArm = null; if (view === 'home') home(); } }, 4000); return home();
-      }
       case 'opt': { const k = t.dataset.k; opts[k] = !opts[k]; save(); t.classList.toggle('on', opts[k]); t.setAttribute('aria-pressed', opts[k]); if (k === 'follow' && opts[k] && V.zoom === 1) V.zoom = 6; return draw(); }
       case 'play': return play(!V.playing);
       case 'zin': return zoom(1.6);
       case 'zout': return zoom(1 / 1.6);
       case 'zfit': V.zoom = 1; return zoom(1);
-      case 'corner': {
-        const k = V.corners.find(c => c.n === t.dataset.n);
-        setLoop(k.d - 120, k.d + 100);
-        const [x, y] = posAt(V.ref, k.d); V.cx = x; V.cy = y; V.zoom = Math.max(V.zoom, 5);
-        return draw();
-      }
+      case 'corner': return focusTurn(t.dataset.n);
+      default: return home.click(act, t);
     }
+  }
+  function focusTurn(n) {
+    const k = V.corners.find(c => c.n === n);
+    if (!k) return;
+    setLoop(k.d - 120, k.d + 100);
+    const [x, y] = posAt(V.ref, k.d); V.cx = x; V.cy = y; V.zoom = Math.max(V.zoom, 5);
+    draw();
   }
 
   function scrubAt(svg, e) { const r = svg.getBoundingClientRect(); return (e.clientX - r.left) / r.width * V.len; }
@@ -483,12 +375,10 @@
     el.addEventListener('change', e => {
       const t = e.target, k = t.dataset.tr;
       if (!k) return;
-      if (k === 'record') return set('trainingRecord', t.checked);
-      if (k === 'shsetup') { shareSetup = t.checked; return; }
       if (k === 'speed') { opts.speed = Number(t.value); return save(); }
-      filt[k] = t.value; save(); home();
+      home.change(k, t);
     });
-    el.addEventListener('input', e => { if (e.target.id === 'trq') { filt.q = e.target.value; document.getElementById('trlist').innerHTML = opts.list === 'sessions' ? sessions() : list(); } });
+    el.addEventListener('input', e => { if (e.target.id === 'trq') home.search(e.target.value); });
     el.addEventListener('wheel', e => {
       if (view !== 'lap' || !V || !e.target.closest('#trmap')) return;
       e.preventDefault();
@@ -534,8 +424,8 @@
     loadTeam();
     if (view !== 'home') return;
     const T = S.training || {};
-    const next = JSON.stringify([T.status, T.kind, T.track, T.vehicle, S.settings.trainingRecord, (T.laps || []).map(l => [l.id, l.shared, l.keep, l.sessionKeep])]);
-    if (next !== sig) { sig = next; home(); }
+    const next = JSON.stringify([T.status, T.kind, T.track, T.vehicle, S.settings.trainingRecord, S.settings.trainRef, S.settings.trainRefLap, (T.laps || []).map(l => [l.id, l.shared, l.keep, l.sessionKeep])]);
+    if (next !== sig) { sig = next; home.draw(); }
   }
 
   window.TrainingView = { update };

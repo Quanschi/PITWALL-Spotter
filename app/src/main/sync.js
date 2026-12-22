@@ -506,7 +506,7 @@ class Sync {
     if (up.error && !/exist|duplicate/i.test(up.error.message)) return { ok: false, error: up.error.message };
     const { error } = await this.db.from('training_laps').upsert({
       id: file_path, user_id: this.user.id, driver_name: this.profile?.username || null,
-      track: meta.track, vehicle: meta.vehicle, lap: meta.lap, lap_time: meta.time, s1: meta.s1, s2: meta.s2, s3: meta.s3,
+      track: meta.track, vehicle: meta.model || meta.vehicle, lap: meta.lap, lap_time: meta.time, s1: meta.s1, s2: meta.s2, s3: meta.s3,
       top_speed: meta.top, tank_pct: meta.tankPct, tank: meta.tank, samples: meta.samples, file_path, driven_at: new Date(meta.at).toISOString(),
     }, { onConflict: 'id', ignoreDuplicates: true });
     if (error) return { ok: false, error: error.message };
@@ -518,7 +518,7 @@ class Sync {
   // Gefragt wird der Server: er kennt auch Laps, die lokal schon aufgeräumt sind.
   async dropSlower(meta, keepId) {
     const { data, error } = await this.db.from('training_laps').select('id')
-      .eq('user_id', this.user.id).eq('track', meta.track).eq('vehicle', meta.vehicle).gt('lap_time', meta.time);
+      .eq('user_id', this.user.id).eq('track', meta.track).in('vehicle', [...new Set([meta.model, meta.vehicle].filter(Boolean))]).gt('lap_time', meta.time);
     if (error) throw new Error(error.message);
     const gone = [];
     for (const { id } of data || []) {
@@ -569,12 +569,13 @@ class Sync {
     return { ok: true };
   }
 
+  // null = gerade nicht abrufbar (offline)
   async teamLaps(track) {
-    if (!this.user) return [];
-    let q = this.db.from('training_laps').select('id, user_id, driver_name, track, vehicle, lap, lap_time, s1, s2, s3, top_speed, tank_pct, tank, file_path, driven_at').order('lap_time').limit(60);
+    if (!this.user) return null;
+    let q = this.db.from('training_laps').select('id, user_id, driver_name, track, vehicle, lap, lap_time, s1, s2, s3, top_speed, tank_pct, tank, file_path, driven_at').order('driven_at', { ascending: false }).limit(300);
     if (track) q = q.eq('track', track);
     const { data, error } = await q;
-    if (error) { this.log('teamLaps', error.message); return []; }
+    if (error) { this.log('teamLaps', error.message); return null; }
     return data || [];
   }
 

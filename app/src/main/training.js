@@ -218,10 +218,10 @@ class Training {
     this.kind = kind;
     // Uhr zurückgesprungen, andere Strecke oder Sitzungsart -> neue Sitzung
     const mark = { et: info.mCurrentET, key: info.mTrackName + '|' + info.mSession };
-    if (this.mark && (mark.key !== this.mark.key || mark.et < this.mark.et - 5)) { this.newSession = true; this.lap = null; this.pending = null; }
+    if (this.mark && (mark.key !== this.mark.key || mark.et < this.mark.et - 5)) { this.abort(now); this.newSession = true; this.lap = null; this.pending = null; }
     this.mark = mark;
     if (kind !== 'training' || !t || !car || !car.mIsPlayer || car.mControl !== 0) {
-      if (this.lap) this.lap = null;
+      this.abort(now);
       this.status = null; this.live = null;
       return;
     }
@@ -277,6 +277,17 @@ class Training {
     };
   }
 
+  // Auto verlassen (Garage, Menü) mitten in der Runde: trotzdem speichern, sonst fehlt genau der Abflug.
+  // Unter 5 s Daten oder ohne echtes Tempo (nur in der Box gestanden) wird nichts angelegt.
+  abort(now) {
+    const lap = this.lap; this.lap = null;
+    if (this.pending) this.finish({ mLastLapTime: this.pending.prevLast }, now); // Ziellinie gerade erst überquert
+    if (!lap || lap.samples.t.length < 500 || lap.top < 50) return;
+    lap.aborted = true;
+    this.pending = { lap, prevLast: this.lastSeenLast, at: now };
+    this.finish({ mLastLapTime: this.lastSeenLast }, now);
+  }
+
   takeNewSession() { const n = !!this.newSession; this.newSession = false; return n; }
 
   newLap(n, t, car, info) {
@@ -296,7 +307,7 @@ class Training {
   finish(car, now) {
     const { lap, prevLast } = this.pending; this.pending = null;
     const fromScore = car.mLastLapTime > 0 && car.mLastLapTime !== prevLast;
-    const short = lap.info.trackLen > 0 && driven(lap.samples.x, lap.samples.z) < FULL_LAP * lap.info.trackLen;
+    const short = lap.aborted || lap.info.trackLen > 0 && driven(lap.samples.x, lap.samples.z) < FULL_LAP * lap.info.trackLen;
     const { time, reason } = judge({ ...lap, short }, lap.samples.t, car.mLastLapTime, fromScore);
     const s1 = fromScore && !reason && car.mLastSector1 > 0 ? car.mLastSector1 : null, s2c = fromScore && !reason && car.mLastSector2 > 0 ? car.mLastSector2 : null;
     const id = `${new Date(lap.startedAt).toISOString().replace(/[:.]/g, '-')}-L${lap.n}`;

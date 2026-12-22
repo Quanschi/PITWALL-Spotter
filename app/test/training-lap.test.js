@@ -33,6 +33,19 @@ assert.ok(l8 && !l8.valid && l8.reason === 'Unvollständig', 'Lap 8 unvollständ
 assert.ok(l9 && l9.valid && Math.abs(l9.time - 107.95) < 0.001, 'Lap 9 gültig mit Zeit aus der Wertung');
 assert.strictEqual(tr.bestFor('Test', 'Car'), 107.95, 'Bestzeit nur aus vollständigen Laps');
 
+// Zurück in die Garage mitten in der Runde: die angefangene Runde bleibt als "Abgebrochen" erhalten.
+{
+  const before = tr.laps.length, away = frame(10, 70, 107.95);
+  drive(10, 7, 70, 107.95);
+  away.car.mControl = 2;
+  tr.update(away, (now += 100));
+  const last = tr.laps[tr.laps.length - 1];
+  assert.strictEqual(tr.laps.length, before + 1, 'Teilrunde gespeichert');
+  assert.ok(!last.valid && last.lap === 10 && last.reason === 'Abgebrochen', 'als abgebrochen: ' + last.reason);
+  tr.update(away, (now += 100));
+  assert.strictEqual(tr.laps.length, before + 1, 'nur einmal');
+}
+
 // Zusatzwerte: jeder Kanal so lang wie die Zeitachse, träge Werte nur alle 0,1 s.
 const file = JSON.parse(zlib.gunzipSync(fs.readFileSync(path.join(dir, l9.file))));
 for (const [name, block] of [['channels', file.channels], ['slow', file.slow]])

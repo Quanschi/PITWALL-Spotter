@@ -208,7 +208,7 @@
           <g id="trz">${zone(a, 0)}${b ? zone(b, 1) : ''}</g>
           <path d="${path(pts[0])}" fill="none" stroke="${COL[0]}" stroke-width="2.6" vector-effect="non-scaling-stroke"/>
           ${b ? `<path d="${path(pts[1])}" fill="none" stroke="${COL[1]}" stroke-width="2" stroke-dasharray="7 6" vector-effect="non-scaling-stroke"/>` : ''}
-          <g id="trfin" aria-label="Start-Ziel-Linie"><rect x="-13" y="-5.5" width="26" height="11" fill="#111317" stroke="#E9E7E1" stroke-width="1"/><path d="M-12-4.5h4v4.5h-4zM-4-4.5h4v4.5h-4zM4-4.5h4v4.5h-4zM-8 0h4v4.5h-4zM0 0h4v4.5h-4zM8 0h4v4.5h-4z" fill="#E9E7E1"/></g>
+          <g id="trfin" aria-label="Start-Ziel-Linie"><path d="M-7-2h14v4h-14z" fill="#111317"/><path d="M-7-2h2v2h-2zM-3-2h2v2h-2zM1-2h2v2h-2zM5-2h2v2h-2zM-5 0h2v2h-2zM-1 0h2v2h-2zM3 0h2v2h-2z" fill="#E9E7E1"/></g>
           <path id="trloop" fill="none" stroke="#7DD3FC" stroke-width="7" stroke-opacity=".55" vector-effect="non-scaling-stroke"/>
           ${runs.map((r, i) => `<circle id="trdot${i}" fill="${COL[i]}" stroke="var(--carbon)" stroke-width="2" vector-effect="non-scaling-stroke"/>`).join('')}
         </svg>
@@ -341,12 +341,12 @@
       first.x = mid - BW - 6; (first === p ? q : p).x = mid + 6; p.y = q.y = y;
     }
     boxes.forEach((b, i) => { spots[i].h.style.left = b.x + 'px'; spots[i].h.style.top = b.y + 'px'; });
-    // Ziellinie quer zur Strecke an Meter 0; fehlt, wenn keine Runde dort beginnt (Start aus der Box).
+    // Ziellinie in Metern (so breit wie die gezeichnete Strecke, zoomt mit) an Meter 0; fehlt, wenn keine Runde dort beginnt (Start aus der Box).
     const fin = document.getElementById('trfin'), at0 = V.runs.find(r => r.c.d[0] < 30);
     fin.style.display = at0 ? '' : 'none';
     if (at0) {
       const p0 = posAt(at0, at0.c.d[0]), p1 = posAt(at0, at0.c.d[0] + 10);
-      fin.setAttribute('transform', `translate(${p0[0]} ${p0[1]}) rotate(${Math.atan2(p1[1] - p0[1], p1[0] - p0[0]) * 180 / Math.PI + 90}) scale(${scale})`);
+      fin.setAttribute('transform', `translate(${p0[0]} ${p0[1]}) rotate(${Math.atan2(p1[1] - p0[1], p1[0] - p0[0]) * 180 / Math.PI + 90})`);
     }
     document.getElementById('trz').style.display = opts.brakes ? '' : 'none';
     const labels = [];

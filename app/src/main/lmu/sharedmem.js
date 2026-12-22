@@ -65,11 +65,12 @@ function readField(buf, base, [off, kind, a, b]) {
     case 'c_ubyte': return buf.readUInt8(p);
     case 'c_bool': return buf.readUInt8(p) !== 0;
     case 'arr': {
-      const size = { c_double: 8, c_float: 4, c_ubyte: 1 }[a];
+      const size = { c_double: 8, c_float: 4, c_ubyte: 1, Vect3: 24 }[a];
       const out = [];
       for (let i = 0; i < b; i++) {
         const q = p + i * size;
-        out.push(a === 'c_double' ? buf.readDoubleLE(q) : a === 'c_float' ? buf.readFloatLE(q) : buf.readUInt8(q));
+        out.push(a === 'Vect3' ? { x: buf.readDoubleLE(q), y: buf.readDoubleLE(q + 8), z: buf.readDoubleLE(q + 16) }
+          : a === 'c_double' ? buf.readDoubleLE(q) : a === 'c_float' ? buf.readFloatLE(q) : buf.readUInt8(q));
       }
       return out;
     }

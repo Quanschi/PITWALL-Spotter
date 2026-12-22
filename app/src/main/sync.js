@@ -1,6 +1,8 @@
 // Verbindung zu Pitwall (Supabase): Anmeldung, Rennen finden, Stintplan laden,
 // Ereignisse schreiben, Live-Kanal pro Team (Fahrer-Stream alle 5 s + Presence).
 const { createClient } = require('@supabase/supabase-js');
+const zlib = require('zlib');
+const trackmap = require('./trackmap');
 const P = require('./plan');
 
 const SUPABASE_URL = 'https://ieufpcrfvwacayrlieos.supabase.co';
@@ -500,7 +502,42 @@ class Sync {
       track: meta.track, vehicle: meta.vehicle, lap: meta.lap, lap_time: meta.time, s1: meta.s1, s2: meta.s2, s3: meta.s3,
       top_speed: meta.top, tank_pct: meta.tankPct, tank: meta.tank, samples: meta.samples, file_path, driven_at: new Date(meta.at).toISOString(),
     }, { onConflict: 'id', ignoreDuplicates: true });
-    return error ? { ok: false, error: error.message } : { ok: true };
+    if (error) return { ok: false, error: error.message };
+    if (!up.error) await this.shareTrack(meta.track, gz).catch(e => this.log('trackModel', e.message)); // nur neu hochgeladene Laps zählen
+    return { ok: true, replaced: await this.dropSlower(meta, file_path).catch(e => { this.log('dropSlower', e.message); return []; }) };
+  }
+
+  // Die neue Runde ersetzt eigene, langsamere geteilte Runden auf derselben Strecke im selben Auto.
+  // Gefragt wird der Server: er kennt auch Laps, die lokal schon aufgeräumt sind.
+  async dropSlower(meta, keepId) {
+    const { data, error } = await this.db.from('training_laps').select('id')
+      .eq('user_id', this.user.id).eq('track', meta.track).eq('vehicle', meta.vehicle).gt('lap_time', meta.time);
+    if (error) throw new Error(error.message);
+    const gone = [];
+    for (const { id } of data || []) {
+      if (id === keepId) continue;
+      const lapId = id.slice(id.indexOf('/') + 1).replace('.json.gz', '');
+      if ((await this.unshareLap(lapId)).ok) gone.push(lapId);
+    }
+    return gone;
+  }
+
+  // Geteilte Lap ins gemeinsame Streckenmodell einrechnen. `laps` dient als Versionsnummer:
+  // hat gleichzeitig jemand anderes gespeichert, wird einmal neu gelesen.
+  async shareTrack(track, gz) {
+    const { score } = JSON.parse(zlib.gunzipSync(gz));
+    if (!score?.d?.length) return; // Laps älterer Versionen haben keine Streckendaten
+    const table = () => this.db.from('track_models');
+    for (let tries = 0; tries < 2; tries++) {
+      const { data, error } = await table().select('bins, laps').eq('track', track).maybeSingle();
+      if (error) throw new Error(error.message);
+      const bins = trackmap.merge(data?.bins, score);
+      const res = data
+        ? await table().update({ bins, laps: data.laps + 1, updated_at: new Date().toISOString() }).eq('track', track).eq('laps', data.laps).select('track')
+        : await table().insert({ track, bins }).select('track');
+      if (!res.error && res.data.length) return;
+    }
+    throw new Error('nicht gespeichert: ' + track);
   }
 
   async unshareLap(lapId) {

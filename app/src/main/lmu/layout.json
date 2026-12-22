@@ -34,6 +34,10 @@
    76,
    "c_double"
   ],
+  "mLapDist": [
+   88,
+   "c_double"
+  ],
   "mNumVehicles": [
    104,
    "c_long"
@@ -96,6 +100,10 @@
    340,
    "c_float"
   ],
+  "mTrackGripLevel": [
+   349,
+   "c_ubyte"
+  ],
   "mCloudCoverage": [
    350,
    "c_ubyte"
@@ -138,6 +146,14 @@
   ],
   "mLapDist": [
    104,
+   "c_double"
+  ],
+  "mPathLateral": [
+   112,
+   "c_double"
+  ],
+  "mTrackEdge": [
+   120,
    "c_double"
   ],
   "mBestSector1": [
@@ -209,6 +225,10 @@
    256,
    "c_double"
   ],
+  "mPos": [
+   264,
+   "vec3"
+  ],
   "mLocalVel": [
    288,
    "vec3"
@@ -277,12 +297,38 @@
    184,
    "vec3"
   ],
+  "mLocalAccel": [
+   208,
+   "vec3"
+  ],
+  "mOri": [
+   232,
+   "arr",
+   "Vect3",
+   3
+  ],
+  "mLocalRot": [
+   304,
+   "vec3"
+  ],
   "mGear": [
    352,
    "c_long"
   ],
   "mEngineRPM": [
    356,
+   "c_double"
+  ],
+  "mEngineWaterTemp": [
+   364,
+   "c_double"
+  ],
+  "mEngineOilTemp": [
+   372,
+   "c_double"
+  ],
+  "mClutchRPM": [
+   380,
    "c_double"
   ],
   "mUnfilteredThrottle": [
@@ -297,8 +343,68 @@
    404,
    "c_double"
   ],
+  "mUnfilteredClutch": [
+   412,
+   "c_double"
+  ],
+  "mFilteredThrottle": [
+   420,
+   "c_double"
+  ],
+  "mFilteredBrake": [
+   428,
+   "c_double"
+  ],
+  "mFilteredSteering": [
+   436,
+   "c_double"
+  ],
+  "mFilteredClutch": [
+   444,
+   "c_double"
+  ],
+  "mSteeringShaftTorque": [
+   452,
+   "c_double"
+  ],
+  "mFront3rdDeflection": [
+   460,
+   "c_double"
+  ],
+  "mRear3rdDeflection": [
+   468,
+   "c_double"
+  ],
+  "mFrontWingHeight": [
+   476,
+   "c_double"
+  ],
+  "mFrontRideHeight": [
+   484,
+   "c_double"
+  ],
+  "mRearRideHeight": [
+   492,
+   "c_double"
+  ],
+  "mDrag": [
+   500,
+   "c_double"
+  ],
+  "mFrontDownforce": [
+   508,
+   "c_double"
+  ],
+  "mRearDownforce": [
+   516,
+   "c_double"
+  ],
   "mFuel": [
    524,
+   "c_double"
+  ],
+  "mEngineMaxRPM": [
+   532,
    "c_double"
   ],
   "mScheduledStops": [
@@ -311,6 +417,10 @@
   ],
   "mDetached": [
    542,
+   "c_bool"
+  ],
+  "mHeadlights": [
+   543,
    "c_bool"
   ],
   "mDentSeverity": [
@@ -327,13 +437,29 @@
    560,
    "c_double"
   ],
+  "mEngineTorque": [
+   592,
+   "c_double"
+  ],
   "mCurrentSector": [
    600,
    "c_long"
   ],
+  "mMaxGears": [
+   605,
+   "c_ubyte"
+  ],
   "mFuelCapacity": [
    608,
    "c_double"
+  ],
+  "mFrontFlapActivated": [
+   616,
+   "c_ubyte"
+  ],
+  "mRearFlapActivated": [
+   617,
+   "c_ubyte"
   ],
   "mFrontTireCompoundName": [
    620,
@@ -345,21 +471,166 @@
    "str",
    18
   ],
+  "mVisualSteeringWheelRange": [
+   660,
+   "c_float"
+  ],
+  "mRearBrakeBias": [
+   664,
+   "c_double"
+  ],
+  "mTurboBoostPressure": [
+   672,
+   "c_double"
+  ],
+  "mPhysicalSteeringWheelRange": [
+   692,
+   "c_float"
+  ],
+  "mDeltaBest": [
+   696,
+   "c_double"
+  ],
   "mBatteryChargeFraction": [
    704,
    "c_double"
+  ],
+  "mElectricBoostMotorTorque": [
+   712,
+   "c_double"
+  ],
+  "mElectricBoostMotorRPM": [
+   720,
+   "c_double"
+  ],
+  "mElectricBoostMotorTemperature": [
+   728,
+   "c_double"
+  ],
+  "mElectricBoostWaterTemperature": [
+   736,
+   "c_double"
+  ],
+  "mElectricBoostMotorState": [
+   744,
+   "c_ubyte"
   ],
   "mLapInvalidated": [
    745,
    "c_bool"
   ],
+  "mABSActive": [
+   746,
+   "c_bool"
+  ],
+  "mTCActive": [
+   747,
+   "c_bool"
+  ],
+  "mSpeedLimiterActive": [
+   748,
+   "c_bool"
+  ],
+  "mWiperState": [
+   749,
+   "c_ubyte"
+  ],
+  "mTC": [
+   750,
+   "c_ubyte"
+  ],
+  "mTCMax": [
+   751,
+   "c_ubyte"
+  ],
+  "mTCSlip": [
+   752,
+   "c_ubyte"
+  ],
+  "mTCSlipMax": [
+   753,
+   "c_ubyte"
+  ],
+  "mTCCut": [
+   754,
+   "c_ubyte"
+  ],
+  "mTCCutMax": [
+   755,
+   "c_ubyte"
+  ],
+  "mABS": [
+   756,
+   "c_ubyte"
+  ],
+  "mABSMax": [
+   757,
+   "c_ubyte"
+  ],
+  "mMotorMap": [
+   758,
+   "c_ubyte"
+  ],
+  "mMotorMapMax": [
+   759,
+   "c_ubyte"
+  ],
+  "mMigration": [
+   760,
+   "c_ubyte"
+  ],
+  "mMigrationMax": [
+   761,
+   "c_ubyte"
+  ],
+  "mFrontAntiSway": [
+   762,
+   "c_ubyte"
+  ],
+  "mFrontAntiSwayMax": [
+   763,
+   "c_ubyte"
+  ],
+  "mRearAntiSway": [
+   764,
+   "c_ubyte"
+  ],
+  "mRearAntiSwayMax": [
+   765,
+   "c_ubyte"
+  ],
+  "mLiftAndCoastProgress": [
+   766,
+   "c_ubyte"
+  ],
   "mTrackLimitsSteps": [
    767,
    "c_ubyte"
   ],
+  "mRegen": [
+   768,
+   "c_float"
+  ],
+  "mSoC": [
+   772,
+   "c_float"
+  ],
   "mVirtualEnergy": [
    776,
    "c_float"
+  ],
+  "mVehicleModel": [
+   796,
+   "str",
+   30
+  ],
+  "mVehicleClass": [
+   826,
+   "c_ubyte"
+  ],
+  "mVehicleChampionship": [
+   827,
+   "c_ubyte"
   ],
   "mWheel": [
    848,
@@ -369,6 +640,58 @@
   ]
  },
  "TW": {
+  "mSuspensionDeflection": [
+   0,
+   "c_double"
+  ],
+  "mRideHeight": [
+   8,
+   "c_double"
+  ],
+  "mSuspForce": [
+   16,
+   "c_double"
+  ],
+  "mBrakeTemp": [
+   24,
+   "c_double"
+  ],
+  "mBrakePressure": [
+   32,
+   "c_double"
+  ],
+  "mRotation": [
+   40,
+   "c_double"
+  ],
+  "mLateralPatchVel": [
+   48,
+   "c_double"
+  ],
+  "mLongitudinalPatchVel": [
+   56,
+   "c_double"
+  ],
+  "mCamber": [
+   80,
+   "c_double"
+  ],
+  "mLateralForce": [
+   88,
+   "c_double"
+  ],
+  "mLongitudinalForce": [
+   96,
+   "c_double"
+  ],
+  "mTireLoad": [
+   104,
+   "c_double"
+  ],
+  "mGripFract": [
+   112,
+   "c_double"
+  ],
   "mPressure": [
    120,
    "c_double"
@@ -383,6 +706,15 @@
    152,
    "c_double"
   ],
+  "mTerrainName": [
+   160,
+   "str",
+   16
+  ],
+  "mSurfaceType": [
+   176,
+   "c_ubyte"
+  ],
   "mFlat": [
    177,
    "c_bool"
@@ -391,9 +723,23 @@
    178,
    "c_bool"
   ],
+  "mVerticalTireDeflection": [
+   180,
+   "c_double"
+  ],
+  "mToe": [
+   196,
+   "c_double"
+  ],
   "mTireCarcassTemperature": [
    204,
    "c_double"
+  ],
+  "mTireInnerLayerTemperature": [
+   212,
+   "arr",
+   "c_double",
+   3
   ],
   "mOptimalTemp": [
    236,

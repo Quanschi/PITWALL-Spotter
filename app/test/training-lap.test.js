@@ -18,8 +18,9 @@ const tr = new Training({ dir });
 const frame = (lap, lapET, lastLap) => ({
   info: { mSession: 1, mInRealtime: true, mTrackName: 'Test', },
   player: { mElapsedTime: 1000 + lap * 108 + lapET, mLapStartET: 1000 + lap * 108, mLapNumber: lap, mLocalVel: { x: 50, y: 0, z: 0 }, mPos: { x: 0, z: 0 },
-    mUnfilteredThrottle: 1, mUnfilteredBrake: 0, mUnfilteredSteering: 0, mGear: 5, mEngineRPM: 8000, mVehicleName: 'Car' },
-  car: { mIsPlayer: true, mControl: 0, mLapDist: lapET * 50, mLastLapTime: lastLap, mVehicleName: 'Car' },
+    mUnfilteredThrottle: 1, mUnfilteredBrake: 0, mUnfilteredSteering: 0, mGear: 5, mEngineRPM: 8000, mVehicleName: 'Car',
+    mVehicleModel: 'BMW M4 LMGT3', mABSActive: true, mRearBrakeBias: 0.49, wheels: [0, 1, 2, 3].map(i => ({ mSurfaceType: i, mBrakeTemp: 400 + i })) },
+  car: { mIsPlayer: true, mControl: 0, mLapDist: lapET * 50, mLastLapTime: lastLap, mVehicleName: 'Car', mVehicleClass: 'GT3', mPathLateral: 1.5, mTrackEdge: 6 },
 });
 let now = 0;
 const drive = (lap, from, to, lastLap) => { for (let x = from; x <= to; x += 0.1) tr.update(frame(lap, x, lastLap), (now += 100)); };
@@ -31,6 +32,15 @@ const l8 = tr.laps.find(l => l.lap === 8), l9 = tr.laps.find(l => l.lap === 9);
 assert.ok(l8 && !l8.valid && l8.reason === 'Unvollständig', 'Lap 8 unvollständig');
 assert.ok(l9 && l9.valid && Math.abs(l9.time - 107.95) < 0.001, 'Lap 9 gültig mit Zeit aus der Wertung');
 assert.strictEqual(tr.bestFor('Test', 'Car'), 107.95, 'Bestzeit nur aus vollständigen Laps');
+
+// Zusatzwerte: jeder Kanal so lang wie die Zeitachse, träge Werte nur alle 0,1 s.
+const file = JSON.parse(zlib.gunzipSync(fs.readFileSync(path.join(dir, l9.file))));
+for (const [name, block] of [['channels', file.channels], ['slow', file.slow]])
+  for (const [k, v] of Object.entries(block)) assert.strictEqual(v.length, block.t.length, name + '.' + k);
+assert.ok(file.channels.pl[0] === 1.5 && file.channels.te[0] === 6 && file.channels.abs[0] === 1 && file.channels.surfRR[0] === 3);
+assert.ok(file.slow.bias[0] === 0.49 && file.slow.brakeTempFR[0] === 401 && file.slow.turbo[0] === null, 'fehlende Werte bleiben leer');
+assert.ok(file.slow.t.length <= file.channels.t.length);
+assert.ok(l9.model === 'BMW M4 LMGT3' && l9.cls === 'GT3', 'Modell und Klasse in der Übersicht');
 
 // Altbestand ohne Prüfmarke wird beim Start nachgeprüft.
 const dir2 = fs.mkdtempSync(path.join(os.tmpdir(), 'pw-train-'));
@@ -47,4 +57,16 @@ assert.ok(b.valid && b.time === 107.93, 'volle alte Lap bleibt');
 assert.ok(c.reason === 'Out-Lap' && Math.abs(c.time - 150.3) < 0.01, 'alte Out-Lap bekommt echte Dauer');
 assert.ok(JSON.parse(fs.readFileSync(path.join(dir2, 'index.json'))).every(l => l.chk), 'Prüfung gespeichert');
 fs.rmSync(dir, { recursive: true }); fs.rmSync(dir2, { recursive: true });
+
+// Runden-Meter: Wertung nur alle 0,2 s, gespeichert wird je Messwert ein genauer Wert.
+const { fineDist } = require('../src/main/training');
+const S = { t: [], x: [], z: [], d: [] }, score = { t: [], x: [], z: [], d: [] };
+for (let i = 0; i <= 1000; i++) {
+  const tt = i / 100;
+  S.t.push(tt); S.x.push(tt * 80); S.z.push(0); S.d.push(Math.floor(tt * 5) * 16);
+  if (i % 20 === 0) { score.t.push(tt); score.x.push(tt * 80); score.z.push(0); score.d.push(i ? tt * 80 : 4999); } // erste Meldung: noch alte Runde
+}
+const fine = fineDist(S, score);
+assert.ok(fine.every((m, i) => Math.abs(m - i * 0.8) < 0.05), 'Meter folgen dem gefahrenen Weg ohne Stufen');
+assert.strictEqual(fineDist(S, { t: [], x: [], z: [], d: [] }), S.d, 'ohne Wertung bleiben die Rohwerte');
 console.log('training-lap ok');

@@ -22,17 +22,30 @@ VS = ["mID","mDriverName","mVehicleName","mTotalLaps","mFinishStatus","mBestLapT
       "mNumPitstops","mNumPenalties","mIsPlayer","mControl","mInPits","mPlace","mVehicleClass",
       "mTimeBehindNext","mLapStartET","mPitState","mTimeIntoLap","mEstimatedLapTime","mFlag",
       "mUnderYellow","mInGarageStall","mFuelFraction","mLapDist",
-      "mSector","mLastSector1","mLastSector2","mCurSector1","mCurSector2","mBestSector1","mBestSector2","mLocalVel"]
+      "mSector","mLastSector1","mLastSector2","mCurSector1","mCurSector2","mBestSector1","mBestSector2","mLocalVel",
+      "mPathLateral","mTrackEdge","mPos"]
 SI = ["mTrackName","mSession","mCurrentET","mEndET","mNumVehicles","mGamePhase","mInRealtime",
       "mPlayerName","mGameMode","mSessionTimeRemaining","mServerName",
       "mDarkCloud","mRaining","mAmbientTemp","mTrackTemp","mWind","mMinPathWetness","mMaxPathWetness","mAvgPathWetness",
-      "mCloudCoverage","mTrackLimitsStepsPerPenalty","mTrackLimitsStepsPerPoint"]
+      "mCloudCoverage","mTrackLimitsStepsPerPenalty","mTrackLimitsStepsPerPoint",
+      "mTrackGripLevel","mLapDist"]
 TI = ["mID","mLapNumber","mFuel","mFuelCapacity","mDentSeverity","mLastImpactET","mLastImpactMagnitude",
       "mFrontTireCompoundName","mRearTireCompoundName","mVirtualEnergy","mBatteryChargeFraction",
       "mOverheating","mDetached","mScheduledStops","mVehicleName","mWheel",
       "mElapsedTime","mLapStartET","mPos","mLocalVel","mGear","mEngineRPM",
-      "mUnfilteredThrottle","mUnfilteredBrake","mUnfilteredSteering","mLapInvalidated","mCurrentSector","mTrackName","mTrackLimitsSteps"]
-TW = ["mPressure","mTemperature","mWear","mFlat","mDetached","mTireCarcassTemperature","mCompoundIndex","mOptimalTemp"]
+      "mUnfilteredThrottle","mUnfilteredBrake","mUnfilteredSteering","mLapInvalidated","mCurrentSector","mTrackName","mTrackLimitsSteps",
+      "mVehicleModel","mVehicleClass","mVehicleChampionship","mFilteredThrottle","mFilteredBrake","mFilteredSteering","mFilteredClutch","mUnfilteredClutch",
+      "mLocalAccel","mLocalRot","mOri","mClutchRPM","mEngineWaterTemp","mEngineOilTemp","mEngineMaxRPM","mMaxGears","mEngineTorque","mTurboBoostPressure",
+      "mSteeringShaftTorque","mVisualSteeringWheelRange","mPhysicalSteeringWheelRange","mRearBrakeBias","mSpeedLimiterActive","mHeadlights","mWiperState",
+      "mFrontRideHeight","mRearRideHeight","mFrontWingHeight","mFront3rdDeflection","mRear3rdDeflection","mDrag","mFrontDownforce","mRearDownforce",
+      "mElectricBoostMotorTorque","mElectricBoostMotorRPM","mElectricBoostMotorTemperature","mElectricBoostWaterTemperature","mElectricBoostMotorState",
+      "mRegen","mSoC","mLiftAndCoastProgress","mDeltaBest","mFrontFlapActivated","mRearFlapActivated",
+      "mABSActive","mTCActive","mTC","mTCMax","mTCSlip","mTCSlipMax","mTCCut","mTCCutMax","mABS","mABSMax",
+      "mMotorMap","mMotorMapMax","mMigration","mMigrationMax","mFrontAntiSway","mFrontAntiSwayMax","mRearAntiSway","mRearAntiSwayMax"]
+TW = ["mPressure","mTemperature","mWear","mFlat","mDetached","mTireCarcassTemperature","mCompoundIndex","mOptimalTemp",
+      "mSuspensionDeflection","mRideHeight","mSuspForce","mBrakeTemp","mBrakePressure","mRotation",
+      "mLateralPatchVel","mLongitudinalPatchVel","mCamber","mToe","mLateralForce","mLongitudinalForce","mTireLoad","mGripFract",
+      "mTerrainName","mSurfaceType","mTireInnerLayerTemperature","mVerticalTireDeflection"]
 
 L = S.LMUData
 layout = {

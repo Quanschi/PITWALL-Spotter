@@ -70,7 +70,13 @@ function createSettings() {
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true },
   });
   settingsWin.loadFile(path.join(__dirname, '..', 'renderer', 'settings.html'));
-  settingsWin.once('ready-to-show', () => settingsWin.show());
+  settingsWin.once('ready-to-show', () => {
+    if (settings.get('winFull')) settingsWin.setFullScreen(true);
+    else if (settings.get('winMax')) settingsWin.maximize();
+    settingsWin.show();
+  });
+  // Vollbild und maximiert merken
+  for (const [ev, key, on] of [['maximize', 'winMax', true], ['unmaximize', 'winMax', false], ['enter-full-screen', 'winFull', true], ['leave-full-screen', 'winFull', false]]) settingsWin.on(ev, () => settings.set(key, on));
   settingsWin.on('close', e => { if (settings.get('tray') && !app.isQuitting) { e.preventDefault(); settingsWin.hide(); } });
   settingsWin.on('closed', () => { settingsWin = null; });
   settingsWin.on('show', updateOverlayVisibility);
@@ -254,7 +260,11 @@ const commands = {
     const r = engine.training.read(id);
     if (!r) return { ok: false, error: 'Lap fehlt' };
     const res = await sync.shareLap(r.meta, r.gz);
-    if (res.ok) { engine.training.setShared(id, true); send(engine.state()); }
+    if (res.ok) {
+      engine.training.setShared(id, true);
+      for (const old of res.replaced || []) engine.training.setShared(old, false);
+      send(engine.state());
+    }
     return res;
   },
   unshareLap: async ({ id }) => {
@@ -279,6 +289,8 @@ const commands = {
     for (const k of ['t', 'd', 'x', 'z', 'v', 'g', 'b', 's', 'n']) out[k] = (c[k] || []).filter((_, i) => i % step === 0);
     return { ok: true, time: j.time, channels: out };
   },
+  keepLap: async ({ id, keep }) => { const ok = engine.training.setKeep(id, keep); send(engine.state()); return { ok }; },
+  keepSession: async ({ session, keep }) => { const ok = engine.training.keepSession(session, keep); send(engine.state()); return { ok }; },
   deleteLap: async ({ id }) => { const ok = engine.training.remove(id); send(engine.state()); return { ok }; },
   resetPos: async () => { resetOverlayPos(); return { ok: true }; },
   overlaySize: async ({ height }) => { setOverlaySize(height); return { ok: true }; },

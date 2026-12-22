@@ -12,7 +12,7 @@ nav{width:230px;padding:16px 12px;border-right:1px solid var(--line);display:fle
 .avatar{width:34px;height:34px;border-radius:50%;background:var(--amber);color:var(--carbon);display:flex;align-items:center;justify-content:center;font-weight:700;flex:none}
 main{flex:1;min-width:0;padding:28px 32px;overflow-y:auto;position:relative}
 h1{margin:0;font:700 30px Rajdhani,sans-serif}
-.stack{display:flex;flex-direction:column;gap:18px;max-width:1000px}
+.stack{display:flex;flex-direction:column;gap:18px;max-width:1000px;margin:0 auto}
 .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:18px 22px}
 .card .lbl{font-size:11px;letter-spacing:1.2px}
 .set{display:flex;align-items:center;justify-content:space-between;gap:16px;min-height:52px;border-bottom:1px solid var(--line)}
@@ -34,7 +34,7 @@ kbd.rec{border-color:var(--amber);color:var(--amber)}
 .livechip{display:flex;align-items:center;gap:6px;font:700 12px 'JetBrains Mono',monospace;border-radius:999px;padding:4px 10px}
 .pulse{animation:pulse 1.6s ease-in-out infinite}
 @keyframes pulse{50%{opacity:.35}}
-.checkpanel{position:absolute;top:84px;right:32px;z-index:5;width:640px;padding:14px 18px;background:#1F232A;border:1px solid var(--line2);border-radius:12px;box-shadow:0 16px 40px rgba(0,0,0,.55)}
+.checkpanel{position:absolute;top:84px;right:max(32px,calc((100% - 1000px)/2));z-index:5;width:640px;padding:14px 18px;background:#1F232A;border:1px solid var(--line2);border-radius:12px;box-shadow:0 16px 40px rgba(0,0,0,.55)}
 .ck-row{display:flex;align-items:center;gap:12px;min-height:38px;border-top:1px solid var(--line);opacity:0;transform:translateY(6px);animation:ckIn .3s ease-out forwards}
 .ck-ico{position:relative;width:22px;height:22px;flex:none}
 .ck-spin{position:absolute;inset:2px;border-radius:50%;border:2px solid var(--line2);border-top-color:var(--amber);animation:spin .7s linear infinite,ckOut .01s linear forwards}

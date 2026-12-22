@@ -27,7 +27,7 @@ VS = ["mID","mDriverName","mVehicleName","mTotalLaps","mFinishStatus","mBestLapT
 SI = ["mTrackName","mSession","mCurrentET","mEndET","mNumVehicles","mGamePhase","mInRealtime",
       "mPlayerName","mGameMode","mSessionTimeRemaining","mServerName",
       "mDarkCloud","mRaining","mAmbientTemp","mTrackTemp","mWind","mMinPathWetness","mMaxPathWetness","mAvgPathWetness",
-      "mCloudCoverage","mTrackLimitsStepsPerPenalty","mTrackLimitsStepsPerPoint",
+      "mCloudCoverage","mTimeOfDay","mTrackLimitsStepsPerPenalty","mTrackLimitsStepsPerPoint",
       "mTrackGripLevel","mLapDist"]
 TI = ["mID","mLapNumber","mFuel","mFuelCapacity","mDentSeverity","mLastImpactET","mLastImpactMagnitude",
       "mFrontTireCompoundName","mRearTireCompoundName","mVirtualEnergy","mBatteryChargeFraction",

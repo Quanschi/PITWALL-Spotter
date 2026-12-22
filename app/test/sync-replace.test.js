@@ -27,12 +27,13 @@ const self = Object.assign(Object.create(Sync.prototype), {
 (async () => {
   const zlib = require('zlib'), gz = zlib.gzipSync(JSON.stringify({ setup: { VM_REAR_WING: '3' }, channels: {} })), sent = [];
   self.db.storage.from = () => ({ upload: async (p, body) => { sent.push(JSON.parse(zlib.gunzipSync(body))); return {}; }, remove: async p => { removed.push(...p); return {}; } });
-  const res = await self.shareLap({ id: 'neu', track: 'T', vehicle: 'C', time: 105, at: Date.now() }, gz);
+  const res = await self.shareLap({ id: 'neu', track: 'T', vehicle: 'C', time: 105, wetness: 0.4, at: Date.now() }, gz);
   assert.strictEqual(sent[0].setup, undefined, 'ohne Haken geht kein Setup mit');
   await self.shareLap({ id: 'mit', track: 'T', vehicle: 'E', time: 105, at: Date.now() }, gz, true);
   assert.strictEqual(sent[1].setup.VM_REAR_WING, '3', 'mit Haken geht es mit');
   rows.splice(rows.findIndex(r => r.id === 'me/mit.json.gz'), 1);
   assert.ok(res.ok);
+  assert.strictEqual(rows.find(r => r.id === 'me/neu.json.gz').wetness, 0.4, 'Nässe geht mit in die Teamliste');
   // Mit Modell geteilt: ersetzt auch die alte Runde, die noch unter dem Lackierungsnamen steht
   rows.push({ id: 'me/lack.json.gz', user_id: 'me', track: 'U', vehicle: 'BMW Team #1', lap_time: 110 });
   const m = await self.shareLap({ id: 'modell', track: 'U', vehicle: 'BMW Team #1', model: 'BMW M4 LMGT3', time: 105, at: Date.now() }, gz);

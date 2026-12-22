@@ -64,6 +64,8 @@ const WHEEL_SLOW = [
 ];
 const WHEELS = ['FL', 'FR', 'RL', 'RR'];
 const SLOW_S = 0.1;
+// Wetter im Verlauf der Runde, alle 2 s: 0–1 wie von LMU geliefert, tod = Uhrzeit im Spiel in Sekunden.
+const WEATHER_S = 2, WEATHER = [['rain', 'mRaining', 3], ['wet', 'mAvgPathWetness', 3], ['cloud', 'mDarkCloud', 3], ['tod', 'mTimeOfDay', 0]];
 
 const num = (v, n) => Number.isFinite(v) ? round(v, n) : null;
 const keys = (list, wheelList) => [...list.map(x => x[0]), ...wheelList.flatMap(([k]) => WHEELS.map(w => k + w))];
@@ -84,7 +86,7 @@ function lapInfo(info, t, car) {
     steerRange: num(t.mPhysicalSteeringWheelRange, 0), steerRangeVisual: num(t.mVisualSteeringWheelRange, 0),
     absMax: t.mABSMax ?? null, tcMax: t.mTCMax ?? null,
     ambient: num(info.mAmbientTemp, 1), trackTemp: num(info.mTrackTemp, 1), rain: num(info.mRaining, 2),
-    wetness: num(info.mAvgPathWetness, 2), cloud: num(info.mDarkCloud, 2), wind: w ? num(Math.hypot(w.x, w.y, w.z), 1) : null,
+    wetness: num(info.mAvgPathWetness, 2), cloud: num(info.mDarkCloud, 2), tod: num(info.mTimeOfDay, 0), wind: w ? num(Math.hypot(w.x, w.y, w.z), 1) : null,
     grip: info.mTrackGripLevel ?? null, trackLen: num(info.mLapDist, 1),
   };
 }
@@ -267,6 +269,8 @@ class Training {
       L.t.push(tl); record(L, t, car, SLOW, WHEEL_SLOW);
       L.dent.push((t.mDentSeverity || []).join(''));
     }
+    const W = this.lap.weather;
+    if (!W.t.length || tl - W.t[W.t.length - 1] >= WEATHER_S) { W.t.push(tl); for (const [k, f, n] of WEATHER) W[k].push(num(info[f], n)); }
     if (t.mLapInvalidated) this.lap.invalid = true;
     if (inPits) this.lap.pit = true;
     this.lap.top = Math.max(this.lap.top, speed);
@@ -303,6 +307,7 @@ class Training {
       samples: { t: [], d: [], x: [], z: [], v: [], g: [], b: [], s: [], n: [], r: [], ...empty(keys(FAST, WHEEL_FAST)) },
       slow: { t: [], dent: [], ...empty(keys(SLOW, WHEEL_SLOW)) },
       score: empty(['t', 'd', 'x', 'z', 'pl', 'te', 'pit']),
+      weather: empty(['t', ...WEATHER.map(x => x[0])]),
       info: lapInfo(info, t, car),
     };
   }
@@ -330,20 +335,20 @@ class Training {
     try {
       fs.mkdirSync(this.dir, { recursive: true });
       const channels = { ...lap.samples, d: fineDist(lap.samples, lap.score) };
-      fs.writeFileSync(path.join(this.dir, meta.file), zlib.gzipSync(JSON.stringify({ ...meta, channels, slow: lap.slow, score: lap.score, setup: lap.setup, svm: lap.svm && { text: lap.svm.text, name: lap.svm.name, folder: lap.svm.folder } })));
+      fs.writeFileSync(path.join(this.dir, meta.file), zlib.gzipSync(JSON.stringify({ ...meta, channels, slow: lap.slow, score: lap.score, weather: lap.weather, setup: lap.setup, svm: lap.svm && { text: lap.svm.text, name: lap.svm.name, folder: lap.svm.folder } })));
       this.laps.push(meta); this.saveIndex();
       this.log('training lap', meta.track, meta.lap, meta.time, meta.samples + ' Werte');
       this.onLap?.(meta, channels);
       this.prune();
     } catch (e) { this.log('training save', e.message); }
-    try { this.measure(meta.track, lap.score); } catch (e) { this.log('trackmap', e.message); }
+    try { this.measure(meta.track, lap.score, { ...lap.samples, d: fineDist(lap.samples, lap.score) }); } catch (e) { this.log('trackmap', e.message); }
   }
 
   trackFile(track) { return path.join(this.dir, 'strecke-' + String(track).replace(/[^\p{L}\p{N}]+/gu, '-') + '.json'); }
   trackModel(track) { try { return JSON.parse(fs.readFileSync(this.trackFile(track), 'utf8')); } catch { return {}; } }
-  measure(track, score) {
+  measure(track, score, channels) {
     fs.mkdirSync(this.dir, { recursive: true });
-    fs.writeFileSync(this.trackFile(track), JSON.stringify(trackmap.addLap(this.trackModel(track), score)));
+    fs.writeFileSync(this.trackFile(track), JSON.stringify(trackmap.addCurbs(trackmap.addLap(this.trackModel(track), score), channels)));
   }
 
   bestFor(track, vehicle) {

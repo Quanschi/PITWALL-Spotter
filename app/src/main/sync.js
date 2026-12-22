@@ -507,7 +507,7 @@ class Sync {
     const { error } = await this.db.from('training_laps').upsert({
       id: file_path, user_id: this.user.id, driver_name: this.profile?.username || null,
       track: meta.track, vehicle: meta.model || meta.vehicle, lap: meta.lap, lap_time: meta.time, s1: meta.s1, s2: meta.s2, s3: meta.s3,
-      top_speed: meta.top, tank_pct: meta.tankPct, tank: meta.tank, samples: meta.samples, file_path, driven_at: new Date(meta.at).toISOString(),
+      top_speed: meta.top, tank_pct: meta.tankPct, tank: meta.tank, wetness: meta.wetness ?? null, samples: meta.samples, file_path, driven_at: new Date(meta.at).toISOString(),
     }, { onConflict: 'id', ignoreDuplicates: true });
     if (error) return { ok: false, error: error.message };
     if (!up.error) await this.shareTrack(meta.track, gz).catch(e => this.log('trackModel', e.message)); // nur neu hochgeladene Laps zählen
@@ -552,13 +552,13 @@ class Sync {
   }
 
   async shareTrack(track, gz) {
-    const { score } = JSON.parse(zlib.gunzipSync(gz));
+    const { score, channels } = JSON.parse(zlib.gunzipSync(gz));
     if (!score?.d?.length) return; // Laps älterer Versionen haben keine Streckendaten
     const table = () => this.db.from('track_models');
     for (let tries = 0; tries < 2; tries++) {
       const { data, error } = await table().select('bins, laps').eq('track', track).maybeSingle();
       if (error) throw new Error(error.message);
-      const bins = trackmap.merge(data?.bins, score);
+      const bins = trackmap.merge(data?.bins, score, channels);
       const res = data
         ? await table().update({ bins, laps: data.laps + 1, updated_at: new Date().toISOString() }).eq('track', track).eq('laps', data.laps).select('track')
         : await table().insert({ track, bins }).select('track');
@@ -579,7 +579,7 @@ class Sync {
   // null = gerade nicht abrufbar (offline)
   async teamLaps(track) {
     if (!this.user) return null;
-    let q = this.db.from('training_laps').select('id, user_id, driver_name, track, vehicle, lap, lap_time, s1, s2, s3, top_speed, tank_pct, tank, file_path, driven_at').order('driven_at', { ascending: false }).limit(300);
+    let q = this.db.from('training_laps').select('id, user_id, driver_name, track, vehicle, lap, lap_time, s1, s2, s3, top_speed, tank_pct, tank, wetness, file_path, driven_at').order('driven_at', { ascending: false }).limit(300);
     if (track) q = q.eq('track', track);
     const { data, error } = await q;
     if (error) { this.log('teamLaps', error.message); return null; }

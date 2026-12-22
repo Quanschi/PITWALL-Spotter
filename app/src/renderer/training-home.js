@@ -10,11 +10,12 @@
   const pct = x => x ? x.percent.toFixed(1).replace('.', ',') + ' %' : '–';
 
   // ---------- Klassen und Autos ----------
-  const CLASSES = ['Hypercar', 'LMP2', 'LMP3', 'GT3', 'GTE'];
+  const CLASSES = ['Hypercar', 'LMP2', 'LMP3', 'GT3', 'GTE', 'IC']; // IC: Chevrolet Camaro ZL1 (Garage 56)
   function classOf(l) {
     const c = String(l.cls || '');
     if (/hyper/i.test(c)) return 'Hypercar';
     const s = c + ' ' + (l.car || '');
+    if (/^ic$|innovative/i.test(c) || /camaro|zl1|garage ?56/i.test(s)) return 'IC';
     if (/lmp2|oreca/i.test(s)) return 'LMP2';
     if (/lmp3|ligier|ginetta|duqueine/i.test(s)) return 'LMP3';
     if (/gte|rsr|488|c8\.r\b/i.test(s)) return 'GTE';
@@ -94,7 +95,7 @@
         const armed = shareArm === l.id && l.local, slower = armed && all.find(x => x.own && x.shared && x.id !== l.id && x.track === l.track && x.car === l.car && x.time > l.time);
         return `<div class="trrow ${l.valid ? '' : 'off'}">
           <span class="trwho"><span class="t">${esc(l.name)}</span><span class="s" ${l.valid ? '' : 'style="color:var(--amber)"'}>${when(l.at)}${l.valid ? '' : ' · ' + esc(l.reason || 'ungültig')}</span></span>
-          <span class="trwho"><span>${esc(l.track || '–')}</span><span class="s">${esc(l.car || '–')}</span></span>
+          <span class="trwho"><span>${esc(l.track || '–')}</span><span class="s">${esc(l.car || '–')}${l.wetness == null ? '' : l.wetness > 0.1 ? ' · <b class="trwet">Nass</b>' : ' · Trocken'}</span></span>
           <b class="mono trtime">${lapTime(l.time)}</b><span class="mono w">${num(l.s1)}</span><span class="mono w">${num(l.s2)}</span><span class="mono w">${num(s3)}</span><span class="s w">${esc(l.tank || '–')}${l.tankPct != null ? ' ' + l.tankPct + ' %' : ''}</span>
           <span class="tract"><button type="button" class="btn" data-tr="view" data-key="${key}">Ansehen</button>
             ${l.own ? '' : `<button type="button" class="btn" data-tr="versus" data-key="${key}">Vergleich</button>`}

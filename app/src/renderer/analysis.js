@@ -238,6 +238,71 @@
     return { ...meta, c: track(channels) };
   }
 
-  const api = { point, track, at, timeAt, delta, gainMap, brakes, corners, turnDef, turns, innermost, apexOf, offset, inside, turnRanges, exitOf, turnStats, compareLine, sectorEnds, consistency, timeLoss, prepare };
+  // ---------- Streckenränder und Curbs ----------
+  // points: vermessene Strecke [{ d, x, z, l, r, c }], l/r = Abstand der Ränder zur Mitte, c siehe curbHits.
+  // Ränder je Punkt; einzelne Messfehler dürfen keine Zacken geben: erst Median, dann Mittelwert über die Nachbarn.
+  function edges(points) {
+    const n = points.length, clip = v => Math.max(3, Math.min(14, v));
+    const half = (i, k) => { for (let j = 0; j < 12; j++) { const v = points[(i + j) % n][k] ?? points[(i - j + n) % n][k]; if (v != null) return clip(v); } return 6; };
+    const near = (a, i, w) => Array.from({ length: 2 * w + 1 }, (_, j) => a[(i + j - w + n) % n]);
+    const smooth = k => { const raw = points.map((_, i) => half(i, k)), med = raw.map((_, i) => near(raw, i, 5).sort((x, y) => x - y)[5]); return med.map((_, i) => near(med, i, 4).reduce((x, y) => x + y, 0) / 9); };
+    return { l: smooth('l'), r: smooth('r') };
+  }
+
+  // Wo stand ein Rad auf einem Curb? Je 5-m-Abschnitt der kleinste und größte Abstand zur Streckenmitte:
+  // { Abschnitt: [l von, l bis, r von, r bis] } (l/r wie die Ränder). mid(k) liefert [x, z] der Mitte bei 5 · k m.
+  const CURB = 5, BIN = 5, WHEEL_AT = { FL: [1.35, -0.82], FR: [1.35, 0.82], RL: [-1.45, -0.82], RR: [-1.45, 0.82] };
+  function curbHits(c, mid) {
+    const out = {}, n = c.d ? c.d.length : 0;
+    const beside = (k, s) => mid(k + s) || mid(k + 2 * s) || mid(k + 3 * s); // einzelne Abschnitte können fehlen
+    for (const w of Object.keys(WHEEL_AT)) {
+      const s = c['surf' + w], [ahead, right] = WHEEL_AT[w];
+      if (!s || s.length !== n) continue;
+      for (let i = 1; i < n - 1; i++) {
+        if (s[i] !== CURB) continue;
+        let a = i, b = i;
+        while (a > 0 && i - a < 40 && Math.hypot(c.x[i] - c.x[a], c.z[i] - c.z[a]) < 1) a--;
+        while (b < n - 1 && b - i < 40 && Math.hypot(c.x[i] - c.x[b], c.z[i] - c.z[b]) < 1) b++;
+        const dx = c.x[b] - c.x[a], dz = c.z[b] - c.z[a], h = Math.hypot(dx, dz);
+        if (h < 0.5 || h > 12) continue; // steht oder wurde zurückgesetzt
+        const x = c.x[i] + (dx * ahead + dz * right) / h, z = c.z[i] + (dz * ahead - dx * right) / h;
+        let best = null;
+        for (let k = Math.round(c.d[i] / BIN) - 2, e = k + 4; k <= e; k++) { const m = mid(k), q = m && Math.hypot(x - m[0], z - m[1]); if (m && (!best || q < best.q)) best = { k, q, m }; }
+        const p = best && beside(best.k, -1), q = best && beside(best.k, 1);
+        if (!p || !q) continue;
+        const tx = q[0] - p[0], tz = q[1] - p[1], off = ((x - best.m[0]) * tz - (z - best.m[1]) * tx) / Math.hypot(tx, tz), m = Math.round(Math.abs(off) * 100) / 100;
+        if (m < 2 || m > 18) continue;
+        out[best.k] = curbJoin(out[best.k], off > 0 ? [m, m, null, null] : [null, null, m, m]);
+      }
+    }
+    return out;
+  }
+  function curbJoin(a, b) {
+    if (!a || !b) return a || b || null;
+    return [0, 1, 2, 3].map(i => a[i] == null ? b[i] : b[i] == null ? a[i] : i % 2 ? Math.max(a[i], b[i]) : Math.min(a[i], b[i]));
+  }
+
+  // Aus den befahrenen Stellen ganze Curbs schätzen: Lücken bis 15 m schließen, innen am Streckenrand,
+  // außen die weiteste Stelle in der Nähe (0,8 bis 3 m breit). Ergebnis: [{ side: 'l'|'r', p: [[d, innen, außen], …] }]
+  function curbShapes(points, edge = edges(points)) {
+    const out = [], n = points.length;
+    for (const [side, o] of [['l', 0], ['r', 2]]) {
+      const hit = points.map((p, i) => p.c && p.c[o + 1] != null ? p.c[o + 1] - edge[side][i] : null);
+      for (let i = 0; i < n; i++) {
+        if (hit[i] == null) continue;
+        let end = i;
+        for (let j = i + 1; j < n && points[j].d - points[end].d <= 15; j++) if (hit[j] != null) end = j;
+        const wide = [];
+        for (let j = i; j <= end; j++) { let w = 0; for (let k = Math.max(i, j - 4); k <= Math.min(end, j + 4); k++) if (hit[k] != null) w = Math.max(w, hit[k]); wide.push(Math.max(0.8, Math.min(3, w + 0.15))); }
+        const p = wide.map((_, j) => { const near = wide.slice(Math.max(0, j - 1), j + 2), e = edge[side][i + j]; return [points[i + j].d, e, e + near.reduce((x, y) => x + y, 0) / near.length]; });
+        const cap = (q, d) => [d, q[1], q[1] + 0.3]; // läuft an beiden Enden schmal aus
+        out.push({ side, p: [cap(p[0], p[0][0] - 2.5), ...p, cap(p.at(-1), p.at(-1)[0] + 2.5)] });
+        i = end;
+      }
+    }
+    return out;
+  }
+
+  const api = { edges, curbHits, curbJoin, curbShapes, point, track, at, timeAt, delta, gainMap, brakes, corners, turnDef, turns, innermost, apexOf, offset, inside, turnRanges, exitOf, turnStats, compareLine, sectorEnds, consistency, timeLoss, prepare };
   if (typeof module !== 'undefined') module.exports = api; else window.Analysis = api;
 })();

@@ -5,9 +5,9 @@ const { valid } = require('./svm');
 
 const G = 9.81;
 const WHEELS = ['FL', 'FR', 'RL', 'RR'];
-const FAST = ['t', 'd', 'x', 'z', 'v', 'g', 'b', 's', 'n', 'r', 'abs', 'tc'];
-const SLOW = ['t', 'bias', 'absSet', 'tcSet', 'tcSlip', 'tcCut', ...['press', 'wear', 'tempM', 'brakeTemp'].flatMap(n => WHEELS.map(w => n + w))];
-const ENV = ['ambient', 'trackTemp', 'rain', 'wetness', 'cloud', 'wind', 'grip', 'compoundF', 'compoundR', 'maxRpm', 'absMax', 'tcMax', 'cls', 'model'];
+const FAST = ['t', 'd', 'x', 'z', 'v', 'g', 'b', 's', 'n', 'r', 'abs', 'tc', 'y', 'yaw', ...['surf', 'rot'].flatMap(n => WHEELS.map(w => n + w))];
+const SLOW = ['t', 'bias', 'absSet', 'tcSet', 'tcSlip', 'tcCut', 'lights', ...['press', 'wear', 'tempM', 'brakeTemp', 'rh', 'toe'].flatMap(n => WHEELS.map(w => n + w))];
+const ENV = ['ambient', 'trackTemp', 'rain', 'wetness', 'cloud', 'tod', 'wind', 'grip', 'compoundF', 'compoundR', 'maxRpm', 'absMax', 'tcMax', 'cls', 'model'];
 
 // Lage quer zur Strecke an Runden-Meter m. LMU liefert sie nur ca. 5-mal je Sekunde, dazwischen eine glatte Kurve
 // durch die Nachbarwerte. Ergebnis: m => [Abstand von der Streckenmitte, Rand auf dieser Seite], null ohne Daten.
@@ -44,10 +44,11 @@ function view(gz) {
   else if (full('te') && full('pl')) channels.edge = thin(i => c.te[i] == null || c.pl[i] == null ? null : Math.abs(c.te[i]) - Math.abs(c.pl[i]));
   const slow = {}, sc = j.slow || {};
   for (const k of SLOW) if (Array.isArray(sc[k])) slow[k] = sc[k];
+  const wt = j.weather, weather = wt && ['t', 'rain', 'wet', 'cloud', 'tod'].every(k => Array.isArray(wt[k]) && wt[k].length === wt.t?.length && wt[k].every(v => v === null || Number.isFinite(v))) && wt.t.length ? { t: wt.t, rain: wt.rain, wet: wt.wet, cloud: wt.cloud, tod: wt.tod } : null;
   const env = Object.fromEntries(ENV.map(k => [k, j[k] ?? null]));
   const setup = j.setup && typeof j.setup === 'object' ? Object.fromEntries(Object.entries(j.setup).filter(([, v]) => typeof v === 'string').slice(0, 250)) : null;
   const svm = valid(j.svm?.text) ? { text: j.svm.text, name: typeof j.svm.name === 'string' ? j.svm.name : '', folder: typeof j.svm.folder === 'string' ? j.svm.folder : '' } : null;
-  return { time: j.time, trackLen: j.trackLen || null, channels, slow, env, setup, svm };
+  return { time: j.time, trackLen: j.trackLen || null, channels, slow, env, weather, setup, svm };
 }
 
 module.exports = { view };

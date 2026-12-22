@@ -100,6 +100,10 @@
    340,
    "c_float"
   ],
+  "mTimeOfDay": [
+   344,
+   "c_float"
+  ],
   "mTrackGripLevel": [
    349,
    "c_ubyte"

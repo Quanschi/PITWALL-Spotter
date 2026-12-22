@@ -16,7 +16,7 @@ assert.ok(Math.abs(out.time - 150.3) < 0.01, 'Out-Lap: aufgezeichnete Dauer stat
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pw-train-'));
 const tr = new Training({ dir });
 const frame = (lap, lapET, lastLap) => ({
-  info: { mSession: 1, mInRealtime: true, mTrackName: 'Test', },
+  info: { mSession: 1, mInRealtime: true, mTrackName: 'Test', mRaining: 0.08, mAvgPathWetness: lapET / 200, mDarkCloud: 0.5, mTimeOfDay: 45000 + lapET },
   player: { mElapsedTime: 1000 + lap * 108 + lapET, mLapStartET: 1000 + lap * 108, mLapNumber: lap, mLocalVel: { x: 50, y: 0, z: 0 }, mPos: { x: 0, z: 0 },
     mUnfilteredThrottle: 1, mUnfilteredBrake: 0, mUnfilteredSteering: 0, mGear: 5, mEngineRPM: 8000, mVehicleName: 'Car',
     mVehicleModel: 'BMW M4 LMGT3', mABSActive: true, mRearBrakeBias: 0.49, wheels: [0, 1, 2, 3].map(i => ({ mSurfaceType: i, mBrakeTemp: 400 + i })) },
@@ -63,6 +63,9 @@ for (const [name, block] of [['channels', file.channels], ['slow', file.slow]])
 assert.ok(file.channels.pl[0] === 1.5 && file.channels.te[0] === 6 && file.channels.abs[0] === 1 && file.channels.surfRR[0] === 3);
 assert.ok(file.slow.bias[0] === 0.49 && file.slow.brakeTempFR[0] === 401 && file.slow.turbo[0] === null, 'fehlende Werte bleiben leer');
 assert.ok(file.slow.t.length <= file.channels.t.length);
+const wt = file.weather;
+assert.ok(wt.t.length > 50 && wt.t.length < 56 && ['rain', 'wet', 'cloud', 'tod'].every(k => wt[k].length === wt.t.length), 'Wetter alle 2 s');
+assert.ok(wt.rain[0] === 0.08 && wt.wet[0] === 0 && wt.wet.at(-1) > 0.5 && wt.tod.at(-1) > 45100, 'Wetter im Verlauf der Runde');
 assert.ok(l9.model === 'BMW M4 LMGT3' && l9.cls === 'GT3', 'Modell und Klasse in der Übersicht');
 
 // Altbestand ohne Prüfmarke wird beim Start nachgeprüft.

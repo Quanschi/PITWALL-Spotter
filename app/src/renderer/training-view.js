@@ -1,17 +1,18 @@
 // Training im Einstellungsfenster: Runden laden und die Analyse (Einzeln oder Vergleich).
 // Die Startseite steht in training-home.js. Verwaltet seinen Teil des Fensters selbst,
 // damit Zoom, Stelle und Suche beim Status-Update bleiben.
-/* global Analysis, TrainingHome, Blueprints, cmd, set, esc */
+/* global Analysis, TrainingHome, Blueprints, Track3D, Sky3D, cmd, set, esc */
 (function () {
   const A = Analysis;
   const { lapTime, num, gap, carOptions, carMatch, when } = TrainingHome;
   const $ = id => document.getElementById(id);
   const STORE = 'pitwall-training-2';
   const saved = (() => { try { return JSON.parse(localStorage.getItem(STORE)) || {}; } catch { return {}; } })();
-  const BASE = { traces: { cmp: ['dt', 'v', 'g', 'b'], one: ['v', 'g', 'b'] }, trScale: 1, open: true, live: false, panels: [], color: { cmp: 'driver', one: 'speed' }, tacho: { cmp: 'off', one: 'big' },
-    brakes: false, holo: true, corners: true, sectors: false, apex: false, lineB: true, follow: false, speed: 1, sync: true, box: {}, off: [], setupAll: false };
+  const BASE = { traces: { cmp: ['dt', 'v', 'g', 'b'], one: ['v', 'g', 'b'] }, trScale: 1, open: true, live: false, panels: [], color: { cmp: 'driver', one: 'speed' }, tacho: { cmp: 'off', one: 'big', cmp3: 'off', one3: 'off' },
+    brakes: false, holo: true, corners: true, sectors: false, apex: false, lineB: true, follow: false, speed: 1, sync: true, box: {}, off: [], setupAll: false, curbs: true, trees: true, sky: 'lap', lamps: 'lap', view3d: false, cam: 'chase', lines: true };
   const fresh = () => JSON.parse(JSON.stringify(BASE));
   const opts = { ...fresh(), list: 'laps', ...saved.opts };
+  opts.tacho = { ...BASE.tacho, ...opts.tacho };
   const filt = { q: '', track: '', car: '', tank: '', who: '', ...saved.filt };
   const save = () => { try { localStorage.setItem(STORE, JSON.stringify({ opts, filt: { ...filt, q: '' } })); } catch {} };
 
@@ -33,7 +34,7 @@
     const me = (S.user && S.user.name) || 'Ich';
     const mine = (T.laps || []).map(l => ({ ...l, key: 'L:' + l.id, own: true, local: true, name: me, car: l.model || l.vehicle }));
     const others = (team || []).filter(l => !(S.user && l.user_id === S.user.id && mine.some(m => String(l.file_path).endsWith('/' + m.id + '.json.gz'))))
-      .map(l => ({ key: 'T:' + l.file_path, path: l.file_path, own: !!(S.user && l.user_id === S.user.id), local: false, name: l.driver_name || '–', track: l.track, car: l.vehicle, time: Number(l.lap_time), s1: Number(l.s1) || null, s2: Number(l.s2) || null, s3: Number(l.s3) || null, tank: l.tank, tankPct: l.tank_pct, valid: true, lap: l.lap, at: Date.parse(l.driven_at), shared: true }));
+      .map(l => ({ key: 'T:' + l.file_path, path: l.file_path, own: !!(S.user && l.user_id === S.user.id), local: false, name: l.driver_name || '–', track: l.track, car: l.vehicle, time: Number(l.lap_time), s1: Number(l.s1) || null, s2: Number(l.s2) || null, s3: Number(l.s3) || null, tank: l.tank, tankPct: l.tank_pct, wetness: l.wetness == null ? null : Number(l.wetness), valid: true, lap: l.lap, at: Date.parse(l.driven_at), shared: true }));
     return [...mine, ...others];
   }
   async function loadTeam() {
@@ -59,7 +60,7 @@
     if (hit) { cache.delete(l.key); cache.set(l.key, hit); return hit; }
     const r = await cmd('lapData', l.local ? { local: l.id } : { path: l.path });
     if (!r || !r.ok) throw new Error('Runde konnte nicht geladen werden');
-    const p = A.prepare({ key: l.key, own: l.own, time: r.time || l.time, s1: l.s1, s2: l.s2, name: l.name, car: l.car, cls: TrainingHome.classOf(l), track: l.track, at: l.at, tank: l.tank, tankPct: l.tankPct, local: l.local, shared: l.shared, trackLen: r.trackLen, slow: r.slow || {}, env: r.env || {}, setup: r.setup || null, svm: !!r.svm }, r.channels);
+    const p = A.prepare({ key: l.key, own: l.own, time: r.time || l.time, s1: l.s1, s2: l.s2, name: l.name, car: l.car, cls: TrainingHome.classOf(l), track: l.track, at: l.at, tank: l.tank, tankPct: l.tankPct, local: l.local, shared: l.shared, trackLen: r.trackLen, slow: r.slow || {}, env: r.env || {}, weather: r.weather || null, setup: r.setup || null, svm: !!r.svm }, r.channels);
     cache.set(l.key, p);
     if (cache.size > 40) cache.delete(cache.keys().next().value);
     return p;
@@ -70,6 +71,7 @@
     const my = ++opening, all = laps(), la = all.find(l => l.key === sel.a), lb = all.find(l => l.key === sel.b);
     if (!la) return;
     home.say('');
+    Track3D.warm([la, lb].filter(Boolean).map(TrainingHome.classOf));
     try {
       const a = await load(la), b = lb ? await load(lb) : null;
       if (a.c.d.length < 10 || (b && b.c.d.length < 10)) throw new Error('Diese Runde hat keine Streckendaten');
@@ -98,11 +100,7 @@
   // Asphalt aus der Vermessung (Mitte und Ränder); fehlt sie, ein gleich breites Band um die gefahrene Linie.
   function road(points, ref) {
     if (points.length < 50) return `<path d="${path(ref.c.x.map((x, i) => A.point(x, ref.c.z[i])))}" fill="none" stroke="#262B33" stroke-width="13" stroke-linejoin="round" stroke-linecap="round"/>`;
-    const n = points.length, L = [], R = [], half = (i, k) => { for (let j = 0; j < 12; j++) { const v = points[(i + j) % n][k] ?? points[(i - j + n) % n][k]; if (v != null) return clamp(v, 3, 14); } return 6; };
-    // Einzelne Messfehler dürfen keine Zacken geben: erst Median, dann Mittelwert über die Nachbarn
-    const near = (a, i, w) => Array.from({ length: 2 * w + 1 }, (_, j) => a[(i + j - w + n) % n]);
-    const smooth = k => { const raw = points.map((_, i) => half(i, k)), med = raw.map((_, i) => near(raw, i, 5).sort((x, y) => x - y)[5]); return med.map((_, i) => near(med, i, 4).reduce((x, y) => x + y, 0) / 9); };
-    const wl = smooth('l'), wr = smooth('r');
+    const n = points.length, L = [], R = [], { l: wl, r: wr } = A.edges(points);
     for (let i = 0; i < n; i++) {
       const p = points[(i - 1 + n) % n], q = points[(i + 1) % n], dx = q.x - p.x, dz = q.z - p.z, h = Math.hypot(dx, dz) || 1, c = points[i], l = wl[i], r = wr[i];
       L.push(A.point(c.x + l * dz / h, c.z - l * dx / h)); R.push(A.point(c.x - r * dz / h, c.z + r * dx / h));
@@ -112,6 +110,22 @@
     return `<path d="${area}" fill="#262B33" fill-rule="evenodd" stroke="#4A515D" stroke-width="1" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>`;
   }
 
+  // Curbs auf der Karte: je Curb eine Linie in der Mitte seiner Breite. Dicke und Muster setzt draw() passend zum Zoom.
+  function curbLines(points) {
+    if (points.length < 50) return '';
+    const n = points.length;
+    const at = (d, off) => { const i = points.findIndex(p => p.d >= d), k = i < 0 ? n - 1 : i, p = points[(k - 1 + n) % n], q = points[(k + 1) % n], c = points[k], h = Math.hypot(q.x - p.x, q.z - p.z) || 1, dx = (q.x - p.x) / h, dz = (q.z - p.z) / h, m = clamp(d - c.d, -5, 5); return A.point(c.x + dx * m + off * dz, c.z + dz * m - off * dx); };
+    const d = A.curbShapes(points).map(c => path(c.p.map(([m, a, b]) => at(m, (c.side === 'l' ? 1 : -1) * (a + b) / 2)))).join('');
+    return `<path d="${d}" fill="none" stroke="#E4E5E7"/><path d="${d}" fill="none" stroke="#C9302B"/>`;
+  }
+  // Curbs aus den gezeigten Runden ergänzen: ältere Vermessungen kennen sie noch nicht.
+  function withCurbs(points, runs) {
+    if (points.length < 50) return points;
+    const by = new Map(points.map(p => [Math.round(p.d / 5), p])), mid = k => { const p = by.get(k); return p ? [p.x, p.z] : null; };
+    const hits = runs.map(r => A.curbHits(r.c, mid));
+    return points.map(p => { const c = hits.reduce((x, h) => A.curbJoin(x, h[Math.round(p.d / 5)]), p.c); return c ? { ...p, c } : p; });
+  }
+
   // ---------- Aufbau ----------
   const TRACES = {
     dt: { t: 'Δ Zeit', h: 34 }, v: { t: 'Speed', h: 46, u: ' km/h', max: r => Math.max(...r.map(x => Math.max(...x.c.v))) }, g: { t: 'Gas', h: 30, k: 100, u: ' %' }, b: { t: 'Bremse', h: 30, k: 100, u: ' %' },
@@ -119,6 +133,9 @@
     gl: { t: 'Längs-G', h: 34, n: 1, u: ' g', mid: 3 }, gq: { t: 'Quer-G', h: 34, n: 1, u: ' g', mid: 3 }, edge: { t: 'Abstand zum Rand', h: 30, n: 1, u: ' m', max: () => 8 }, abs: { t: 'ABS', h: 20 }, tc: { t: 'TC', h: 20 }, aid: { t: 'ABS / TC', h: 20 },
   };
   const mode = () => V.b ? 'cmp' : 'one';
+  const in3d = () => opts.view3d && !!V.m3;
+  // In 3D merken sich Tacho und Fenster eigene Einstellungen, weil dort anderes am Rand steht
+  const tk = () => mode() + (in3d() ? '3' : ''), bk = name => name + (in3d() ? '@3' : '');
   const ICO = { x: '<path d="M6 6l12 12M18 6L6 18"/>', plus: '<path d="M12 5v14M5 12h14"/>', minus: '<path d="M5 12h14"/>', fit: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>', eye: '<circle cx="12" cy="12" r="3"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/>', swap: '<path d="M4 7h16M16 3l4 4-4 4M20 17H4M8 13l-4 4 4 4"/>', down: '<path d="M6 9l6 6 6-6"/>', back: '<path d="M15 5l-7 7 7 7"/>', tune: '<path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="3"/><circle cx="8" cy="17" r="3"/>' };
   const icon = (k, s = 16) => `<svg aria-hidden="true" width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">${ICO[k]}</svg>`;
 
@@ -126,6 +143,7 @@
     const old = how.keep && V;
     stop();
     const runs = b ? [a, b] : [a], ref = b || a;
+    outline = withCurbs(outline, runs);
     const len = Math.max(a.trackLen || 0, ...runs.map(r => r.c.d.at(-1)));
     const pts = runs.map(r => r.c.x.map((x, i) => A.point(x, r.c.z[i])));
     const shape = outline.length >= 50 ? outline.map(p => A.point(p.x, p.z)) : pts.flat();
@@ -144,17 +162,18 @@
         <span class="trseg" role="group" aria-label="Modus"><button type="button" class="${b ? '' : 'on'}" data-tr="mode" data-k="one" aria-pressed="${!b}">Einzeln</button><button type="button" class="${b ? 'on' : ''}" data-tr="mode" data-k="cmp" aria-pressed="${!!b}">Vergleich</button></span></div>
       <div class="trq trvs ${b ? '' : 'one'}">${headSide(a, 0)}${b ? `<div class="trmidgap"><b class="mono" style="color:${ink(a.time - b.time)}">${gap(a.time - b.time)}</b><span><button type="button" class="ibtn" data-tr="swap" aria-label="A und B tauschen" title="A und B tauschen">${icon('swap', 15)}</button><button type="button" class="trmini" data-tr="useref" id="truse"></button></span></div>${headSide(b, 1)}` : facts(a)}</div>
       <div class="trmap" id="trmap">
-        <svg id="trsvg" role="img" aria-label="Streckenkarte mit Fahrlinien">${road(outline, ref)}<g id="trfin" aria-label="Start-Ziel-Linie"><path d="M-6.5-1.5h13v3h-13z" fill="#111317"/><path d="${Array.from({ length: 13 }, (_, i) => `M${i - 6.5} ${i % 2 ? 0 : -1.5}h1v1.5h-1z`).join('')}" fill="#E9E7E1"/></g>
+        <svg id="trsvg" role="img" aria-label="Streckenkarte mit Fahrlinien">${road(outline, ref)}<g id="trcurbs">${curbLines(outline)}</g><g id="trfin" aria-label="Start-Ziel-Linie"><path d="M-6.5-1.5h13v3h-13z" fill="#111317"/><path d="${Array.from({ length: 13 }, (_, i) => `M${i - 6.5} ${i % 2 ? 0 : -1.5}h1v1.5h-1z`).join('')}" fill="#E9E7E1"/></g>
           <g id="trrpm"></g><g id="trlines"></g><g id="trmarks"></g>${runs.map((r, i) => `<circle id="trdot${i}" fill="${COL[i]}" stroke="#0E1013" stroke-width="2" vector-effect="non-scaling-stroke" data-tr-dot="${i}" style="cursor:pointer"/>`).join('')}</svg>
-        <div id="trlabels"></div>
+        <div id="trlabels"></div><div id="tr3d"></div>
         ${def ? '' : '<div class="trnote">Kurven für diese Strecke noch nicht festgelegt</div>'}
         ${runs.map((r, i) => `<div class="trholo" id="trholo${i}" style="border-color:${COL[i]}"><div class="n" style="color:${COL[i]}">${esc(r.name)}</div><div class="v"><b class="mono"></b> km/h · Gang <span></span></div><div class="p"><span>Gas</span><i><u style="background:var(--green)"></u></i><b class="mono"></b></div><div class="p"><span>Bremse</span><i><u style="background:var(--red)"></u></i><b class="mono"></b></div></div>`).join('')}
-        <div id="trboxes"></div>
-        <div class="trzoom"><button type="button" class="ibtn" data-tr="zin" aria-label="Hineinzoomen">${icon('plus', 18)}</button><button type="button" class="ibtn" data-tr="zout" aria-label="Herauszoomen">${icon('minus', 18)}</button><button type="button" class="ibtn" data-tr="zfit" aria-label="Ganze Strecke">${icon('fit', 18)}</button><button type="button" class="ibtn" data-tr="opt" data-k="follow" id="trfollow" aria-label="Kamera folgt dem Fahrer" title="Kamera folgt dem Fahrer">${icon('eye', 18)}</button></div>
+        <div id="trboxes"></div><div class="tr3hud" id="tr3hud"></div>
+        <div class="trzoom"><span class="trseg" id="trdim" role="group" aria-label="Ansicht"></span><button type="button" class="ibtn" data-tr="zin" aria-label="Hineinzoomen">${icon('plus', 18)}</button><button type="button" class="ibtn" data-tr="zout" aria-label="Herauszoomen">${icon('minus', 18)}</button><button type="button" class="ibtn" data-tr="zfit" aria-label="Ganze Strecke">${icon('fit', 18)}</button><button type="button" class="ibtn" data-tr="opt" data-k="follow" id="trfollow" aria-label="Kamera folgt dem Fahrer" title="Kamera folgt dem Fahrer">${icon('eye', 18)}</button></div>
       </div>
       <div id="trstrip"></div><div id="trrpbar"></div>
       <div class="trq trtl" id="trtl"></div><div id="trpop"></div></div>`;
     refresh();
+    const v = V; requestIdleCallback(() => { if (V === v && !V.no3d) Track3D.around(track3()); }); // damit 3D gleich sofort aufgeht
     if (how.turn) { const i = V.ranges.findIndex(k => k.n === how.turn); if (i >= 0) { V.rp.on = true; refresh(); opts.follow = true; V.zoom = 9; runLoop(V.ranges[i].near); refresh(); } }
     if (how.pick) { V.pick = how.pick; pop(); }
   }
@@ -171,7 +190,38 @@
 
   // Alles, was sich nur durch Bedienung ändert (nicht bei jedem Bild).
   function refresh() {
-    quickbar(); strip(); rpbar(); timeline(); boxes(); mapLayers(); hide(); pop(); draw();
+    view3d(); quickbar(); strip(); rpbar(); timeline(); boxes(); mapLayers(); hide(); pop(); draw();
+  }
+
+  // ---------- 3D-Ansicht: ersetzt die Karte, alles andere bleibt gleich ----------
+  const track3 = () => V.d3 ||= Track3D.data({ points: V.outline, runs: V.runs, zones: V.zones, len: V.len });
+  function view3d() {
+    if (opts.view3d && !V.m3 && !V.no3d) {
+      const v = V, D = track3();
+      let wait = 0;
+      V.m3 = Track3D.mount($('tr3d'), D, {
+        redraw: () => { if (!wait && V === v) wait = requestAnimationFrame(() => { wait = 0; if (V === v && !V.playing) draw(); }); },
+        hit: (m, shift) => { const i = turnAt(m); if (!V.rp.on) return i >= 0 && click({ dataset: { tr: 'focus', k: i } }, {}); if (V.rp.man || !V.corners.length) return setPoint(m); if (i >= 0) pickTurn(i, shift); },
+        lost: () => { if (V === v) { V.no3d = true; close3d(); refresh(); } } });
+      if (!V.m3) V.no3d = true;
+    } else if (!opts.view3d && V.m3) close3d();
+    const on = in3d(), b = (act, k, t, p, title = '') => `<button type="button" class="${p ? 'on' : ''}" data-tr="${act}" data-k="${k}" aria-pressed="${!!p}" title="${title}">${t}</button>`;
+    $('trmap').classList.toggle('is3d', on); $('trmap').classList.toggle('heli', on && opts.cam === 'heli');
+    $('trdim').innerHTML = b('dim', '', 'Karte', !on) + b('dim', 1, '3D', on, V.no3d ? '3D wird auf diesem Gerät nicht unterstützt' : '');
+    $('tr3hud').innerHTML = !on ? '' : `<span class="trseg" role="group" aria-label="Kamera">${b('cam', 'chase', 'Verfolger', opts.cam !== 'heli')}${b('cam', 'heli', 'Von oben', opts.cam === 'heli')}</span>${V.b ? `<span class="trseg" role="group" aria-label="Auto">${b('who', 0, 'A folgen', !V.who)}${b('who', 1, 'B folgen', V.who)}</span>` : ''}<span class="trseg">${b('opt', 'lines', 'Linien', opts.lines, 'Gefahrene Linien ein- oder ausblenden')}</span>`;
+  }
+  function close3d() { const m = V.m3; V.m3 = null; m?.off(); }
+  const rgb = c => (c[0] === '#' ? [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16)) : c.match(/\d+/g).map(Number)).map(v => v / 255);
+  // Alles, was die 3D-Ansicht außer der Zeit braucht
+  function state3() {
+    const R = V.rp, kind = opts.color[mode()], sky = [0.49, 0.827, 0.988], white = [0.91, 0.9, 0.88], paint = ['speed', 'pedal', 'gear'].includes(kind) && inkOf(kind);
+    const select = [...(R.on && R.hov ? [[...R.hov, white]] : []), ...(R.on && R.sel ? [[...R.sel, sky]] : !R.on && (V.focus >= 0 || V.sector >= 0) ? [[...(V.focus >= 0 ? V.ranges[V.focus].near : range()), sky]] : [])];
+    const apex = !opts.apex ? [] : V.runs.flatMap((r, i) => i && !opts.lineB ? [] : V.stats[i].filter(Boolean).map(s => [s.apex, A.at(r.c, 'x', s.apex), -A.at(r.c, 'z', s.apex), i]));
+    // „Wie in der Runde“ rechnet draw() je Bild aus dem Verlauf der verfolgten Runde. Fehlt die Uhrzeit (ältere Runden), ist es Tag.
+    const dry = { tod: null, rain: 0, wet: 0, cloud: 0 };
+    const weather = { lap: 'lap', day: dry, dusk: { ...dry, tod: 20.6 * 3600 }, night: { ...dry, tod: 0 }, rain: { ...dry, rain: 0.6, wet: 0.9, cloud: 0.8 }, off: null }[opts.sky];
+    return { cam: opts.cam, weather, lines: opts.lines, lineB: opts.lineB, curbs: opts.curbs, trees: opts.trees, brakes: opts.brakes, sectors: opts.sectors && V.sectors ? V.sectors.filter(d => d != null) : [], select, apex, color: paint && (m => [...rgb(paint(m)), 1]), colorKey: paint ? kind : '',
+      tags: [...(opts.corners ? V.ranges.map((k, i) => { const d = V.b ? segGap(k.seg) : 0; return { d: k.d, t: 'T' + k.n, sub: Math.abs(d) >= 0.05 ? gap(d).slice(0, -1) : '', ink: ink(d), on: V.focus === i || (R.on && R.sel && k.d >= R.sel[0] && k.d <= R.sel[1]), act: R.on ? 'turn' : 'focus', k: i }; }) : []), ...(opts.sectors && V.sectors ? V.sectors.map((d, i) => ({ d, t: 'S' + (i + 2), sub: '' })).filter(t => t.d != null) : [])] };
   }
 
   const PANELS = [['corners', 'Kurven'], ['sectors', 'Sektoren'], ['car', 'Auto'], ['track', 'Strecke']];
@@ -209,13 +259,15 @@
   function weather() {
     const bar = (k, v, p) => `<span><span class="s">${k}</span><b class="mono">${v}</b><i><u style="width:${clamp(p || 0, 0, 100)}%"></u></i></span>`;
     const pct = x => x == null ? '–' : Math.round(x * 100) + ' %';
+    // Ändert sich das Wetter in der Runde, stehen Anfang und Ende da
+    const span = (w, k, x) => { const a = w?.[k][0], b = w?.[k].at(-1); return a == null || b == null || pct(a) === pct(b) ? pct(x) : Math.round(a * 100) + ' bis ' + pct(b); };
     const km = V.len / 1000, s = V.sectors;
     return `<div class="trq trwx"><div class="trtrack"><svg viewBox="${V.box.x} ${V.box.y} ${V.box.w} ${V.box.h}" aria-hidden="true"><path d="${path(V.pts.at(-1))}" fill="none" stroke="#C9D1DC" stroke-width="2.5" vector-effect="non-scaling-stroke"/></svg><b>${esc(V.a.track || '–')}</b><span class="s">${de(km, 2)} km${V.def ? ' · ' + V.def.turns.length + ' Kurven' : ''}</span>${s && s[0] && s[1] ? `<span class="s mono">S1 ${de(s[0] / 1000, 2)} · S2 ${de((s[1] - s[0]) / 1000, 2)} · S3 ${de(km - s[1] / 1000, 2)} km</span>` : ''}</div>
-      ${V.runs.map((r, i) => { const e = r.env, wet = e.wetness > 0.02, rain = e.rain > 0.02, cloudy = e.cloud > 0.5;
+      ${V.runs.map((r, i) => { const e = r.env, wt = r.weather, most = (k, x) => Math.max(x || 0, ...(wt?.[k] || [])), wet = most('wet', e.wetness) > 0.02, rain = most('rain', e.rain) > 0, cloudy = e.cloud > 0.5;
         const sky = rain ? '<path d="M15 32h19a8 8 0 0 0 1-15.9A11 11 0 0 0 14 18a7 7 0 0 0 1 14z" stroke="#C9D1DC"/><path d="M17 37l-2 6M26 37l-2 6M35 37l-2 6" stroke="#4FA8E8"/>' : cloudy ? '<path d="M15 38h19a8 8 0 0 0 1-15.9A11 11 0 0 0 14 24a7 7 0 0 0 1 14z" stroke="#C9D1DC"/>' : '<circle cx="24" cy="24" r="8" stroke="#FFB020"/><path d="M24 8v4M24 36v4M8 24h4M36 24h4M13 13l3 3M32 32l3 3M35 13l-3 3M16 32l-3 3" stroke="#FFB020"/>';
         const known = e.trackTemp != null;
         return `<div class="trcard"><div><svg aria-hidden="true" width="44" height="44" viewBox="0 0 48 48" fill="none" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">${sky}</svg><span class="trwho"><b style="color:${i ? '#B9A3FB' : AMBER}">${esc(r.name)}</b><span class="s">${known ? (rain ? 'Regen' : cloudy ? 'bewölkt' : 'heiter') + ', ' + (wet ? 'nass' : 'trocken') : 'nicht aufgezeichnet'}</span></span><span class="r"><b class="mono">${e.trackTemp == null ? '–' : Math.round(e.trackTemp) + '°'}</b><span class="s">Strecke · Luft ${e.ambient == null ? '–' : Math.round(e.ambient) + ' °C'}</span></span></div>
-          <div class="trbars4">${bar('Nässe', pct(e.wetness), e.wetness * 100)}${bar('Wolken', pct(e.cloud), e.cloud * 100)}${bar('Wind', e.wind == null ? '–' : de(e.wind, 0) + ' m/s', e.wind * 10)}${bar('Grip', GRIP[e.grip] || '–', GRIP[e.grip] ? (e.grip + 1) * 20 : 0)}</div></div>`; }).join('')}</div>`;
+          <div class="trbars4">${rain ? bar('Regen', span(wt, 'rain', e.rain), most('rain', e.rain) * 100) : ''}${bar('Nässe', span(wt, 'wet', e.wetness), most('wet', e.wetness) * 100)}${bar('Wolken', pct(e.cloud), e.cloud * 100)}${bar('Wind', e.wind == null ? '–' : de(e.wind, 0) + ' m/s', e.wind * 10)}${bar('Grip', GRIP[e.grip] || '–', GRIP[e.grip] ? (e.grip + 1) * 20 : 0)}</div></div>`; }).join('')}</div>`;
   }
 
   // ---------- Replay ----------
@@ -229,7 +281,7 @@
     const hint = R.start != null ? 'Jetzt das Ende anklicken' : R.man || !V.corners.length ? 'Ziehen oder Start anklicken' : 'Kurve anklicken (Umschalt: mehrere) · Rechtsklick: selbst setzen';
     el.innerHTML = `<div class="trq trrp"><span class="trseg" role="group" aria-label="Bereich wählen">${[[false, 'Kurven'], [true, 'Selbst setzen']].map(([v, t]) => `<button type="button" class="${R.man === v ? 'on' : ''}" data-tr="rpman" data-k="${v ? 1 : ''}" aria-pressed="${R.man === v}">${t}</button>`).join('')}</span>
       ${R.sel ? `<b style="color:#7DD3FC">${esc(what)}</b><span class="mono s">${clock(tA(R.sel[0]))} – ${clock(tA(R.sel[1]))} · ${de(tA(R.sel[1]) - tA(R.sel[0]), 1)} s in Schleife</span>` : `<span class="s">${hint}</span>`}<span class="grow"></span>
-      ${V.b ? `<button type="button" class="trmini ${opts.sync ? 'on' : ''}" data-tr="opt" data-k="sync" aria-pressed="${opts.sync}">Gleichzeitig starten</button>` : ''}<button type="button" class="trmini" data-tr="rpzoom" ${R.sel ? '' : 'disabled'}>Heranzoomen</button><button type="button" class="ibtn" data-tr="replay" aria-label="Replay beenden">${icon('x', 15)}</button></div>`;
+      ${V.b ? `<button type="button" class="trmini ${opts.sync ? 'on' : ''}" data-tr="opt" data-k="sync" aria-pressed="${opts.sync}">Gleichzeitig starten</button>` : ''}${in3d() ? '' : `<button type="button" class="trmini" data-tr="rpzoom" ${R.sel ? '' : 'disabled'}>Heranzoomen</button>`}<button type="button" class="ibtn" data-tr="replay" aria-label="Replay beenden">${icon('x', 15)}</button></div>`;
   }
   function runLoop(r) { V.rp.sel = [clamp(r[0], 0, V.len - 5), clamp(Math.max(r[1], r[0] + 5), 5, V.len)]; V.rp.start = null; V.rp.hov = null; V.t = tA(V.rp.sel[0]); rpbar(); timeline(); mapLayers(); play(true); }
   function pickTurn(i, shift) {
@@ -312,18 +364,23 @@
     out.push([from, end, cur]);
     return out;
   }
-  function colored(kind, attrs) {
+  // Farbe der Linie von A an Runden-Meter m
+  function inkOf(kind) {
     const c = V.a.c, vmin = Math.min(...c.v), vmax = Math.max(...c.v);
-    const col = m => {
+    return m => {
       if (kind === 'speed') return ramp(Math.round((A.at(c, 'v', m) - vmin) / (vmax - vmin || 1) * 12) / 12);
       if (kind === 'gear') return ramp(clamp((Math.round(A.at(c, 'n', m)) - 1) / 5, 0, 1));
       if (kind === 'pedal') return A.at(c, 'b', m) > 0.1 ? RED : A.at(c, 'g', m) > 0.5 ? GREEN : AMBER;
       if (kind === 'gain') return tint(cN, m);
       return AMBER;
     };
-    return shades(col, V.a, kind === 'gain' ? 3 : 8).map(([a, b, k]) => `<path d="${path(stretch(V.a, a, b))}" stroke="${k}" ${attrs}/>`).join('');
+  }
+  function colored(kind, attrs) {
+    return shades(inkOf(kind), V.a, kind === 'gain' ? 3 : 8).map(([a, b, k]) => `<path d="${path(stretch(V.a, a, b))}" stroke="${k}" ${attrs}/>`).join('');
   }
   function mapLayers() {
+    $('trcurbs').style.display = opts.curbs ? '' : 'none';
+    if (in3d()) { V.s3 = state3(); return; } // die Karte ist verdeckt
     const R = V.rp, kind = opts.color[mode()], cmp = !!V.b, showB = cmp && opts.lineB, fastA = !cmp || V.a.time <= V.b.time;
     const hov = R.hov, wide = (r, c, o) => { const p = path(stretch(V.ref, r[0], r[1])); return `<path d="${p}" fill="none" stroke="${c}" stroke-opacity="${o}" stroke-width="30" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/><path d="${p}" fill="none" stroke="#262B33" stroke-width="24" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>`; };
     $('trrpm').innerHTML = !R.on ? '' : (hov ? wide(hov, '#E9E7E1', 0.55) : '') + (R.sel ? wide(R.sel, '#7DD3FC', 1) : '');
@@ -354,7 +411,7 @@
   const angle = rpm => 135 + clamp(rpm / (Math.ceil(maxRpm() / 1000) * 1000), 0, 1) * 270;
   const wheelSvg = '<svg id="trsteer" aria-hidden="true" width="62" height="62" viewBox="0 0 62 62"><circle cx="31" cy="31" r="26" fill="none" stroke="#6E9FDB" stroke-width="6"/><path d="M6 28H22L26 36H36L40 28H56M31 36V56" fill="none" stroke="#6E9FDB" stroke-width="5" stroke-linejoin="round"/><path d="M27 5H35" stroke="#E9E7E1" stroke-width="6"/></svg>';
   function boxes() {
-    const cmp = !!V.b, m = mode(), out = [], tacho = opts.tacho[m];
+    const cmp = !!V.b, m = mode(), out = [], tacho = opts.tacho[tk()], d3 = in3d();
     if (cmp) {
       const diff = V.a.car !== V.b.car ? (V.a.cls && V.b.cls && V.a.cls !== V.b.cls ? 'Verschiedene Klassen' : 'Verschiedene Autos') : V.a.tank && V.b.tank && V.a.tank !== V.b.tank ? `Tank: ${V.a.tank} gegen ${V.b.tank}` : '';
       out.push(box('diff', 'left:10px;top:8px', '0 0', `<b class="mono" id="trnow"></b><span class="s">an dieser Stelle</span>${diff ? `<span class="trwarn">${esc(diff)}</span>` : ''}`));
@@ -370,24 +427,26 @@
     }
     if (tacho === 'big') {
       const topR = Math.ceil(maxRpm() / 1000), ticks = Array.from({ length: topR + 1 }, (_, i) => { const w = angle(i * 1000) * Math.PI / 180, p = r => [113 + r * Math.cos(w), 113 + r * Math.sin(w)].map(x => x.toFixed(1)), c = i * 1000 >= maxRpm() * 0.93 ? RED : '#9BA0A9', [x1, y1] = p(90), [x2, y2] = p(83), [lx, ly] = p(71); return `<path d="M${x1} ${y1}L${x2} ${y2}" stroke="${c}" stroke-width="2"/><text x="${lx}" y="${ly}" fill="${c}" text-anchor="middle" dominant-baseline="central" class="mono" font-size="12">${i}</text>`; }).join('');
-      out.push(box('tacho', 'right:18px;bottom:12px', '100% 100%', `<div class="trtch"><span>${wheelSvg}<span class="s mono" id="trst"></span></span><span class="v"><i><u id="trtb" style="background:var(--red)"></u></i><span class="s">Bremse</span></span><svg width="226" height="226" viewBox="0 0 226 226" aria-hidden="true"><circle cx="113" cy="113" r="110" fill="#0E1013" stroke="#2E333C" stroke-width="2"/><path d="${arc(135, 405, 96)}" fill="none" stroke="#2A2F38" stroke-width="12"/><path d="${arc(angle(maxRpm() * 0.93), 405, 96)}" fill="none" stroke="#7A2E27" stroke-width="12"/><path id="trarc" fill="none" stroke-width="12"/>${ticks}<text x="113" y="106" text-anchor="middle" dominant-baseline="central" fill="#E9E7E1" font-family="Rajdhani" font-weight="700" font-size="92" id="trtn"></text><text x="113" y="160" text-anchor="middle" dominant-baseline="central" fill="#E9E7E1" class="mono" font-weight="700" font-size="28" id="trtv"></text><text x="113" y="185" text-anchor="middle" dominant-baseline="central" fill="#9BA0A9" font-size="12">km/h</text></svg><span class="v"><i><u id="trtg" style="background:var(--green)"></u></i><span class="s">Gas</span></span></div>`));
+      out.push(box('tacho', `right:18px;bottom:${!d3 ? 12 : cmp ? 122 : 62}px`, '100% 100%', `<div class="trtch"><span>${wheelSvg}<span class="s mono" id="trst"></span></span><span class="v"><i><u id="trtb" style="background:var(--red)"></u></i><span class="s">Bremse</span></span><svg width="226" height="226" viewBox="0 0 226 226" aria-hidden="true"><circle cx="113" cy="113" r="110" fill="#0E1013" stroke="#2E333C" stroke-width="2"/><path d="${arc(135, 405, 96)}" fill="none" stroke="#2A2F38" stroke-width="12"/><path d="${arc(angle(maxRpm() * 0.93), 405, 96)}" fill="none" stroke="#7A2E27" stroke-width="12"/><path id="trarc" fill="none" stroke-width="12"/>${ticks}<text x="113" y="106" text-anchor="middle" dominant-baseline="central" fill="#E9E7E1" font-family="Rajdhani" font-weight="700" font-size="92" id="trtn"></text><text x="113" y="160" text-anchor="middle" dominant-baseline="central" fill="#E9E7E1" class="mono" font-weight="700" font-size="28" id="trtv"></text><text x="113" y="185" text-anchor="middle" dominant-baseline="central" fill="#9BA0A9" font-size="12">km/h</text></svg><span class="v"><i><u id="trtg" style="background:var(--green)"></u></i><span class="s">Gas</span></span></div>`));
     } else if (tacho === 'dot') out.push(`<div class="trbx" data-box="dot" id="trdotbox" style="left:0;top:0;transform-origin:0 0"><svg width="104" height="104" viewBox="0 0 226 226" aria-hidden="true"><circle cx="113" cy="113" r="112" fill="#0E1013" fill-opacity=".92"/><path d="${arc(135, 405, 96)}" fill="none" stroke="#2A2F38" stroke-width="16"/><path id="trarc" fill="none" stroke-width="16"/><text x="113" y="92" text-anchor="middle" dominant-baseline="central" fill="#E9E7E1" font-family="Rajdhani" font-weight="700" font-size="92" id="trtn"></text><text x="113" y="152" text-anchor="middle" dominant-baseline="central" fill="#E9E7E1" class="mono" font-weight="700" font-size="32" id="trtv"></text></svg></div>`);
     if (opts.panels.includes('car')) V.runs.forEach((r, i) => {
       const w = k => `<span data-w="${k}"><b class="mono"></b><span class="mono"></span><span class="mono s"></span><span class="mono s"></span></span>`;
-      out.push(box(i ? 'carB' : 'carA', `${i ? 'right' : 'left'}:${i ? cmp && opts.live ? 232 : 10 : 176}px;bottom:4px`, i ? '100% 100%' : '0 100%', `<b style="color:${i ? '#B9A3FB' : AMBER}">${esc(r.name)}</b><div class="trcar" id="trcar${i}"><span>${w('FL')}${w('RL')}</span>${['Hypercar', 'LMP2', 'LMP3'].includes(r.cls) ? Blueprints.proto : Blueprints.gt}<span>${w('FR')}${w('RR')}</span></div><div class="s" id="trset${i}"></div>`, 'carbx'));
+      out.push(box(i ? 'carB' : 'carA', `${i ? 'right' : 'left'}:${i ? cmp && opts.live ? 232 : d3 ? 196 : 10 : d3 ? 196 : 176}px;bottom:${d3 ? 62 : 4}px`, i ? '100% 100%' : '0 100%', `<b style="color:${i ? '#B9A3FB' : AMBER}">${esc(r.name)}</b><div class="trcar" id="trcar${i}"><span>${w('FL')}${w('RL')}</span>${['Hypercar', 'LMP2', 'LMP3'].includes(r.cls) ? Blueprints.proto : Blueprints.gt}<span>${w('FR')}${w('RR')}</span></div><div class="s" id="trset${i}"></div>`, 'carbx'));
     });
-    if (!cmp) out.push(`<div id="trminiw">${box('mini', 'left:12px;top:12px', '0 0', `<svg width="200" height="110" viewBox="${V.box.x} ${V.box.y} ${V.box.w} ${V.box.h}" aria-label="Position auf der Strecke"><path d="${path(V.pts[0])}" fill="none" stroke="#6B7380" stroke-width="4" vector-effect="non-scaling-stroke"/><circle id="trminid" r="${V.box.w / 32}" fill="${AMBER}"/></svg>`)}</div>`);
+    if (d3) V.runs.forEach((r, i) => out.push(box(i ? 'spdB' : 'spdA', `${i ? 'right' : 'left'}:14px;bottom:14px`, i ? '100% 100%' : '0 100%', `<div><b style="color:${i ? '#B9A3FB' : AMBER}">${cmp ? 'AB'[i] + ' · ' : ''}${esc(r.name)}</b><span class="mono"></span></div><div><b class="mono"></b><span class="s">km/h</span></div>${[['Gas', 'var(--green)'], ['Bremse', 'var(--red)']].map(([t, c]) => `<div class="s"><span>${t}</span><i><u style="background:${c}"></u></i></div>`).join('')}`, 'tr3spd')));
+    if (!cmp || (d3 && !opts.live && V.focus < 0)) out.push(`<div id="trminiw">${box('mini', d3 ? 'right:8px;top:56px' : 'left:12px;top:12px', d3 ? '100% 0' : '0 0', `<svg width="200" height="110" viewBox="${V.box.x} ${V.box.y} ${V.box.w} ${V.box.h}" aria-label="Position auf der Strecke"><path d="${path(V.pts[0])}" fill="none" stroke="#6B7380" stroke-width="4" vector-effect="non-scaling-stroke"/>${cmp ? `<circle id="trminid1" r="${V.box.w / 32}" fill="${VIOLET}" stroke="${VIOLET}" vector-effect="non-scaling-stroke"/>` : ''}<circle id="trminid0" r="${V.box.w / 32}" fill="${AMBER}" stroke="${AMBER}" vector-effect="non-scaling-stroke"/></svg>`)}</div>`);
     // Linie färben und Legende
-    const kinds = [...(cmp ? [['driver', 'Fahrerfarben'], ['gain', 'Zeitgewinn']] : []), ['speed', 'Speed'], ['pedal', 'Gas / Bremse'], ['gear', 'Gang'], ['plain', 'Einfarbig']], kind = opts.color[m], fastA = !cmp || V.a.time <= V.b.time;
+    const kinds = [...(cmp ? [['driver', 'Fahrerfarben'], ...(d3 ? [] : [['gain', 'Zeitgewinn']])] : []), ['speed', 'Speed'], ['pedal', 'Gas / Bremse'], ['gear', 'Gang'], ['plain', 'Einfarbig']], kind = d3 && opts.color[m] === 'gain' ? 'driver' : opts.color[m], fastA = !cmp || V.a.time <= V.b.time;
     const LEG = { gain: ['schneller', 'langsamer', `${GREEN},#969CA6,${RED}`], speed: ['langsam', 'schnell', `${RED},${AMBER},${GREEN}`], pedal: ['Bremse', 'Gas', `${RED} 33%,${AMBER} 33% 66%,${GREEN} 66%`], gear: ['1', '6', `${RED},${AMBER},${GREEN}`] }[kind];
-    out.push(box('legend', 'left:10px;bottom:8px;width:156px', '0 100%', `<select data-tr="color" aria-label="Linie färben nach">${kinds.map(([k, t]) => `<option value="${k}" ${k === kind ? 'selected' : ''}>${t}</option>`).join('')}</select>${cmp ? V.runs.map((r, i) => `<span><i style="border-top:3px ${(i === 0) === fastA ? 'dashed' : 'solid'} ${COL[i]}"></i>${esc(r.name)}</span>`).join('') : ''}${cmp && kind === 'driver' ? `<span id="trgl"><span><i style="height:9px;background:${GREEN};opacity:.7"></i>A schneller</span><span><i style="height:9px;background:${RED};opacity:.7"></i>A langsamer</span></span>` : ''}${opts.apex ? '<span><i class="ap"></i>Apex</span>' : ''}${opts.brakes ? '<span><i class="br"></i>Bremsen bis Gas</span>' : ''}${LEG ? `<span class="ramp"><u style="background:linear-gradient(90deg,${LEG[2]})"></u><span class="s"><span>${LEG[0]}</span><span>${LEG[1]}</span></span></span>` : ''}`));
+    out.push(box('legend', d3 ? `left:10px;top:${cmp ? 74 : 10}px;width:156px` : 'left:10px;bottom:8px;width:156px', d3 ? '0 0' : '0 100%', `<select data-tr="color" aria-label="Linie färben nach">${kinds.map(([k, t]) => `<option value="${k}" ${k === kind ? 'selected' : ''}>${t}</option>`).join('')}</select>${cmp ? V.runs.map((r, i) => `<span><i style="border-top:3px ${!d3 && (i === 0) === fastA ? 'dashed' : 'solid'} ${COL[i]}"></i>${esc(r.name)}</span>`).join('') : ''}${!d3 && cmp && kind === 'driver' ? `<span id="trgl"><span><i style="height:9px;background:${GREEN};opacity:.7"></i>A schneller</span><span><i style="height:9px;background:${RED};opacity:.7"></i>A langsamer</span></span>` : ''}${opts.apex ? '<span><i class="ap"></i>Apex</span>' : ''}${opts.brakes ? '<span><i class="br"></i>Bremsen bis Gas</span>' : ''}${LEG ? `<span class="ramp"><u style="background:linear-gradient(90deg,${LEG[2]})"></u><span class="s"><span>${LEG[0]}</span><span>${LEG[1]}</span></span></span>` : ''}`));
     $('trboxes').innerHTML = out.join('');
     for (const el of $('trboxes').querySelectorAll('[data-box]')) place(el);
   }
   // Gespeicherte Lage anwenden; ein Fenster kann nie ganz aus der Karte rutschen.
   function place(el) {
-    if (el.dataset.box === 'dot') { el.style.transform = `scale(${opts.box.dot?.f || 1})`; return; }
-    const o = opts.box[el.dataset.box] || {}, f = o.f || auto(el.dataset.box);
+    if (el.dataset.box === 'dot') { const f = opts.box[bk('dot')]?.f || 1; el.style.transform = `scale(${f})`; el.style.setProperty('--f', f); return; }
+    const o = opts.box[bk(el.dataset.box)] || {}, f = o.f || auto(el.dataset.box);
+    el.style.setProperty('--f', f);
     const put = (x, y) => { el.style.transform = x || y || f !== 1 ? `translate(${x}px,${y}px) scale(${f})` : ''; };
     let x = o.x || 0, y = o.y || 0;
     put(x, y);
@@ -396,19 +455,24 @@
     if (dx || dy) put(x + dx, y + dy);
   }
   // Ohne eigene Größe passt sich der Tacho einer niedrigen Karte an.
-  const auto = name => name === 'tacho' ? clamp(($('trmap').clientHeight - 60) / 240, 0.5, 1) : 1;
-  const EDGE = 9;
-  const edgeOf = (el, e) => { const r = el.getBoundingClientRect(); return [e.clientX - r.left < EDGE ? -1 : r.right - e.clientX < EDGE ? 1 : 0, e.clientY - r.top < EDGE ? -1 : r.bottom - e.clientY < EDGE ? 1 : 0]; };
+  const auto = name => name === 'tacho' ? in3d() ? clamp(($('trmap').clientHeight - 180) / 300, 0.45, 0.75) : clamp(($('trmap').clientHeight - 60) / 240, 0.5, 1) : 1;
+  // Rand zum Ändern der Größe: innen 14 px, außen 12 px (.trbx::before), an den Ecken 28 px. Kleine Fenster behalten eine Mitte zum Verschieben.
+  const side = (a, b, max) => (a < max && a <= b ? -1 : b < max ? 1 : 0);
+  function edgeOf(el, e) {
+    const r = el.getBoundingClientRect(), l = e.clientX - r.left, t = e.clientY - r.top, h = max => side(l, r.width - l, Math.min(max, r.width / 4)), v = max => side(t, r.height - t, Math.min(max, r.height / 4));
+    const x = h(14), y = v(14);
+    return x && !y ? [x, v(28)] : y && !x ? [h(28), y] : [x, y];
+  }
   function boxDrag(el, e) {
-    const name = el.dataset.box, o = { x: 0, y: 0, f: auto(name), ...opts.box[name] }, r = el.getBoundingClientRect(), [kx, ky] = edgeOf(el, e), p = $('trmap').getBoundingClientRect(), x0 = e.clientX, y0 = e.clientY;
+    const name = el.dataset.box, key = bk(name), o = { x: 0, y: 0, f: auto(name), ...opts.box[key] }, r = el.getBoundingClientRect(), [kx, ky] = edgeOf(el, e), p = $('trmap').getBoundingClientRect(), x0 = e.clientX, y0 = e.clientY;
     if (!kx && !ky && name === 'dot') return null;
     const org = getComputedStyle(el).transformOrigin.split(' ').map((v, i) => parseFloat(v) / (i ? el.offsetHeight : el.offsetWidth) || 0);
     return { move: ev => {
       const dx = ev.clientX - x0, dy = ev.clientY - y0;
-      if (!kx && !ky) opts.box[name] = { ...o, x: o.x + clamp(dx, Math.min(0, p.left - r.left), Math.max(0, p.right - r.right)), y: o.y + clamp(dy, Math.min(0, p.top - r.top), Math.max(0, p.bottom - r.bottom)) };
+      if (!kx && !ky) opts.box[key] = { ...o, x: o.x + clamp(dx, Math.min(0, p.left - r.left), Math.max(0, p.right - r.right)), y: o.y + clamp(dy, Math.min(0, p.top - r.top), Math.max(0, p.bottom - r.bottom)) };
       else { // Gegenüberliegende Kante bleibt stehen
         const rx = (r.width + kx * dx) / r.width, ry = (r.height + ky * dy) / r.height, nf = clamp(o.f * (kx && ky ? (rx + ry) / 2 : kx ? rx : ry), 0.5, 2), dw = r.width * (nf / o.f - 1), dh = r.height * (nf / o.f - 1);
-        opts.box[name] = { f: nf, x: o.x + (kx < 0 ? (org[0] - 1) * dw : org[0] * dw), y: o.y + (ky < 0 ? (org[1] - 1) * dh : org[1] * dh) };
+        opts.box[key] = { f: nf, x: o.x + (kx < 0 ? (org[0] - 1) * dw : org[0] * dw), y: o.y + (ky < 0 ? (org[1] - 1) * dh : org[1] * dh) };
       }
       place(el);
     }, up: save };
@@ -421,10 +485,12 @@
     live: ['Live-Werte', [['g', 'Gas', '.trhud>:nth-child(2)'], ['b', 'Bremse', '.trhud>:nth-child(3)'], ['s', 'Lenkung', '.trhud>:nth-child(4)']]],
     holo: ['Info am Punkt', [['g', 'Gas', '.trholo>:nth-child(3)'], ['b', 'Bremse', '.trholo>:nth-child(4)']]],
     car: ['Auto', [['t', 'Reifentemperatur', '.trcar [data-w]>:nth-child(1)'], ['p', 'Reifendruck', '.trcar [data-w]>:nth-child(2)'], ['w', 'Profil', '.trcar [data-w]>:nth-child(3)'], ['b', 'Bremstemperatur', '.trcar [data-w]>:nth-child(4)'], ['e', 'TC, ABS und Bias', '.carbx>.s']]],
+    spdA: ['Werte unten links', [['n', 'Gang', '[data-box=spdA]>:first-child>span'], ['v', 'Speed', '[data-box=spdA]>:nth-child(2)'], ['g', 'Gas', '[data-box=spdA]>:nth-child(3)'], ['b', 'Bremse', '[data-box=spdA]>:nth-child(4)']]],
+    spdB: ['Werte unten rechts', [['n', 'Gang', '[data-box=spdB]>:first-child>span'], ['v', 'Speed', '[data-box=spdB]>:nth-child(2)'], ['g', 'Gas', '[data-box=spdB]>:nth-child(3)'], ['b', 'Bremse', '[data-box=spdB]>:nth-child(4)']]],
     legend: ['Legende', []], diff: ['Zeitabstand', []], mini: ['Streckenbild', []], turn: ['Kurvenwerte', []],
     corners: ['Kurven', []], sectors: ['Sektoren', []], track: ['Strecke', []], trace: ['Verläufe', []],
   };
-  const WHOLE = { legend: '[data-box=legend]', diff: '[data-box=diff]', mini: '#trminiw' };
+  const WHOLE = { legend: '[data-box=legend]', diff: '[data-box=diff]', mini: '#trminiw', spdA: '[data-box=spdA]', spdB: '[data-box=spdB]' };
   function hide() {
     let el = $('troff');
     if (!el) { el = document.createElement('style'); el.id = 'troff'; document.head.append(el); }
@@ -450,17 +516,17 @@
     m.style.left = V.ctx.x + 'px'; m.style.top = V.ctx.y + 'px';
   }
   function ctxMenu() {
-    const { name, row, box: b, x, y } = V.ctx, [title, parts] = PARTS[name], m = mode();
+    const { name, row, box: b, x, y } = V.ctx, [title0, parts] = PARTS[name], m = mode(), title = name === 'holo' && in3d() ? 'Info am Fahrzeug' : title0;
     const chk = (act, k, t, on) => `<label class="trck"><span>${t}</span><input type="checkbox" data-tr="${act}" data-k="${k}" ${on ? 'checked' : ''}></label>`;
     return `<div class="trpop ctx" role="dialog" aria-label="${title}" style="left:${x}px;top:${y}px"><b>${title}</b>
-      ${name === 'tacho' ? `<span class="trseg">${[['big', 'Groß'], ['dot', 'Am Fahrer']].map(([k, t]) => `<button type="button" class="${opts.tacho[m] === k ? 'on' : ''}" data-tr="ctxtacho" data-k="${k}" aria-pressed="${opts.tacho[m] === k}">${t}</button>`).join('')}</span>` : ''}
-      ${name === 'tacho' && opts.tacho[m] === 'dot' ? '' : parts.map(([k, t]) => chk('off', name + '.' + k, t, !opts.off.includes(name + '.' + k))).join('')}
+      ${name === 'tacho' ? `<span class="trseg">${[['big', 'Groß'], ['dot', 'Am Fahrer']].map(([k, t]) => `<button type="button" class="${opts.tacho[tk()] === k ? 'on' : ''}" data-tr="ctxtacho" data-k="${k}" aria-pressed="${opts.tacho[tk()] === k}">${t}</button>`).join('')}</span>` : ''}
+      ${name === 'tacho' && opts.tacho[tk()] === 'dot' ? '' : parts.map(([k, t]) => chk('off', name + '.' + k, t, !opts.off.includes(name + '.' + k))).join('')}
       ${name === 'trace' ? Object.entries(TRACES).filter(([k]) => k !== 'dt' || V.b).map(([k, T]) => chk('trace', k, T.t, opts.traces[m].includes(k))).join('') : ''}
-      ${b && opts.box[b] ? `<button type="button" class="btn" data-tr="ctxreset" data-k="${b}">Größe und Platz zurücksetzen</button>` : ''}
+      ${b && opts.box[bk(b)] ? `<button type="button" class="btn" data-tr="ctxreset" data-k="${b}">Größe und Platz zurücksetzen</button>` : ''}
       <button type="button" class="btn" data-tr="ctxhide" data-k="${row || ''}">${name === 'trace' ? esc(TRACES[row].t) + ' ausblenden' : 'Ausblenden'}</button></div>`;
   }
   function hideWhole(name, row) {
-    if (name === 'tacho') opts.tacho[mode()] = 'off';
+    if (name === 'tacho') opts.tacho[tk()] = 'off';
     else if (name === 'live' || name === 'holo') opts[name] = false;
     else if (['car', 'corners', 'sectors', 'track'].includes(name)) opts.panels = opts.panels.filter(x => x !== name);
     else if (name === 'trace') opts.traces[mode()] = opts.traces[mode()].filter(x => x !== row);
@@ -503,12 +569,13 @@
     setTimeout(say, 4000);
   }
   function viewMenu() {
-    const m = mode(), list = opts.traces[m], chk = (act, k, t, on) => `<label class="trck"><span>${t}</span><input type="checkbox" data-tr="${act}" data-k="${k}" ${on ? 'checked' : ''}></label>`;
+    const m = mode(), list = opts.traces[m], d3 = in3d(), vis = (k, t) => chk('off', k, t, !opts.off.includes(k)), chk = (act, k, t, on) => `<label class="trck"><span>${t}</span><input type="checkbox" data-tr="${act}" data-k="${k}" ${on ? 'checked' : ''}></label>`;
     return `<div class="trpop view" role="dialog" aria-label="Ansicht anpassen"><div class="trph"><b class="grow">Ansicht anpassen</b><button type="button" class="trmini" data-tr="reset">Zurücksetzen</button><button type="button" class="ibtn" data-tr="menu" data-k="view" aria-label="Schließen">${icon('x', 15)}</button></div>
       <div class="trpre">${[['basic', 'Basis'], ['pedals', 'Gas & Bremse'], ['all', 'Alles']].map(([k, t]) => `<button type="button" class="btn" data-tr="preset" data-k="${k}">${t}</button>`).join('')}</div>
-      <span class="s">Verläufe</span>${Object.entries(TRACES).filter(([k]) => k !== 'dt' || V.b).map(([k, T]) => chk('trace', k, T.t, list.includes(k))).join('')}
-      <span class="s">Auf der Karte</span><div class="tr2">${chk('opt', 'corners', 'Kurven-Nr.', opts.corners)}${chk('opt', 'holo', 'Info am Punkt', opts.holo)}${chk('opt', 'apex', 'Apex', opts.apex)}${chk('opt', 'brakes', 'Bremsbereiche', opts.brakes)}${chk('opt', 'sectors', 'Sektoren', opts.sectors)}${V.b ? chk('opt', 'lineB', 'Linie von B', opts.lineB) : ''}${chk('off', 'legend', 'Legende', !opts.off.includes('legend'))}${V.b ? chk('off', 'diff', 'Zeitabstand', !opts.off.includes('diff')) : chk('off', 'mini', 'Streckenbild', !opts.off.includes('mini'))}</div>
-      <label class="trck"><span>Tacho</span><select data-tr="tacho">${[['big', 'Groß'], ['dot', 'Am Fahrer'], ['off', 'Aus']].map(([k, t]) => `<option value="${k}" ${opts.tacho[m] === k ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
+      <span class="s">Verläufe</span><div class="tr2">${Object.entries(TRACES).filter(([k]) => k !== 'dt' || V.b).map(([k, T]) => chk('trace', k, T.t, list.includes(k))).join('')}</div>
+      <span class="s">${d3 ? 'In der 3D-Ansicht' : 'Auf der Karte'}</span><div class="tr2">${chk('opt', 'corners', 'Kurven-Nr.', opts.corners)}${chk('opt', 'holo', d3 ? 'Info am Fahrzeug' : 'Info am Punkt', opts.holo)}${chk('opt', 'apex', 'Apex', opts.apex)}${chk('opt', 'brakes', 'Bremsbereiche', opts.brakes)}${chk('opt', 'sectors', 'Sektoren', opts.sectors)}${chk('opt', 'curbs', 'Curbs', opts.curbs)}${d3 ? chk('opt', 'lines', 'Linien', opts.lines) + chk('opt', 'trees', 'Bäume', opts.trees) : ''}${V.b ? chk('opt', 'lineB', 'Linie von B', opts.lineB) : ''}${vis('legend', 'Legende')}${V.b ? vis('diff', 'Zeitabstand') : ''}${d3 || !V.b ? vis('mini', 'Streckenbild') : ''}${d3 ? vis('spdA', V.b ? 'Werte A links' : 'Werte links') + (V.b ? vis('spdB', 'Werte B rechts') : '') : ''}</div>
+      ${d3 ? `<label class="trck"><span>Wetter und Tageszeit</span><select data-tr="sky">${[['lap', 'Wie in der Runde'], ['day', 'Tag'], ['dusk', 'Abend'], ['night', 'Nacht'], ['rain', 'Regen'], ['off', 'Neutral']].map(([k, t]) => `<option value="${k}" ${opts.sky === k ? 'selected' : ''}>${t}</option>`).join('')}</select></label><label class="trck"><span>Scheinwerfer</span><select data-tr="lamps">${[['lap', 'Wie in der Runde'], ['on', 'An'], ['off', 'Aus']].map(([k, t]) => `<option value="${k}" ${opts.lamps === k ? 'selected' : ''}>${t}</option>`).join('')}</select></label>` : ''}
+      <label class="trck"><span>Tacho</span><select data-tr="tacho">${[['big', 'Groß'], ['dot', 'Am Fahrer'], ['off', 'Aus']].map(([k, t]) => `<option value="${k}" ${opts.tacho[tk()] === k ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
       </div>`;
   }
   function picker() {
@@ -532,9 +599,11 @@
   function draw() {
     const map = $('trmap'), svg = $('trsvg');
     if (!V || !svg) return;
+    const d3 = in3d();
     const W = map.clientWidth || 600, H = map.clientHeight || 360, scale = Math.max(V.box.w / W, V.box.h / H) / V.zoom; // Meter je Pixel
     const dA = distAt(V.a, V.t), sel = V.rp.on && V.rp.sel;
-    const tB = V.b ? sel && opts.sync ? A.timeAt(V.b, sel[0], V.len) + V.t - tA(sel[0]) : V.t : 0, ds = V.b ? [dA, distAt(V.b, tB)] : [dA], who = V.b && opts.lineB ? V.who : 0;
+    const tB = V.b ? sel && opts.sync ? A.timeAt(V.b, sel[0], V.len) + V.t - tA(sel[0]) : V.t : 0, ds = V.b ? [dA, distAt(V.b, tB)] : [dA], who = V.b && (d3 || opts.lineB) ? V.who : 0;
+    const cars3 = d3 && V.m3.frame({ ...V.s3, ...(V.s3.weather === 'lap' ? { weather: Sky3D.at(V.runs[who] || V.a, who ? tB : V.t) } : {}), lights: V.runs.map((r, i) => (opts.lamps === 'lap' ? Sky3D.lights(r, i ? tB : V.t) : +(opts.lamps === 'on'))), tA: V.t, tB: clamp(tB, 0, V.b ? V.b.time : 0), on: who });
     if (opts.follow && V.zoom > 1) [V.cx, V.cy] = posAt(V.runs[who], ds[who]);
     const x0 = V.cx - W * scale / 2, y0 = V.cy - H * scale / 2;
     svg.setAttribute('viewBox', `${x0} ${y0} ${W * scale} ${H * scale}`);
@@ -542,9 +611,9 @@
     const px = p => [(p[0] - x0) / scale, (p[1] - y0) / scale], seen = ([x, y], m = 0) => x > m && x < W - m && y > m && y < H - m;
     const spots = [];
     V.runs.forEach((r, i) => {
-      const m = ds[i], c = r.c, p = posAt(r, m), dot = $('trdot' + i), h = $('trholo' + i), q = px(p);
+      const m = ds[i], c = r.c, p = posAt(r, m), dot = $('trdot' + i), h = $('trholo' + i), q = d3 ? cars3[i] : px(p);
       dot.setAttribute('cx', p[0]); dot.setAttribute('cy', p[1]); dot.setAttribute('r', 7 * scale);
-      const g = Math.round(A.at(c, 'g', m) * 100), b = Math.round(A.at(c, 'b', m) * 100), v = Math.round(A.at(c, 'v', m)), n = gear(c, m), show = opts.holo && seen(q) && (!i || opts.lineB);
+      const g = Math.round(A.at(c, 'g', m) * 100), b = Math.round(A.at(c, 'b', m) * 100), v = Math.round(A.at(c, 'v', m)), n = gear(c, m), show = opts.holo && q && seen(q) && (!i || opts.lineB);
       h.style.display = show ? 'block' : 'none';
       if (show) {
         spots.push({ h, x: q[0], y: q[1] });
@@ -553,9 +622,12 @@
       }
       const hud = $('trhud' + i);
       if (hud) { const s = clamp(A.at(c, 's', m), -1, 1), u = hud.querySelectorAll('u'); hud.querySelector('b.mono').textContent = v; hud.querySelector('b.g').textContent = n; u[0].style.width = g + '%'; u[1].style.width = b + '%'; u[2].style.width = Math.abs(s) * 50 + '%'; u[2].style.marginLeft = 50 + Math.min(0, s) * 50 + '%'; }
+      const spd = d3 && $('trboxes').querySelector(i ? '[data-box=spdB]' : '[data-box=spdA]');
+      if (spd) { const u = spd.querySelectorAll('u'); spd.querySelector('span.mono').textContent = 'Gang ' + n; spd.querySelector('b.mono').textContent = v; u[0].style.width = g + '%'; u[1].style.width = b + '%'; }
       if ($('trcar' + i)) carBox(r, i, i ? tB : V.t);
       if (!i && $('trtn')) tachoAt(c, m, v, n, g, b, q, H, W);
-      if (!i && $('trminid')) { $('trminid').setAttribute('cx', p[0]); $('trminid').setAttribute('cy', p[1]); $('trminiw').style.display = V.zoom > 1.4 ? '' : 'none'; }
+      const md = $('trminid' + i);
+      if (md) { md.setAttribute('cx', p[0]); md.setAttribute('cy', p[1]); $('trminiw').style.display = d3 || V.zoom > 1.4 ? '' : 'none'; }
     });
     // Info über dem Punkt, oben am Rand darunter. Zwei Fenster nie übereinander: sonst links und rechts der Mitte.
     const BW = 142, BH = 88, at = spots.map(s => ({ x: s.x - BW / 2, y: s.y - BH - 12 >= 0 ? s.y - BH - 12 : s.y + 14 })), [p, q] = at;
@@ -564,6 +636,19 @@
       first.x = mid - BW - 6; (first === p ? q : p).x = mid + 6; p.y = q.y = y;
     }
     at.forEach((b, i) => { spots[i].h.style.transform = `translate(${b.x}px,${b.y}px)`; });
+    if (!d3) flat(scale, px, seen, spots);
+    const [r0, r1] = range(), cur = $('trcur'), cur2 = $('trcur2');
+    cur.style.left = dA / V.len * 100 + '%';
+    if (cur2) { cur2.style.left = (dA - r0) / (r1 - r0) * 100 + '%'; cur2.style.display = dA >= r0 && dA <= r1 ? '' : 'none'; }
+    for (const k of traceList()) { const e = $('trv-' + k); if (e) e.innerHTML = traceVal(k, dA); }
+    if (V.dl && $('trnow')) { const d = deltaAt(dA); $('trnow').textContent = gap(d); $('trnow').style.color = ink(d); }
+    $('trplay').textContent = V.playing ? '❚❚' : '▶'; $('trplay').setAttribute('aria-label', V.playing ? 'Pause' : 'Abspielen');
+    $('trclock').textContent = clock(V.t);
+  }
+  // Was nur zur Karte gehört: Ziellinie, Curbs, Zeitgewinn, Beschriftung
+  function flat(scale, px, seen, spots) {
+    const w = Math.max(1.3, 3 * scale), dash = Math.max(2.5, 5 * scale), [white, red] = $('trcurbs').children;
+    if (red) { white.setAttribute('stroke-width', w); red.setAttribute('stroke-width', w); red.setAttribute('stroke-dasharray', `${dash} ${dash}`); }
     // Ziellinie in Metern (so breit wie die Strecke, zoomt mit) an Meter 0; fehlt, wenn keine Runde dort beginnt.
     const fin = $('trfin'), o0 = V.outline[0], at0 = V.runs.find(r => r.c.d[0] < 30);
     fin.style.display = at0 ? '' : 'none';
@@ -574,13 +659,6 @@
     $('trgain').style.display = V.zoom <= 1.6 ? '' : 'none';
     const gl = $('trgl'); if (gl) gl.style.display = V.zoom <= 1.6 ? '' : 'none';
     labels(px, seen, scale, spots);
-    const [r0, r1] = range(), cur = $('trcur'), cur2 = $('trcur2');
-    cur.style.left = dA / V.len * 100 + '%';
-    if (cur2) { cur2.style.left = (dA - r0) / (r1 - r0) * 100 + '%'; cur2.style.display = dA >= r0 && dA <= r1 ? '' : 'none'; }
-    for (const k of traceList()) { const e = $('trv-' + k); if (e) e.innerHTML = traceVal(k, dA); }
-    if (V.dl && $('trnow')) { const d = deltaAt(dA); $('trnow').textContent = gap(d); $('trnow').style.color = ink(d); }
-    $('trplay').textContent = V.playing ? '❚❚' : '▶'; $('trplay').setAttribute('aria-label', V.playing ? 'Pause' : 'Abspielen');
-    $('trclock').textContent = clock(V.t);
   }
   const deltaAt = m => { const f = clamp(m / V.len, 0, 1) * (V.dl.length - 1), i = Math.min(V.dl.length - 2, Math.floor(f)); return V.dl[i].dt + (V.dl[i + 1].dt - V.dl[i].dt) * (f - i); };
   const nearest = (c, k, m) => { let lo = 0, hi = c.d.length - 1; while (hi - lo > 1) { const q = (lo + hi) >> 1; if (c.d[q] <= m) lo = q; else hi = q; } return c[k] ? c[k][lo] : null; };
@@ -612,15 +690,16 @@
     if (opts.apex) V.runs.forEach((r, i) => { if (i && !opts.lineB) return; V.stats[i].forEach((s, j) => { if (!s) return; const q = px(posAt(r, s.apex)); if (!seen(q)) return; const o = V.b ? V.stats[1 - i][j] : null, hit = !o || A.offset(r.c, V.runs[1 - i].c, s.apex) <= 1; out.push(`<span class="trap" style="left:${q[0]}px;top:${q[1]}px;border-color:${COL[i]};background:${hit ? COL[i] : 'transparent'}"></span>`); }); });
     if (M) $('trlabels').innerHTML = out.join('');
   }
-  function tachoAt(c, m, v, n, g, b, [x, y], H, W) {
+  function tachoAt(c, m, v, n, g, b, at, H, W) {
     const rpm = c.r ? A.at(c, 'r', m) : 0, hot = rpm > maxRpm() * 0.93;
     $('trtn').textContent = n; $('trtv').textContent = v;
     $('trarc').setAttribute('d', arc(135, Math.max(135.5, angle(rpm)), 96)); $('trarc').setAttribute('stroke', hot ? RED : AMBER);
     if ($('trtb')) { $('trtb').style.height = b + '%'; $('trtg').style.height = g + '%'; const s = A.at(c, 's', m); $('trsteer').style.transform = `rotate(${s * 200}deg)`; $('trst').textContent = Math.round(s * 100) + ' %'; }
-    const db = $('trdotbox'); if (db) { const f = opts.box.dot?.f || 1, w = 104 * f; db.style.left = clamp(x + 18, 0, W - w) + 'px'; db.style.top = clamp(y + 14 + w > H ? y - w - 14 : y + 14, 0, Math.max(0, H - w)) + 'px'; }
+    const db = $('trdotbox'); if (db) { db.style.display = at ? '' : 'none'; if (!at) return; const [x, y] = at, f = opts.box[bk('dot')]?.f || 1, w = 104 * f; db.style.left = clamp(x + 18, 0, W - w) + 'px'; db.style.top = clamp(y + 14 + w > H ? y - w - 14 : y + 14, 0, Math.max(0, H - w)) + 'px'; }
   }
   // Werte vom Auto zur Zeit t dieser Runde (Räder in Kelvin aufgezeichnet)
-  const tyreInk = t => t == null ? '#6B7380' : t < 82 ? '#4FA8E8' : t <= 95 ? GREEN : t <= 105 ? AMBER : RED;
+  // Reifen ab angezeigten 70 °C grün
+  const tyreInk = t => t == null ? '#6B7380' : t < 69.5 ? '#4FA8E8' : t <= 95 ? GREEN : t <= 105 ? AMBER : RED;
   function carBox(r, i, at) {
     const s = r.slow, t = s.t || [], el = $('trcar' + i);
     let lo = 0, hi = t.length - 1; while (hi - lo > 1) { const m = (lo + hi) >> 1; if (t[m] <= at) lo = m; else hi = m; }
@@ -652,7 +731,7 @@
     draw();
     V.raf = requestAnimationFrame(tick);
   }
-  function stop() { if (V) { V.playing = false; cancelAnimationFrame(V.raf); } V = null; }
+  function stop() { if (V) { V.playing = false; cancelAnimationFrame(V.raf); close3d(); } V = null; }
   function zoom(f, at) {
     const z = clamp(V.zoom * f, 1, 40);
     if (at && V.view) { const wx = V.view.x0 + at[0] * V.view.scale, wy = V.view.y0 + at[1] * V.view.scale, k = V.zoom / z; V.cx = wx + (V.cx - wx) * k; V.cy = wy + (V.cy - wy) * k; } // Punkt unter der Maus bleibt stehen
@@ -689,13 +768,16 @@
       case 'panel': opts.panels = flip(opts.panels, k); save(); return refresh();
       case 'svm': return saveSvm(+k);
       case 'off': opts.off = flip(opts.off, k); save(); return refresh();
-      case 'ctxtacho': opts.tacho[mode()] = k; save(); return refresh();
-      case 'ctxreset': delete opts.box[k]; V.ctx = null; save(); return refresh();
+      case 'dim': opts.view3d = !!k; save(); return refresh();
+      case 'cam': opts.cam = k; save(); V.m3.zoom(0); return refresh();
+      case 'who': V.who = +k; return refresh();
+      case 'ctxtacho': opts.tacho[tk()] = k; save(); return refresh();
+      case 'ctxreset': delete opts.box[bk(k)]; V.ctx = null; save(); return refresh();
       case 'ctxhide': { const { name, row } = V.ctx; V.ctx = null; hideWhole(name, row); return refresh(); }
       case 'opt': opts[k] = !opts[k]; save(); if (k === 'follow' && opts.follow && V.zoom === 1) V.zoom = 9; return refresh();
       case 'trace': opts.traces[mode()] = flip(opts.traces[mode()], k); opts.open = true; save(); return refresh();
       case 'preset': { const all = Object.keys(TRACES).filter(x => x !== 'dt' || V.b); opts.traces[mode()] = k === 'all' ? all : (k === 'basic' ? ['dt', 'v', 'g', 'b'] : ['dt', 'g', 'b']).filter(x => all.includes(x)); opts.trScale = k === 'pedals' ? 1.8 : 1; opts.open = true; save(); return refresh(); }
-      case 'reset': { const list = opts.list, teamSeen = opts.team; Object.assign(opts, fresh(), { list, team: teamSeen }); save(); return refresh(); }
+      case 'reset': { const { list, team: teamSeen, view3d: d3 } = opts; Object.assign(opts, fresh(), { list, team: teamSeen, view3d: d3 }); save(); return refresh(); }
       case 'replay': V.rp = { on: !V.rp.on, sel: null, man: false, start: null, hov: null }; clearFocus(); if (V.rp.on) V.zoom = 1, V.cx = V.box.x + V.box.w / 2, V.cy = V.box.y + V.box.h / 2; play(false); return refresh();
       case 'rpman': V.rp.man = !!k; V.rp.start = null; rpbar(); return timeline(), draw();
       case 'rpzoom': if (V.rp.sel) { zoomTo(V.rp.sel); quickbar(); draw(); } return;
@@ -703,9 +785,9 @@
       case 'focus': { const i = +k, on = V.focus !== i; play(false); V.rp.on = false; clearFocus(); if (on) { V.focus = i; V.t = tA(V.ranges[i].d); zoomTo(V.ranges[i].near); } else fit(); return refresh(); }
       case 'sector': { const i = +k, on = V.sector !== i; play(false); V.rp.on = false; clearFocus(); if (on && V.sectors && V.sectors[0] && V.sectors[1]) { V.sector = i; V.t = tA(range()[0]); zoomTo(range()); } else fit(); return refresh(); }
       case 'play': return play(!V.playing);
-      case 'zin': return zoom(1.6);
-      case 'zout': return zoom(1 / 1.6);
-      case 'zfit': return fit();
+      case 'zin': return in3d() ? V.m3.zoom(0.8) : zoom(1.6);
+      case 'zout': return in3d() ? V.m3.zoom(1.25) : zoom(1 / 1.6);
+      case 'zfit': return in3d() ? V.m3.zoom(0) : fit();
     }
   }
   function change(t) {
@@ -714,7 +796,8 @@
     if (view !== 'lap' || !V) return home.change(k, t);
     if (t.type === 'checkbox') return click(t, {});
     if (k === 'speed') { opts.speed = Number(t.value); return save(); }
-    if (k === 'color' || k === 'tacho') { opts[k][mode()] = t.value; save(); return refresh(); }
+    if (k === 'sky' || k === 'lamps') { opts[k] = t.value; save(); return refresh(); }
+    if (k === 'color' || k === 'tacho') { opts[k][k === 'tacho' ? tk() : mode()] = t.value; save(); return refresh(); }
     if (k === 'pcar') { V.pickCar = t.value; return pop(); }
   }
 
@@ -731,7 +814,7 @@
   function hover(m) {
     const R = V.rp, i = m == null || R.man ? -1 : turnAt(m), h = R.start != null && m != null ? [Math.min(R.start, m), Math.max(R.start, m)] : i >= 0 ? V.ranges[i].near : null;
     if (JSON.stringify(h) === JSON.stringify(R.hov)) return;
-    R.hov = h; mapLayers();
+    R.hov = h; mapLayers(); if (in3d() && !V.playing) draw();
     document.querySelectorAll('.trhit').forEach(b => b.classList.toggle('hov', +b.dataset.k === i));
   }
 
@@ -743,11 +826,12 @@
     el.addEventListener('wheel', e => {
       if (view !== 'lap' || !V || !e.target.closest('#trmap')) return;
       e.preventDefault();
+      if (in3d()) return e.target.closest('canvas') ? undefined : V.m3.zoom(Math.exp(e.deltaY * 0.001)); // auf der Zeichenfläche zoomt sie selbst
       const r = $('trsvg').getBoundingClientRect();
       zoom(e.deltaY < 0 ? 1.25 : 0.8, [e.clientX - r.left, e.clientY - r.top]);
     }, { passive: false });
     el.addEventListener('mousedown', e => { if (e.button === 1 && e.target.closest('#trmap')) e.preventDefault(); }); // kein Windows-Autoscroll mit dem Mausrad
-    el.addEventListener('dblclick', e => { const b = e.target.closest('[data-box]'); if (b && V && !e.target.closest('button,select')) { delete opts.box[b.dataset.box]; save(); place(b); draw(); } });
+    el.addEventListener('dblclick', e => { const b = e.target.closest('[data-box]'); if (b && V && !e.target.closest('button,select')) { delete opts.box[bk(b.dataset.box)]; save(); place(b); draw(); } });
     el.addEventListener('pointerdown', e => {
       moved = false;
       if (V?.ctx && !e.target.closest('.ctx')) { V.ctx = null; pop(); }
@@ -767,7 +851,7 @@
         return grab({ move: ev => { if (!used && grip == null && Math.abs(ev.clientX - x0) < 5) return; used = true; const m = meter(ev, live()); play(false); R.sel = [Math.min(anchor, m), Math.max(anchor, m, Math.min(anchor, m) + 5)]; R.start = null; R.hov = null; V.t = tA(m); rpbar(); timeline(); mapLayers(); draw(); },
           up: ev => { if (used) { moved = true; setTimeout(() => { moved = false; }, 0); return runLoop(R.sel); } if (grip != null || ev.target.closest('[data-tr=turn]')) return; if (R.man || !V.corners.length) return setPoint(startM); const i = turnAt(startM); if (i >= 0) pickTurn(i, ev.shiftKey); else { play(false); seek(startM); } } });
       }
-      if (e.target.closest('#trmap') && !e.target.closest('button,select')) {
+      if (e.target.closest('#trmap') && !in3d() && !e.target.closest('button,select')) {
         e.preventDefault();
         const dot = e.target.dataset.trDot, last = { x: x0, y: y0 };
         grab({ move: ev => {
@@ -792,6 +876,7 @@
       if (!V.rp.on) return;
       const bar = plot(e);
       if (bar) return hover(meter(e, bar));
+      if (e.target.closest('#trmap') && in3d()) return e.buttons ? undefined : hover(e.target.closest('canvas') ? V.m3.spot(e) : null);
       if (e.target.closest('#trmap') && !b) { const [m, px] = onTrack(e); return hover(px < 24 ? m : null); }
       hover(null);
     });
@@ -803,7 +888,7 @@
       if (hit) { e.preventDefault(); return openCtx(hit, e); }
       const bar = plot(e);
       if (bar) { e.preventDefault(); return setPoint(meter(e, bar)); }
-      if (e.target.closest('#trmap')) { e.preventDefault(); const [m, px] = onTrack(e); if (px < 40) setPoint(m); else { V.menu = 'view'; V.pick = V.ctx = null; pop(); } }
+      if (e.target.closest('#trmap')) { e.preventDefault(); const d3 = in3d(), [m, px] = d3 ? [V.m3.spot(e), 0] : onTrack(e); if (m != null && px < 40) setPoint(m); else { V.menu = 'view'; V.pick = V.ctx = null; pop(); } }
     });
     // Verläufe am Namen ordnen; außerhalb losgelassen = ausgeblendet
     el.addEventListener('dragstart', e => { const r = e.target.closest('.trname'); if (!r) return; dragTrace = r.parentElement.dataset.row; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', dragTrace); });
@@ -839,7 +924,11 @@
     if (view === 'lap') { if (V) quickbar(); return; }
     const T = S.training || {};
     const next = JSON.stringify([T.status, T.kind, T.track, T.vehicle, S.settings.trainingRecord, S.settings.trainRef, S.settings.trainRefLap, (T.laps || []).map(l => [l.id, l.shared, l.keep, l.sessionKeep])]);
-    if (next !== sig) { sig = next; home.draw(); }
+    if (next !== sig) {
+      sig = next; home.draw();
+      const last = laps().sort((p, q) => q.at - p.at)[0];
+      if (last) Track3D.warm([last, last].map(TrainingHome.classOf)); // Autos der zuletzt gefahrenen Klasse schon rechnen
+    }
   }
 
   window.TrainingView = { update };

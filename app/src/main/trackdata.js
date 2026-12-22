@@ -2,6 +2,7 @@
 // Allgemeingültige Streckendaten (Kurvennummern) lokal halten: die Datenbank wird höchstens
 // einmal je Stunde nach den Änderungsständen gefragt und liefert nur Neues oder Geändertes.
 const fs = require('fs');
+const { curbJoin } = require('../renderer/analysis');
 
 const CHECK_MS = 3600e3;
 const WAIT_MS = 1500; // länger wartet die Ansicht nicht, der Rest kommt beim nächsten Öffnen
@@ -42,6 +43,7 @@ function create(file, sync, now = Date.now) {
 // Vermessene Strecke für die Karte: gemeinsames Modell (lokal gespeichert, höchstens stündlich gefragt),
 // sonst die eigene Vermessung. Ergebnis wie trackmap.outline: [{ d, x, z, l, r }].
 const num = v => v == null || Number.isFinite(v);
+const curb = c => Array.isArray(c) && c.length === 4 && c.every(num) ? { c } : null;
 function createOutline(file, sync, own, now = Date.now) {
   let all = null;
   const checked = {};
@@ -50,7 +52,7 @@ function createOutline(file, sync, own, now = Date.now) {
     if (!(now() - checked[track] < CHECK_MS)) {
       const job = Promise.resolve(sync.trackBins(track, all[track]?.laps || 0)).then(r => {
         if (r === null) return; // offline oder nichts Neues
-        const points = Object.entries(r.bins || {}).map(([d, b]) => ({ d: +d, x: b[0], z: b[1], l: b[2], r: b[3] })).filter(p => Number.isFinite(p.d) && Number.isFinite(p.x) && Number.isFinite(p.z) && num(p.l) && num(p.r)).sort((a, b) => a.d - b.d);
+        const points = Object.entries(r.bins || {}).map(([d, b]) => ({ d: +d, x: b[0], z: b[1], l: b[2], r: b[3], ...curb(b[7]) })).filter(p => Number.isFinite(p.d) && Number.isFinite(p.x) && Number.isFinite(p.z) && num(p.l) && num(p.r)).sort((a, b) => a.d - b.d);
         all[track] = { laps: r.laps, points };
         try { fs.writeFileSync(file, JSON.stringify(all)); } catch {}
       }).catch(() => {});
@@ -60,7 +62,10 @@ function createOutline(file, sync, own, now = Date.now) {
       clearTimeout(timer);
     }
     const mine = own(track), shared = all[track]?.points || [];
-    return shared.length >= mine.length ? shared : mine;
+    if (shared.length < mine.length) return mine;
+    // Curbs, die nur in den eigenen Laps vorkamen, ergänzen die gemeinsamen
+    const curbs = new Map(mine.filter(p => p.c).map(p => [p.d, p.c]));
+    return curbs.size ? shared.map(p => curbs.has(p.d) ? { ...p, c: curbJoin(p.c, curbs.get(p.d)) } : p) : shared;
   };
 }
 

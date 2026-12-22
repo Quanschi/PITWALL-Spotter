@@ -49,8 +49,8 @@
 .trc{display:grid;grid-template-columns:56px minmax(0,1fr) 92px;gap:10px;align-items:center}
 .trc svg{width:100%;display:block;cursor:crosshair;touch-action:none}
 .trval{font-size:11px;font-weight:700;text-align:right}
-.trcorners{position:relative;height:28px}
-.trcorners button{all:unset;cursor:pointer;position:absolute;top:2px;transform:translateX(-50%);font:700 11px 'JetBrains Mono',monospace;padding:4px 6px;border-radius:6px;background:var(--panel2)}
+.trcorners{position:relative;height:52px}
+.trcorners button{all:unset;cursor:pointer;position:absolute;transform:translateX(-50%);font:700 11px 'JetBrains Mono',monospace;padding:2px 5px;border-radius:6px;background:var(--panel2)}
 .trcorners button:hover{background:#7DD3FC;color:var(--carbon)}
 .trc select{min-height:30px}
 .trseg{display:flex;gap:2px;background:var(--panel);border-radius:10px;padding:3px}

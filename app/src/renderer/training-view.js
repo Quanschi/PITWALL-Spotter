@@ -173,7 +173,8 @@
     const ref = b || a;
     const pts = runs.map(r => line(r.c));
     const xs = pts.flat().map(p => p[0]), ys = pts.flat().map(p => p[1]);
-    const box = { x: Math.min(...xs) - 40, y: Math.min(...ys) - 40, w: Math.max(...xs) - Math.min(...xs) + 80, h: Math.max(...ys) - Math.min(...ys) + 80 };
+    const pad = 40 + 0.06 * Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)); // Platz für die Kurvennummern
+    const box = { x: Math.min(...xs) - pad, y: Math.min(...ys) - pad, w: Math.max(...xs) - Math.min(...xs) + 2 * pad, h: Math.max(...ys) - Math.min(...ys) + 2 * pad };
     const turnDef = A.turnDef(turnRows, ref.track, ref.trackLen), corners = A.turns(turnDef, ref.c), zones = runs.map(r => A.brakes(r.c)), sectors = A.sectorEnds(ref);
     const dl = b ? A.delta(a, b, len) : null;
     V = { a, b, runs, len, ref, box, turnDef, corners, zones, sectors, dl, t: a.c.t[0], playing: false, zoom: 1, cx: box.x + box.w / 2, cy: box.y + box.h / 2, loop: null, mark: null, last: 0, raf: 0 };
@@ -207,6 +208,7 @@
           <g id="trz">${zone(a, 0)}${b ? zone(b, 1) : ''}</g>
           <path d="${path(pts[0])}" fill="none" stroke="${COL[0]}" stroke-width="2.6" vector-effect="non-scaling-stroke"/>
           ${b ? `<path d="${path(pts[1])}" fill="none" stroke="${COL[1]}" stroke-width="2" stroke-dasharray="7 6" vector-effect="non-scaling-stroke"/>` : ''}
+          <g id="trfin" aria-label="Start-Ziel-Linie"><rect x="-13" y="-5.5" width="26" height="11" fill="#111317" stroke="#E9E7E1" stroke-width="1"/><path d="M-12-4.5h4v4.5h-4zM-4-4.5h4v4.5h-4zM4-4.5h4v4.5h-4zM-8 0h4v4.5h-4zM0 0h4v4.5h-4zM8 0h4v4.5h-4z" fill="#E9E7E1"/></g>
           <path id="trloop" fill="none" stroke="#7DD3FC" stroke-width="7" stroke-opacity=".55" vector-effect="non-scaling-stroke"/>
           ${runs.map((r, i) => `<circle id="trdot${i}" fill="${COL[i]}" stroke="var(--carbon)" stroke-width="2" vector-effect="non-scaling-stroke"/>`).join('')}
         </svg>
@@ -219,7 +221,7 @@
       </div>
       <div class="card trtl">
         <div class="trc"><button type="button" class="btn primary" data-tr="play" id="trplay" aria-label="Abspielen">▶</button>
-          <div class="trcorners">${corners.map(k => `<button type="button" data-tr="corner" data-n="${k.n}" style="left:${k.d / len * 100}%">T${k.n}</button>`).join('')}</div>
+          <div class="trcorners">${(() => { let row = 0, last = -1e9; return corners.map(k => { row = k.d - last < 120 ? (row + 1) % 3 : 0; last = k.d; return `<button type="button" data-tr="corner" data-n="${k.n}" style="left:${k.d / len * 100}%;top:${row * 17}px">T${k.n}</button>`; }).join(''); })()}</div>
           <select data-tr="speed" aria-label="Tempo">${[0.25, 0.5, 1, 2, 4].map(v => `<option value="${v}" ${opts.speed === v ? 'selected' : ''}>${String(v).replace('.', ',')}×</option>`).join('')}</select></div>
         ${dRow}
         ${row('Speed', 56, chart('v', vmax, 56, COL), 'trv-v')}
@@ -339,6 +341,13 @@
       first.x = mid - BW - 6; (first === p ? q : p).x = mid + 6; p.y = q.y = y;
     }
     boxes.forEach((b, i) => { spots[i].h.style.left = b.x + 'px'; spots[i].h.style.top = b.y + 'px'; });
+    // Ziellinie quer zur Strecke an Meter 0; fehlt, wenn keine Runde dort beginnt (Start aus der Box).
+    const fin = document.getElementById('trfin'), at0 = V.runs.find(r => r.c.d[0] < 30);
+    fin.style.display = at0 ? '' : 'none';
+    if (at0) {
+      const p0 = posAt(at0, at0.c.d[0]), p1 = posAt(at0, at0.c.d[0] + 10);
+      fin.setAttribute('transform', `translate(${p0[0]} ${p0[1]}) rotate(${Math.atan2(p1[1] - p0[1], p1[0] - p0[0]) * 180 / Math.PI + 90}) scale(${scale})`);
+    }
     document.getElementById('trz').style.display = opts.brakes ? '' : 'none';
     const labels = [];
     if (opts.corners) for (const k of V.corners) labels.push([posAt(V.ref, k.d), 'T' + k.n]);

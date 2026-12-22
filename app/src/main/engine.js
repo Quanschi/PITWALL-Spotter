@@ -13,7 +13,7 @@ const P = require('./plan');
 // Für jede Rechnung: Flaggen und Cuts sind normale Laps, nur Ein- und Ausfahrrunde (und Unfälle) zählen nicht (Arved, 20.12.).
 // Ältere Laps sind unter Gelb als „nicht sauber“ gespeichert – die zählen trotzdem.
 const normalLap = l => !l.pit && (l.clean || !!l.yellow) && Number(l.lap_time) > 0;
-const READ_MS = 200, REST_MS = 5000, FORECAST_MS = 30000, DRIVER_SEND_MS = 5000, DRIVER_FULL_MS = 30000, FAST_MS = 4;
+const READ_MS = 200, REST_MS = 5000, FORECAST_MS = 30000, DRIVER_SEND_MS = 5000, DRIVER_FULL_MS = 30000, FAST_MS = 4, SURVEY_MS = 40;
 const LAP_BACKUP_MS = 30000;   // so lange wartet eine andere App, bevor sie eine fehlende Lap nachträgt
 
 class Engine {
@@ -36,6 +36,7 @@ class Engine {
     this.sessionKind = null; this.scoringIdx = null; this.placeOf = new Place(); this.place = null;
     this.pendingEvents = []; this.pendingLive = null; this.handling = false;
     this.training = new Training({ dir: trainingDir || require('os').tmpdir() + '/pitwall-training', log });
+    this.survey = new Training({ dir: this.training.dir, log, survey: true }); this.surveyAt = 0;
   }
 
   start() {
@@ -50,6 +51,12 @@ class Engine {
     if (this.sessionKind !== 'training' || this.settings.get('trainingRecord') === false || this.scoringIdx == null) {
       if (this.training.status) this.training.update(null);
       fineTimer(false);
+      // Quali und Rennen: nur die Strecke vermessen, dafür reichen 25 Werte je Sekunde
+      const now = Date.now();
+      if ((this.sessionKind === 'quali' || this.sessionKind === 'race') && this.settings.get('trainingRecord') !== false && this.scoringIdx != null && now - this.surveyAt >= SURVEY_MS) {
+        this.surveyAt = now;
+        this.survey.update(readPlayer(this.sm, this.scoringIdx), now);
+      }
       return;
     }
     fineTimer(true);

@@ -53,4 +53,35 @@ function merge(bins = {}, score, channels) {
   return out;
 }
 
-module.exports = { addLap, addCurbs, outline, merge };
+// Eigenes Modell im Format des gemeinsamen
+const fromModel = model => Object.fromEntries(outline(model).map(p => { const b = model[p.d / STEP]; return [p.d, [p.x, p.z, p.l, p.r, b.x.length, b.l.length, b.r.length, ...(p.c ? [p.c] : [])]]; }));
+
+// Zwei gemeinsame Modelle zusammenrechnen, jedes zählt mit höchstens WEIGHT Laps.
+function combine(a, b) {
+  const out = { ...a };
+  const mean = (x, n, y, m) => x == null || !n ? y ?? x : y == null || !m ? x : Math.round((x * Math.min(n, WEIGHT) + y * Math.min(m, WEIGHT)) / (Math.min(n, WEIGHT) + Math.min(m, WEIGHT)) * 100) / 100;
+  for (const [k, q] of Object.entries(b)) {
+    const p = out[k];
+    if (!p) { out[k] = q; continue; }
+    const c = curbJoin(p[7], q[7]);
+    out[k] = [mean(p[0], p[4], q[0], q[4]), mean(p[1], p[4], q[1], q[4]), mean(p[2], p[5], q[2], q[5]), mean(p[3], p[6], q[3], q[6]), p[4] + q[4], p[5] + q[5], p[6] + q[6], ...(c ? [c] : [])];
+  }
+  return out;
+}
+
+// Macht b die Strecke a wirklich besser? Ja, wenn mindestens 3 Abschnitte neu sind, einen Rand dazubekommen, einen neuen oder
+// mehr als 10 cm größeren Curb haben oder inzwischen woanders liegen (Umbau) – oder ein Zehntel noch zu selten vermessen ist.
+const CURB_GAIN = 0.1, MOVED = 0.5, SURE = 5, ENOUGH = 10;
+function better(a, b) {
+  let n = 0, thin = 0;
+  for (const [k, q] of Object.entries(b)) {
+    const p = a[k], c = p?.[7], e = q[7];
+    if (!p || p[2] == null && q[2] != null || p[3] == null && q[3] != null
+      || e?.some((v, i) => v != null && (c?.[i] == null || (i % 2 ? v - c[i] : c[i] - v) > CURB_GAIN))
+      || q[4] >= SURE && Math.hypot(p[0] - q[0], p[1] - q[1]) > MOVED) n++;
+    else if (p[4] < ENOUGH) thin++;
+  }
+  return n >= 3 || thin > 0 && thin >= Object.keys(b).length / 10;
+}
+
+module.exports = { addLap, addCurbs, outline, merge, fromModel, combine, better };

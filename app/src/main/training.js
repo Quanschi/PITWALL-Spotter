@@ -114,11 +114,12 @@ function driven(x, z) {
 }
 
 class Training {
-  constructor({ dir, log = () => {} }) {
-    this.dir = dir; this.log = log;
+  // survey: Quali und Rennen – nur die Strecke vermessen, keine Laps speichern
+  constructor({ dir, log = () => {}, survey = false }) {
+    this.dir = dir; this.log = log; this.survey = survey;
     this.indexFile = path.join(dir, 'index.json');
-    this.laps = this.loadIndex();
-    this.repair();
+    this.laps = survey ? [] : this.loadIndex();
+    if (!survey) this.repair();
     this.reset();
   }
 
@@ -224,7 +225,7 @@ class Training {
     const mark = { et: info.mCurrentET, key: info.mTrackName + '|' + info.mSession };
     if (this.mark && (mark.key !== this.mark.key || mark.et < this.mark.et - 5)) { this.abort(now); this.newSession = true; this.lap = null; this.pending = null; }
     this.mark = mark;
-    if (kind !== 'training' || !t || !car || !car.mIsPlayer || car.mControl !== 0) {
+    if ((kind === 'training') === this.survey || !t || !car || !car.mIsPlayer || car.mControl !== 0) {
       this.abort(now, car);
       this.status = null; this.live = null;
       return;
@@ -315,6 +316,7 @@ class Training {
   // Lap fertig: Zeit und Sektoren aus der Wertung (kommen kurz nach dem Lapwechsel).
   finish(car, now) {
     const { lap, prevLast } = this.pending; this.pending = null;
+    if (this.survey) return this.measureLap(lap);
     const fromScore = car.mLastLapTime > 0 && car.mLastLapTime !== prevLast;
     const short = lap.aborted || lap.info.trackLen > 0 && driven(lap.samples.x, lap.samples.z) < FULL_LAP * lap.info.trackLen;
     const { time, reason } = judge({ ...lap, short }, lap.samples.t, car.mLastLapTime, fromScore);
@@ -341,11 +343,18 @@ class Training {
       this.onLap?.(meta, channels);
       this.prune();
     } catch (e) { this.log('training save', e.message); }
-    try { this.measure(meta.track, lap.score, { ...lap.samples, d: fineDist(lap.samples, lap.score) }); } catch (e) { this.log('trackmap', e.message); }
+    this.measureLap(lap);
   }
 
   trackFile(track) { return path.join(this.dir, 'strecke-' + String(track).replace(/[^\p{L}\p{N}]+/gu, '-') + '.json'); }
   trackModel(track) { try { return JSON.parse(fs.readFileSync(this.trackFile(track), 'utf8')); } catch { return {}; } }
+  measureLap(lap) {
+    try {
+      const channels = { ...lap.samples, d: fineDist(lap.samples, lap.score) };
+      this.measure(this.track, lap.score, channels);
+      this.onMeasure?.(this.track, lap.score, channels);
+    } catch (e) { this.log('trackmap', e.message); }
+  }
   measure(track, score, channels) {
     fs.mkdirSync(this.dir, { recursive: true });
     fs.writeFileSync(this.trackFile(track), JSON.stringify(trackmap.addCurbs(trackmap.addLap(this.trackModel(track), score), channels)));

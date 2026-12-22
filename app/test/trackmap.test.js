@@ -61,25 +61,43 @@ assert.strictEqual(count(addCurbs(JSON.parse(JSON.stringify(model)), { d: [1], x
 assert.ok(Object.values(merge(shared, lap(3), drive(5.7, 200, 230))).some(b => b[7]), 'Curbs auch im gemeinsamen Modell');
 assert.ok(Object.values(merge(merge(shared, lap(3), drive(5.7, 200, 230)), lap(3))).some(b => b[7]), 'und bleiben dort');
 
-// Teilen schreibt das Modell fort; hat jemand dazwischen gespeichert, wird neu gelesen.
-const zlib = require('zlib');
+// Zusammenrechnen und Mehrwert
+{
+  const { combine, better, fromModel } = require('../src/main/trackmap');
+  const own = fromModel(model), some = merge({}, lap(3)), key = Object.keys(own)[10];
+  assert.deepStrictEqual(own[key].slice(0, 2), [outline(model)[10].x, outline(model)[10].z], 'eigenes Modell übernommen');
+  assert.ok(better({}, some) && better(some, some), 'neue und noch dünne Abschnitte zählen');
+  const old = Object.fromEntries(Object.entries(own).map(([k, b]) => [k, [b[0], b[1], 6, 6, 40, 40, 40]]));
+  assert.ok(!better(old, old), 'fertig vermessen: kein Mehrwert');
+  const three = Object.keys(own).slice(10, 13), change = (base, f) => ({ ...base, ...Object.fromEntries(three.map(k => [k, f(old[k])])) });
+  const curb = change(old, b => [...b, [6, 7, null, null]]);
+  assert.ok(better(old, curb) && !better(curb, old), 'neue Curbs');
+  assert.ok(!better(curb, change(old, b => [...b, [6, 7.05, null, null]])), '5 cm sind egal');
+  assert.ok(!better(old, { ...old, [key]: curb[key] }), 'ein einzelner Abschnitt wartet auf mehr');
+  assert.ok(better(old, change(old, b => [b[0] + 2, ...b.slice(1)])), 'Umbau');
+  assert.deepStrictEqual(combine({ 0: [0, 0, null, 4, 1, 0, 1] }, { 0: [3, 0, 6, null, 2, 2, 0, [6, 7, null, null]], 5: [1, 1, 1, 1, 1, 1, 1] }),
+    { 0: [2, 0, 6, 4, 3, 2, 1, [6, 7, null, null]], 5: [1, 1, 1, 1, 1, 1, 1] }, 'gewichtet nach Laps');
+}
+
+// Speichern; hat jemand dazwischen gespeichert, wird neu gelesen und neu gerechnet.
 const { Sync } = require('../src/main/sync');
 (async () => {
   let row = null, clash = 1;
   const sync = new Sync({ storage: { getItem: () => null, setItem() {}, removeItem() {} }, onChange() {} });
+  sync.user = { id: 'me' };
   sync.db = { from: () => ({
     select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: row && JSON.parse(JSON.stringify(row)) }) }) }),
-    insert: v => ({ select: async () => { row = { ...v, laps: 1 }; return { data: [v] }; } }),
+    insert: v => ({ select: async () => { row = { ...v }; return { data: [v] }; } }),
     update: v => ({ eq: () => ({ eq: (_, laps) => ({ select: async () => {
       if (clash-- > 0) { row.laps++; return { data: [] }; }
       assert.strictEqual(laps, row.laps); row = { ...row, ...v }; return { data: [v] };
     } }) }) }),
   }) };
-  const gz = zlib.gzipSync(JSON.stringify({ score: lap(3) }));
-  await sync.shareTrack('T', gz);
-  await sync.shareTrack('T', gz);
-  assert.strictEqual(row.laps, 3, 'zweite Lap nach Konflikt gespeichert');
-  await sync.shareTrack('T', zlib.gzipSync('{}'));
-  assert.strictEqual(row.laps, 3, 'alte Lap ohne Streckendaten ändert nichts');
+  await sync.improveTrack('T', () => ({ 0: [1] }), 2);
+  await sync.improveTrack('T', b => ({ ...b, 5: [1] }), 3);
+  assert.deepStrictEqual([row.laps, Object.keys(row.bins)], [6, ['0', '5']], 'nach Konflikt gespeichert');
+  assert.deepStrictEqual(Object.keys(await sync.improveTrack('T', () => null)), ['0', '5'], 'nichts zu tun: nur der Stand');
+  assert.strictEqual(row.laps, 6);
+  sync.user = null; assert.strictEqual(await sync.improveTrack('T', () => ({})), null, 'ohne Anmeldung nichts');
   console.log('trackmap ok');
 })().catch(e => { console.error(e); process.exit(1); });

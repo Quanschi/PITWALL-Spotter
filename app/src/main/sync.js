@@ -2,7 +2,6 @@
 // Ereignisse schreiben, Live-Kanal pro Team (Fahrer-Stream alle 5 s + Presence).
 const { createClient } = require('@supabase/supabase-js');
 const zlib = require('zlib');
-const trackmap = require('./trackmap');
 const P = require('./plan');
 
 const SUPABASE_URL = 'https://ieufpcrfvwacayrlieos.supabase.co';
@@ -510,7 +509,6 @@ class Sync {
       top_speed: meta.top, tank_pct: meta.tankPct, tank: meta.tank, wetness: meta.wetness ?? null, samples: meta.samples, file_path, driven_at: new Date(meta.at).toISOString(),
     }, { onConflict: 'id', ignoreDuplicates: true });
     if (error) return { ok: false, error: error.message };
-    if (!up.error) await this.shareTrack(meta.track, gz).catch(e => this.log('trackModel', e.message)); // nur neu hochgeladene Laps zählen
     return { ok: true, replaced: await this.dropSlower(meta, file_path).catch(e => { this.log('dropSlower', e.message); return []; }) };
   }
 
@@ -551,18 +549,20 @@ class Sync {
     return error ? null : data;
   }
 
-  async shareTrack(track, gz) {
-    const { score, channels } = JSON.parse(zlib.gunzipSync(gz));
-    if (!score?.d?.length) return; // Laps älterer Versionen haben keine Streckendaten
+  // Gemeinsame Strecke verbessern (trackshare.js): change(bins oder null) liefert die neuen Abschnitte oder null = nichts zu tun.
+  // Ergebnis ist der Stand der Datenbank danach, null ohne Anmeldung.
+  async improveTrack(track, change, laps = 1) {
+    if (!this.user) return null;
     const table = () => this.db.from('track_models');
     for (let tries = 0; tries < 2; tries++) {
       const { data, error } = await table().select('bins, laps').eq('track', track).maybeSingle();
       if (error) throw new Error(error.message);
-      const bins = trackmap.merge(data?.bins, score, channels);
+      const bins = change(data?.bins || null);
+      if (!bins) return data?.bins || {};
       const res = data
-        ? await table().update({ bins, laps: data.laps + 1, updated_at: new Date().toISOString() }).eq('track', track).eq('laps', data.laps).select('track')
-        : await table().insert({ track, bins }).select('track');
-      if (!res.error && res.data.length) return;
+        ? await table().update({ bins, laps: data.laps + laps, updated_at: new Date().toISOString() }).eq('track', track).eq('laps', data.laps).select('track')
+        : await table().insert({ track, bins, laps }).select('track');
+      if (!res.error && res.data.length) return bins;
     }
     throw new Error('nicht gespeichert: ' + track);
   }

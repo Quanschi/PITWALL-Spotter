@@ -6,6 +6,7 @@ const { Engine } = require('./engine');
 const visible = require('./visible');
 const { CoachLive } = require('./coachlive');
 const trackdata = require('./trackdata');
+const trackshare = require('./trackshare');
 const lapview = require('./lapview');
 const trackmap = require('./trackmap');
 const svm = require('./svm');
@@ -382,6 +383,11 @@ app.whenReady().then(async () => {
   settings.load();
   sync = new Sync({ storage: secureStorage, onChange: () => engine && sendThrottled(engine.state()), log, version: app.getVersion() });
   engine = new Engine({ sync, settings, memName: process.env.PITWALL_SPOTTER_MEM || 'LMU_Data', trainingDir: path.join(DATA, 'training'), onState: sendThrottled, log });
+  // Jede Lap zählt für die gemeinsame Strecke; hochgeladen wird gebündelt, nie im Rennen.
+  const share = trackshare.create({ dir: engine.training.dir, sync, log, model: t => engine.training.trackModel(t), tracks: () => engine.training.laps.map(l => l.track) });
+  engine.training.onMeasure = engine.survey.onMeasure = share.add;
+  const sendTracks = () => { if (engine.sessionKind !== 'race') share.flush().catch(e => log('strecke', e.message)); };
+  setTimeout(sendTracks, 2 * 60000); setInterval(sendTracks, 30 * 60000);
   coachLive = new CoachLive({ training: engine.training, sync, settings, turns: turnRows, log, send: d => { pillData = d; if (pillWin?.isVisible()) sendPill(); } });
   overlayOn = settings.get('overlayOn') !== false; pillPos = settings.get('rememberPos') ? settings.get('pillPos') : null;
   createOverlay();

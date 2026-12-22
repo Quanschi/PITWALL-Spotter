@@ -89,6 +89,8 @@ function lapInfo(info, t, car) {
   };
 }
 
+// Volle Runde ohne Zeit von LMU (mLastLapTime -1) = gestrichen. Das gilt auch für die Folgerunde nach einem Cut kurz
+// vor Start/Ziel: dort bleibt mLapInvalidated aus, nur die Zeit fehlt.
 // Zeit und Gültigkeit einer Lap. t: Zeit seit Rundenbeginn je Messwert.
 // - Out-Lap: LMU zählt Runde 0 ab Sessionstart -> nur die aufgezeichnete Dauer zählt.
 // - Aufzeichnung erst mitten in der Runde begonnen (Menü, Replay, App-Neustart)
@@ -98,7 +100,7 @@ function judge(lap, t, scoreTime, fromScore) {
   const dur = t.length ? t[t.length - 1] - t[0] : 0;
   const complete = t.length > 0 && t[0] < START_TOLERANCE_S;
   const time = !lap.outLap && fromScore && scoreTime > 0 ? scoreTime : dur;
-  const reason = lap.outLap ? 'Out-Lap' : lap.pit ? 'In-Lap' : !complete ? 'Unvollständig' : lap.short ? 'Abgebrochen' : lap.invalid ? 'Track Limits' : null;
+  const reason = lap.outLap ? 'Out-Lap' : lap.pit ? 'In-Lap' : !complete ? 'Unvollständig' : lap.short ? 'Abgebrochen' : lap.invalid || !fromScore ? 'Track Limits' : null;
   return { time, reason };
 }
 
@@ -130,7 +132,7 @@ class Training {
   // Aufzeichnungen galten früher als gültig und konnten eine falsche Bestzeit werden.
   repair() {
     let changed = false;
-    const old = this.laps.filter(l => l.chk !== 2), ref = {}, data = new Map();
+    const old = this.laps.filter(l => l.chk !== 3), ref = {}, data = new Map();
     for (const l of old.length ? this.laps : []) {
       try {
         const c = JSON.parse(zlib.gunzipSync(fs.readFileSync(path.join(this.dir, l.file)))).channels;
@@ -143,10 +145,10 @@ class Training {
       const d = data.get(l);
       if (d) {
         const short = d.m > 0 && d.m < FULL_LAP * (l.trackLen || ref[l.track] || 0);
-        const r = judge({ outLap: l.reason === 'Out-Lap', pit: l.reason === 'In-Lap', invalid: l.reason === 'Track Limits', short }, d.t, l.time, true);
+        const r = judge({ outLap: l.reason === 'Out-Lap', pit: l.reason === 'In-Lap', invalid: l.reason === 'Track Limits' || !l.s1, short }, d.t, l.time, true); // ohne Sektorzeit = LMU hat die Runde nicht gewertet
         l.time = r.time; l.valid = !r.reason; l.reason = r.reason;
       }
-      l.chk = 2; changed = true;
+      l.chk = 3; changed = true;
     }
     if (changed) try { this.saveIndex(); } catch (e) { this.log('training repair', e.message); }
   }
@@ -221,7 +223,7 @@ class Training {
     if (this.mark && (mark.key !== this.mark.key || mark.et < this.mark.et - 5)) { this.abort(now); this.newSession = true; this.lap = null; this.pending = null; }
     this.mark = mark;
     if (kind !== 'training' || !t || !car || !car.mIsPlayer || car.mControl !== 0) {
-      this.abort(now);
+      this.abort(now, car);
       this.status = null; this.live = null;
       return;
     }
@@ -281,9 +283,9 @@ class Training {
 
   // Auto verlassen (Garage, Menü) mitten in der Runde: trotzdem speichern, sonst fehlt genau der Abflug.
   // Unter 5 s Daten oder ohne echtes Tempo (nur in der Box gestanden) wird nichts angelegt.
-  abort(now) {
+  abort(now, car) {
     const lap = this.lap; this.lap = null;
-    if (this.pending) this.finish({ mLastLapTime: this.pending.prevLast }, now); // Ziellinie gerade erst überquert
+    if (this.pending) this.finish(car?.mIsPlayer ? car : { mLastLapTime: this.pending.prevLast }, now); // Ziellinie gerade erst überquert
     if (!lap || lap.samples.t.length < 500 || lap.top < 50) return;
     lap.aborted = true;
     this.pending = { lap, prevLast: this.lastSeenLast, at: now };
@@ -323,7 +325,7 @@ class Training {
       id, file: id + '.json.gz', at: lap.startedAt, track: this.track, vehicle: this.vehicle, lap: lap.n,
       time: round(time, 3), s1: s1 && round(s1, 3), s2: s1 && s2c ? round(s2c - s1, 3) : null, s3: s2c ? round(time - s2c, 3) : null,
       top: Math.round(lap.top), tankPct, tankKind: range != null ? 'range' : lap.tankKind, tank: tankLabel(tankPct),
-      valid: !reason, reason, samples: lap.samples.t.length, chk: 2, hasSetup: !!lap.setup, ...lap.info,
+      valid: !reason, reason, samples: lap.samples.t.length, chk: 3, hasSetup: !!lap.setup, ...lap.info,
     };
     try {
       fs.mkdirSync(this.dir, { recursive: true });

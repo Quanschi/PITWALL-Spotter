@@ -33,6 +33,16 @@ assert.ok(l8 && !l8.valid && l8.reason === 'Unvollständig', 'Lap 8 unvollständ
 assert.ok(l9 && l9.valid && Math.abs(l9.time - 107.95) < 0.001, 'Lap 9 gültig mit Zeit aus der Wertung');
 assert.strictEqual(tr.bestFor('Test', 'Car'), 107.95, 'Bestzeit nur aus vollständigen Laps');
 
+// Cut kurz vor Start/Ziel: LMU streicht diese und die nächste Runde. mLapInvalidated bleibt aus, die Zeit ist -1.
+{
+  const d3 = fs.mkdtempSync(path.join(os.tmpdir(), 'pw-train-')), t3 = new Training({ dir: d3 });
+  const go = (lap, last, to = 107.9) => { for (let x = 0.01; x <= to; x += 0.1) t3.update(frame(lap, x, last), (now += 100)); };
+  go(1, 108.5); go(2, 107.4); go(3, -1); go(4, -1); go(5, 107.2, 5);
+  assert.deepStrictEqual(t3.laps.map(l => [l.lap, l.valid, l.reason]), [[1, true, null], [2, false, 'Track Limits'], [3, false, 'Track Limits'], [4, true, null]]);
+  assert.strictEqual(t3.bestFor('Test', 'Car'), 107.2, 'gestrichene Runden sind keine Bestzeit');
+  fs.rmSync(d3, { recursive: true });
+}
+
 // Zurück in die Garage mitten in der Runde: die angefangene Runde bleibt als "Abgebrochen" erhalten.
 {
   const before = tr.laps.length, away = frame(10, 70, 107.95);
@@ -60,11 +70,13 @@ const dir2 = fs.mkdtempSync(path.join(os.tmpdir(), 'pw-train-'));
 const put = (id, t, meta) => { fs.writeFileSync(path.join(dir2, id + '.json.gz'), zlib.gzipSync(JSON.stringify({ channels: { t } }))); return { id, file: id + '.json.gz', track: 'T', vehicle: 'C', ...meta }; };
 fs.writeFileSync(path.join(dir2, 'index.json'), JSON.stringify([
   put('a', [16.5, 107.7], { lap: 8, time: 91.18, valid: true, reason: null }),
-  put('b', [0.01, 107.9], { lap: 9, time: 107.93, valid: true, reason: null }),
+  put('b', [0.01, 107.9], { lap: 9, time: 107.93, s1: 37.2, valid: true, reason: null }),
+  put('d', [0.01, 107.5], { lap: 10, time: 107.53, s1: null, valid: true, reason: null, chk: 2 }),
   put('c', [6200.6, 6350.9], { lap: 0, time: 6350.87, valid: false, reason: 'Out-Lap' }),
 ]));
 const tr2 = new Training({ dir: dir2 });
-const [a, b, c] = tr2.laps;
+const [a, b, d, c] = tr2.laps;
+assert.ok(!d.valid && d.reason === 'Track Limits', 'alte Lap ohne Wertung von LMU wird ungültig');
 assert.ok(!a.valid && a.reason === 'Unvollständig', 'alte Teil-Lap wird ungültig');
 assert.ok(b.valid && b.time === 107.93, 'volle alte Lap bleibt');
 assert.ok(c.reason === 'Out-Lap' && Math.abs(c.time - 150.3) < 0.01, 'alte Out-Lap bekommt echte Dauer');

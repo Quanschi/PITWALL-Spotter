@@ -44,7 +44,7 @@ const drive = (lap, from, to, et0, meters = 50) => {
   for (let x = from; x <= to; x += 0.1) t2.update({
     info: { mSession: 1, mInRealtime: true, mTrackName: 'T', mLapDist: 5000, mCurrentET: et0 + x },
     player: { mElapsedTime: et0 + x, mLapStartET: et0, mLapNumber: lap, mLocalVel: { x: 50, y: 0, z: 0 }, mPos: { x: x * meters, z: 0 }, wheels: [], mVehicleName: 'V' },
-    car: { mIsPlayer: true, mControl: 0, mLapDist: x * meters, mLastLapTime: 0, mVehicleName: 'V' },
+    car: { mIsPlayer: true, mControl: 0, mLapDist: x * meters, mLastLapTime: lap === 2 ? 100 : 0, mVehicleName: 'V' },
   }, (now += 100));
 };
 const close = (lap, et0) => { drive(lap, 0, 0.3, et0); now += 4000; drive(lap, 0.4, 0.5, et0); };
@@ -66,10 +66,10 @@ const dir3 = tmp();
 const put = (id, m, time) => {
   const x = Array.from({ length: 101 }, (_, i) => i * m / 100);
   fs.writeFileSync(path.join(dir3, id + '.json.gz'), zlib.gzipSync(JSON.stringify({ channels: { t: x.map((_, i) => i * time / 100), x, z: x.map(() => 0) } })));
-  return { id, file: id + '.json.gz', track: 'I', vehicle: 'C', time, valid: true, reason: null, chk: 1 };
+  return { id, file: id + '.json.gz', track: 'I', vehicle: 'C', time, s1: 30, valid: true, reason: null, chk: 1 };
 };
 fs.writeFileSync(path.join(dir3, 'index.json'), JSON.stringify([put('voll', 3860, 92.9), put('kurz', 715, 14.77)]));
 const [v, k] = new Training({ dir: dir3 }).laps;
-assert.ok(v.valid && !k.valid && k.reason === 'Abgebrochen' && k.chk === 2);
+assert.ok(v.valid && !k.valid && k.reason === 'Abgebrochen' && k.chk === 3);
 for (const d of [dir, dir2, dir3]) fs.rmSync(d, { recursive: true });
 console.log('training-keep ok');

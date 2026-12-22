@@ -531,9 +531,16 @@ class Sync {
 
   // Geteilte Lap ins gemeinsame Streckenmodell einrechnen. `laps` dient als Versionsnummer:
   // hat gleichzeitig jemand anderes gespeichert, wird einmal neu gelesen.
-  // Offizielle Kurvennummern aller Strecken (null = gerade nicht abrufbar).
-  async trackTurns() {
-    const { data, error } = await this.db.from('track_turns').select('track, length_m, turns');
+  // Offizielle Kurvennummern (null = gerade nicht abrufbar). Ohne Anmeldung liefert die
+  // Datenbank eine leere Liste; das darf den lokalen Stand nicht löschen.
+  async trackTurnStamps() {
+    if (!this.user) return null;
+    const { data, error } = await this.db.from('track_turns').select('track, length_m, updated_at');
+    return error ? null : data;
+  }
+
+  async trackTurns(tracks) {
+    const { data, error } = await this.db.from('track_turns').select('track, length_m, turns, updated_at').in('track', tracks);
     return error ? null : data;
   }
 

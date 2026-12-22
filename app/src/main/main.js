@@ -3,6 +3,7 @@ const path = require('path');
 const fs = require('fs');
 const { Sync } = require('./sync');
 const { Engine } = require('./engine');
+const trackdata = require('./trackdata');
 const fg = require('./foreground');
 
 if (!app.requestSingleInstanceLock()) { app.quit(); process.exit(0); }
@@ -60,6 +61,7 @@ let pillWin = null, pillStatus = null;
 let settingsWin = null, overlayWin = null, tray = null, sync = null, engine = null;
 let overlayOn = true, overlayInteractive = true, settingsSection = 'start', lastState = null, lmuFront = false;
 let updater = null, updateReady = null; // heruntergeladenes Update (Version), wartet auf Neustart
+let turnData = null;
 const log = (...a) => { try { fs.appendFileSync(path.join(DATA, 'spotter.log'), new Date().toISOString() + ' ' + a.join(' ') + '\n'); } catch {} };
 
 function createSettings() {
@@ -294,14 +296,8 @@ const commands = {
     const setup = j.setup && typeof j.setup === 'object' ? Object.fromEntries(Object.entries(j.setup).filter(([, v]) => typeof v === 'string').slice(0, 250)) : null;
     return { ok: true, time: j.time, trackLen: j.trackLen || null, channels: out, slow, env, setup };
   },
-  // Kurvennummern aus der Datenbank; letzte Antwort bleibt für offline gespeichert.
-  turns: async () => {
-    const file = path.join(DATA, 'turns.json');
-    let rows = await sync.trackTurns().catch(() => null);
-    if (rows) { try { fs.writeFileSync(file, JSON.stringify(rows)); } catch {} }
-    else { try { rows = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { rows = []; } }
-    return { ok: true, rows };
-  },
+  // Kurvennummern: lokal gespeichert, aus der Datenbank nur Neues (trackdata.js).
+  turns: async () => ({ ok: true, rows: await (turnData ??= trackdata.create(path.join(DATA, 'turns.json'), sync))() }),
   keepLap: async ({ id, keep }) => { const ok = engine.training.setKeep(id, keep); send(engine.state()); return { ok }; },
   keepSession: async ({ session, keep }) => { const ok = engine.training.keepSession(session, keep); send(engine.state()); return { ok }; },
   deleteLap: async ({ id }) => { const ok = engine.training.remove(id); send(engine.state()); return { ok }; },

@@ -1,0 +1,395 @@
+// Training im Einstellungsfenster: Startseite mit allen Runden und die Vergleichsansicht.
+// Verwaltet seinen Teil des Fensters selbst, damit Zoom, Stelle und Suche beim Status-Update bleiben.
+/* global Analysis, cmd, set, esc */
+(function () {
+  const A = Analysis;
+  const STORE = 'pitwall-training';
+  const saved = (() => { try { return JSON.parse(localStorage.getItem(STORE)) || {}; } catch { return {}; } })();
+  const opts = { brakes: false, holo: true, corners: true, sectors: false, follow: false, speed: 1, ...saved.opts };
+  const filt = { q: '', track: '', car: '', tank: '', who: '', ...saved.filt, q2: undefined };
+  const save = () => { try { localStorage.setItem(STORE, JSON.stringify({ opts, filt: { ...filt, q: '' } })); } catch {} };
+
+  let S = null, root = null, view = 'home', sel = { a: null, b: null };
+  let team = null, teamLoading = false, delArm = null, msg = '', sig = '';
+  const cache = {};
+  let V = null; // laufende Vergleichsansicht
+
+  const lapTime = t => { if (!(t > 0)) return '–'; const m = Math.floor(t / 60), r = t - m * 60; return m + ':' + r.toFixed(3).padStart(6, '0').replace('.', ','); };
+  const num = (t, n = 3) => t > 0 ? t.toFixed(n).replace('.', ',') : '–';
+  const gap = d => (d > 0 ? '+' : d < 0 ? '−' : '±') + Math.abs(d).toFixed(3).replace('.', ',');
+
+  // ---------- Runden-Liste (lokal und Team) ----------
+  function laps() {
+    const T = S.training || { laps: [] };
+    const me = (S.user && S.user.name) || 'Ich';
+    const mine = (T.laps || []).map(l => ({ key: 'L:' + l.id, id: l.id, own: true, local: true, name: me, track: l.track, car: l.vehicle, time: l.time, s1: l.s1, s2: l.s2, tank: l.tank, tankPct: l.tankPct, valid: l.valid, reason: l.reason, lap: l.lap, at: l.at, shared: l.shared, keep: l.keep }));
+    const others = (team || []).filter(l => !(S.user && l.user_id === S.user.id && mine.some(m => String(l.file_path).endsWith('/' + m.id + '.json.gz'))))
+      .map(l => ({ key: 'T:' + l.file_path, path: l.file_path, own: !!(S.user && l.user_id === S.user.id), local: false, name: l.driver_name || '–', track: l.track, car: l.vehicle, time: Number(l.lap_time), s1: Number(l.s1) || null, s2: Number(l.s2) || null, tank: l.tank, tankPct: l.tank_pct, valid: true, lap: l.lap, at: Date.parse(l.driven_at), shared: true }));
+    return [...mine, ...others];
+  }
+
+  function filtered() {
+    const q = filt.q.trim().toLowerCase();
+    return laps().filter(l => (!filt.track || l.track === filt.track) && (!filt.car || l.car === filt.car) && (!filt.tank || l.tank === filt.tank)
+      && (!filt.who || (filt.who === 'mine' ? l.own : !l.own))
+      && (!q || [l.name, l.track, l.car, l.tank, lapTime(l.time)].join(' ').toLowerCase().includes(q)))
+      .sort((a, b) => b.at - a.at);
+  }
+
+  // Letzte eigene gültige Runde gegen die schnellste andere auf derselben Strecke (gleiches Auto zuerst).
+  function quickPair() {
+    const all = laps().filter(l => l.valid);
+    const last = all.filter(l => l.own && l.local).sort((a, b) => b.at - a.at)[0];
+    if (!last) return null;
+    const same = all.filter(l => l.key !== last.key && l.track === last.track).sort((a, b) => (b.car === last.car) - (a.car === last.car) || a.time - b.time);
+    return { a: last, b: same[0] || null };
+  }
+
+  function loadTeam() {
+    if (team !== null || teamLoading) return;
+    teamLoading = true;
+    cmd('teamLaps', { track: null }).then(r => { team = (r && r.laps) || []; teamLoading = false; if (view === 'home') home(); })
+      .catch(() => { team = []; teamLoading = false; });
+  }
+
+  // ---------- Startseite ----------
+  function status() {
+    const T = S.training || {};
+    const c = { rec: ['var(--green)', 'zeichnet auf', true], pause: ['var(--muted)', 'pausiert'], wait: ['var(--amber)', 'wartet auf LMU'] }[T.status]
+      || ['var(--muted)', T.kind === 'training' ? 'nicht im Auto' : T.kind ? (T.kind === 'race' ? 'Rennen' : 'Quali') + ' · keine Aufnahme' : 'kein Training'];
+    return `<span class="livechip" style="color:${c[0]};background:var(--panel2)"><span class="dot ${c[2] ? 'pulse' : ''}" style="background:${c[0]}"></span>${c[1]}</span>`;
+  }
+
+  const options = (list, cur, all) => `<option value="">${all}</option>` + list.map(v => `<option value="${esc(v)}" ${v === cur ? 'selected' : ''}>${esc(v)}</option>`).join('');
+
+  function home() {
+    const T = S.training || {};
+    const all = laps();
+    const uniq = k => [...new Set(all.map(l => l[k]).filter(Boolean))].sort();
+    const byKey = k => all.find(l => l.key === k) || null;
+    const q = quickPair();
+    const a = byKey(sel.a), b = byKey(sel.b);
+    const card = (l, tag) => l ? `<div class="trpick"><b class="trtag ${tag}">${tag.toUpperCase()}</b><div><div class="t">${esc(l.name)} <span class="mono">${lapTime(l.time)}</span></div><div class="s">${esc(l.car || '–')} · ${esc(l.track || '–')}</div></div></div>`
+      : `<div class="trpick"><b class="trtag ${tag}">${tag.toUpperCase()}</b><div class="s">unten wählen</div></div>`;
+    root.innerHTML = `<div class="tr">
+      <div class="trhead"><h1>Training</h1>${status()}<div style="flex:1"></div>
+        <label class="switch"><input type="checkbox" data-tr="record" ${S.settings.trainingRecord !== false ? 'checked' : ''}>Automatisch aufzeichnen</label></div>
+      <div class="card trcur"><div><div class="lbl">Strecke</div><div class="t">${esc(T.track || '–')}</div></div><div><div class="lbl">Fahrzeug</div><div class="t">${esc(T.vehicle || '–')}</div></div></div>
+      <div class="card trquick">
+        <button type="button" class="btn primary" data-tr="quick" ${q && q.a ? '' : 'disabled'}>Letzte gegen beste Runde</button>
+        ${card(a, 'a')}${card(b, 'b')}
+        <button type="button" class="btn" data-tr="open" ${a ? '' : 'disabled'}>${b ? 'Vergleichen' : 'Ansehen'}</button>
+      </div>
+      <div class="trfilter">
+        <input type="text" id="trq" placeholder="Suchen" aria-label="Runden suchen" value="${esc(filt.q)}">
+        <select data-tr="track" aria-label="Strecke">${options(uniq('track'), filt.track, 'Alle Strecken')}</select>
+        <select data-tr="car" aria-label="Fahrzeug">${options(uniq('car'), filt.car, 'Alle Fahrzeuge')}</select>
+        <select data-tr="tank" aria-label="Tank">${options(['Quali', 'Mittel', 'Voll'], filt.tank, 'Jeder Tank')}</select>
+        <select data-tr="who" aria-label="Fahrer"><option value="">Alle</option><option value="mine" ${filt.who === 'mine' ? 'selected' : ''}>Meine</option><option value="team" ${filt.who === 'team' ? 'selected' : ''}>Team</option></select>
+      </div>
+      ${msg ? `<div class="err" role="status">${esc(msg)}</div>` : ''}
+      <div class="card trlist" id="trlist">${list()}</div>
+    </div>`;
+  }
+
+  function list() {
+    const rows = filtered();
+    if (!rows.length) return `<div class="trempty">${laps().length ? 'Keine Runde passt zum Filter.' : 'Noch keine Runde. Fahr im Training eine volle Runde, sie erscheint dann hier.'}</div>`;
+    return rows.map(l => `<div class="trrow ${l.valid ? '' : 'off'}">
+      <span class="trab"><button type="button" class="${sel.a === l.key ? 'on a' : ''}" data-tr="a" data-key="${esc(l.key)}" aria-label="Als A wählen" aria-pressed="${sel.a === l.key}">A</button><button type="button" class="${sel.b === l.key ? 'on b' : ''}" data-tr="b" data-key="${esc(l.key)}" aria-label="Als B wählen" aria-pressed="${sel.b === l.key}">B</button></span>
+      <span class="mono trtime">${lapTime(l.time)}</span>
+      <span class="trwho"><span class="t">${esc(l.name)}</span><span class="s">${esc(l.car || '–')} · ${esc(l.track || '–')} · ${new Date(l.at).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}</span></span>
+      <span class="s">${esc(l.tank || '–')}${l.tankPct != null ? ' ' + l.tankPct + ' %' : ''}</span>
+      <span class="s" style="color:${l.valid ? 'var(--green)' : 'var(--amber)'}">${l.valid ? 'gültig' : esc(l.reason || 'ungültig')}</span>
+      <span class="tract">${l.local ? `<button type="button" class="ibtn ${l.keep ? 'on' : ''}" data-tr="keep" data-id="${esc(l.id)}" aria-pressed="${!!l.keep}" aria-label="Behalten" title="Behalten">★</button>` : ''}
+        ${l.local && l.valid ? `<button type="button" class="btn" data-tr="${l.shared ? 'unshare' : 'share'}" data-id="${esc(l.id)}">${l.shared ? 'Zurückziehen' : 'Teilen'}</button>` : ''}
+        ${l.local ? `<button type="button" class="btn ${delArm === l.id ? 'danger' : ''}" data-tr="del" data-id="${esc(l.id)}">${delArm === l.id ? 'Wirklich löschen' : 'Löschen'}</button>` : ''}</span>
+    </div>`).join('');
+  }
+
+  // ---------- Vergleich ----------
+  async function load(l) {
+    if (cache[l.key]) return cache[l.key];
+    const r = await cmd('lapData', l.local ? { local: l.id } : { path: l.path });
+    if (!r || !r.ok) throw new Error('Runde konnte nicht geladen werden');
+    return (cache[l.key] = A.prepare({ time: r.time || l.time, s1: l.s1, s2: l.s2, name: l.name, car: l.car, track: l.track, trackLen: r.trackLen }, r.channels));
+  }
+
+  async function open() {
+    const all = laps(), la = all.find(l => l.key === sel.a), lb = all.find(l => l.key === sel.b);
+    if (!la) return;
+    msg = '';
+    try {
+      const a = await load(la), b = lb ? await load(lb) : null;
+      if (a.c.d.length < 10 || (b && b.c.d.length < 10)) throw new Error('Diese Runde hat keine Streckendaten');
+      view = 'lap'; build(a, b);
+    } catch (e) { msg = e.message; view = 'home'; home(); }
+  }
+
+  const COL = ['var(--amber)', 'var(--violet)'];
+  const path = pts => pts.map((p, i) => (i ? 'L' : 'M') + p[0].toFixed(1) + ',' + p[1].toFixed(1)).join('');
+  const line = c => c.x.map((x, i) => A.point(x, c.z[i]));
+  const posAt = (lap, m) => A.point(A.at(lap.c, 'x', m), A.at(lap.c, 'z', m));
+
+  // Runden-Meter einer Runde zur Zeit t (beide Punkte laufen nach Zeit, so sieht man den Abstand).
+  function distAt(lap, t) {
+    const T = lap.c.t, D = lap.c.d;
+    let lo = 0, hi = T.length - 1;
+    if (t <= T[0]) return D[0]; if (t >= T[hi]) return D[hi];
+    while (hi - lo > 1) { const m = (lo + hi) >> 1; if (T[m] <= t) lo = m; else hi = m; }
+    return D[lo] + (D[hi] - D[lo]) * (t - T[lo]) / ((T[hi] - T[lo]) || 1);
+  }
+
+  function build(a, b) {
+    stop();
+    const runs = b ? [a, b] : [a];
+    const len = Math.max(a.trackLen || 0, ...runs.map(r => r.c.d[r.c.d.length - 1]));
+    const ref = b || a;
+    const pts = runs.map(r => line(r.c));
+    const xs = pts.flat().map(p => p[0]), ys = pts.flat().map(p => p[1]);
+    const box = { x: Math.min(...xs) - 40, y: Math.min(...ys) - 40, w: Math.max(...xs) - Math.min(...xs) + 80, h: Math.max(...ys) - Math.min(...ys) + 80 };
+    const corners = A.corners(ref.c), zones = runs.map(r => A.brakes(r.c)), sectors = A.sectorEnds(ref);
+    const dl = b ? A.delta(a, b, len) : null;
+    V = { a, b, runs, len, ref, box, corners, zones, sectors, dl, t: a.c.t[0], playing: false, zoom: 1, cx: box.x + box.w / 2, cy: box.y + box.h / 2, loop: null, mark: null, last: 0, raf: 0 };
+
+    const vmax = Math.max(...runs.flatMap(r => r.c.v)) || 1;
+    const chart = (key, max, h, colors) => runs.map((r, i) => `<path d="${path(r.c.d.map((d, k) => [d / len * 1000, h - r.c[key][k] / max * (h - 4) - 2]))}" fill="none" stroke="${colors[i]}" stroke-width="1.4" vector-effect="non-scaling-stroke"/>`).join('');
+    const row = (label, h, inner, id) => `<div class="trc"><span class="lbl">${label}</span><svg viewBox="0 0 1000 ${h}" preserveAspectRatio="none" height="${h}" data-scrub="1">${inner}<line class="trcur-l" y1="0" y2="${h}" stroke="var(--text)" vector-effect="non-scaling-stroke"/></svg><span class="mono trval" id="${id}"></span></div>`;
+    let dRow = '';
+    if (dl) {
+      const m = Math.max(0.2, ...dl.map(p => Math.abs(p.dt)));
+      dRow = row('Δ Zeit', 44, `<line x1="0" x2="1000" y1="22" y2="22" stroke="var(--line2)" vector-effect="non-scaling-stroke"/><path d="${path(dl.map(p => [p.d / len * 1000, 22 - p.dt / m * 20]))}" fill="none" stroke="var(--text)" stroke-width="1.4" vector-effect="non-scaling-stroke"/>`, 'trv-d');
+    }
+    const head = (r, i) => `<div class="trside ${i ? 'r' : ''}"><b class="trtag ${i ? 'b' : 'a'}">${i ? 'B' : 'A'}</b><div><div class="t">${esc(r.name)}</div><div class="s">${esc(r.car || '–')}</div></div><span class="mono trbig" style="color:${COL[i]}">${lapTime(r.time)}</span></div>`;
+    const zone = (r, i) => A.brakes(r.c).map(z => {
+      const seg = []; for (let m = z.from; m <= z.end; m += 4) seg.push(posAt(r, m));
+      seg.push(posAt(r, z.end));
+      // neben der Linie, je Fahrer eine Spur
+      const off = seg.map((p, k) => { const q = seg[Math.min(k + 1, seg.length - 1)], o = seg[Math.max(k - 1, 0)], dx = q[0] - o[0], dy = q[1] - o[1], h = Math.hypot(dx, dy) || 1, s = 4 + i * 2.5; return [p[0] - dy / h * s, p[1] + dx / h * s]; });
+      return `<path d="${path(off)}" fill="none" stroke="${COL[i]}" stroke-width="3" vector-effect="non-scaling-stroke"/>`;
+    }).join('');
+
+    root.innerHTML = `<div class="tr trlap">
+      <div class="trhead"><button type="button" class="btn" data-tr="back">‹ Runden</button><div style="flex:1"></div>
+        ${[['corners', 'Kurven'], ['sectors', 'Sektoren'], ['brakes', 'Bremsbalken'], ['holo', 'Info am Punkt'], ['follow', 'Kamera folgt']].map(([k, l]) => `<button type="button" class="chip ${opts[k] ? 'on' : ''}" data-tr="opt" data-k="${k}" aria-pressed="${!!opts[k]}">${l}</button>`).join('')}</div>
+      <div class="card trvs">${head(a, 0)}${b ? `<span class="mono trgap" style="color:${a.time > b.time ? 'var(--red)' : 'var(--green)'}">${gap(a.time - b.time)}</span>${head(b, 1)}` : ''}</div>
+      <div class="trmap" id="trmap">
+        <svg id="trsvg" aria-label="Streckenkarte mit Fahrlinien">
+          <path d="${path(line(ref.c))}" fill="none" stroke="#262B33" stroke-width="14" stroke-linejoin="round" stroke-linecap="round"/>
+          <g id="trz">${zone(a, 0)}${b ? zone(b, 1) : ''}</g>
+          <path d="${path(pts[0])}" fill="none" stroke="${COL[0]}" stroke-width="2.6" vector-effect="non-scaling-stroke"/>
+          ${b ? `<path d="${path(pts[1])}" fill="none" stroke="${COL[1]}" stroke-width="2" stroke-dasharray="7 6" vector-effect="non-scaling-stroke"/>` : ''}
+          <path id="trloop" fill="none" stroke="#7DD3FC" stroke-width="7" stroke-opacity=".55" vector-effect="non-scaling-stroke"/>
+          ${runs.map((r, i) => `<circle id="trdot${i}" fill="${COL[i]}" stroke="var(--carbon)" stroke-width="2" vector-effect="non-scaling-stroke"/>`).join('')}
+        </svg>
+        <div id="trlabels"></div>
+        ${runs.map((r, i) => `<div class="trholo" id="trholo${i}" style="border-color:${COL[i]}"></div>`).join('')}
+        <div class="trzoom"><button type="button" class="ibtn" data-tr="zin" aria-label="Vergrößern">+</button><button type="button" class="ibtn" data-tr="zout" aria-label="Verkleinern">−</button><button type="button" class="ibtn" data-tr="zfit" aria-label="Ganze Strecke">⛶</button></div>
+      </div>
+      <div class="card trtl">
+        <div class="trc"><button type="button" class="btn primary" data-tr="play" id="trplay" aria-label="Abspielen">▶</button>
+          <div class="trcorners">${corners.map(k => `<button type="button" data-tr="corner" data-n="${k.n}" style="left:${k.d / len * 100}%">T${k.n}</button>`).join('')}</div>
+          <select data-tr="speed" aria-label="Tempo">${[0.25, 0.5, 1, 2, 4].map(v => `<option value="${v}" ${opts.speed === v ? 'selected' : ''}>${String(v).replace('.', ',')}×</option>`).join('')}</select></div>
+        ${dRow}
+        ${row('Speed', 56, chart('v', vmax, 56, COL), 'trv-v')}
+        ${row('Gas', 36, chart('g', 1, 36, ['var(--green)', COL[1]]), 'trv-g')}
+        ${row('Bremse', 36, chart('b', 1, 36, ['var(--red)', COL[1]]), 'trv-b')}
+        <div class="trc"><span></span><span class="s" id="trhint">Klick auf eine Kurve spielt sie in Schleife. Rechtsklick setzt Start und Ende selbst.</span><span></span></div>
+      </div>
+    </div>`;
+    draw();
+  }
+
+  // Alles, was von Stelle, Zoom und Schaltern abhängt.
+  function draw() {
+    const map = document.getElementById('trmap'), svg = document.getElementById('trsvg');
+    if (!V || !svg) return;
+    const W = map.clientWidth || 600, H = map.clientHeight || 360;
+    const scale = Math.max(V.box.w / W, V.box.h / H) / V.zoom; // Meter je Pixel
+    const dA = distAt(V.a, V.t);
+    if (opts.follow && V.zoom > 1) [V.cx, V.cy] = posAt(V.a, dA);
+    const x0 = V.cx - W * scale / 2, y0 = V.cy - H * scale / 2;
+    svg.setAttribute('viewBox', `${x0} ${y0} ${W * scale} ${H * scale}`);
+    V.view = { x0, y0, scale };
+    const px = p => [(p[0] - x0) / scale, (p[1] - y0) / scale];
+    const spots = [];
+    V.runs.forEach((r, i) => {
+      const m = i ? distAt(r, V.t) : dA, p = posAt(r, m), dot = document.getElementById('trdot' + i);
+      dot.setAttribute('cx', p[0]); dot.setAttribute('cy', p[1]); dot.setAttribute('r', 7 * scale);
+      const h = document.getElementById('trholo' + i), [hx, hy] = px(p);
+      h.style.display = opts.holo && hx > 0 && hx < W && hy > 0 && hy < H ? 'block' : 'none';
+      spots[i] = { h, x: hx, y: hy };
+      const g = Math.round(A.at(r.c, 'g', m) * 100), b = Math.round(A.at(r.c, 'b', m) * 100), gear = Math.round(A.at(r.c, 'n', m));
+      h.innerHTML = `<div class="n" style="color:${COL[i]}">${esc(r.name)}</div><div class="v"><b class="mono">${Math.round(A.at(r.c, 'v', m))}</b> km/h · Gang ${gear < 0 ? 'R' : gear || 'N'}</div><div class="p"><span>Gas</span><i style="width:${g * 0.4}px;background:var(--green)"></i><b class="mono">${g} %</b></div><div class="p"><span>Bremse</span><i style="width:${b * 0.4}px;background:var(--red)"></i><b class="mono">${b} %</b></div>`;
+    });
+    // Über dem Punkt, oben am Rand darunter. Zwei Fenster nie übereinander: sonst links und rechts der Mitte.
+    const BW = 142, BH = 92;
+    const boxes = spots.map(s => ({ x: s.x - BW / 2, y: s.y - BH - 10 >= 0 ? s.y - BH - 10 : s.y + 12 }));
+    const [p, q] = boxes;
+    if (q && Math.abs(p.x - q.x) < BW + 6 && Math.abs(p.y - q.y) < BH + 6) {
+      const mid = (spots[0].x + spots[1].x) / 2, first = spots[0].x <= spots[1].x ? p : q, y = Math.min(p.y, q.y);
+      first.x = mid - BW - 6; (first === p ? q : p).x = mid + 6; p.y = q.y = y;
+    }
+    boxes.forEach((b, i) => { spots[i].h.style.left = b.x + 'px'; spots[i].h.style.top = b.y + 'px'; });
+    document.getElementById('trz').style.display = opts.brakes ? '' : 'none';
+    const labels = [];
+    if (opts.corners) for (const k of V.corners) labels.push([posAt(V.ref, k.d), 'T' + k.n]);
+    if (opts.sectors && V.sectors) V.sectors.forEach((d, i) => d != null && labels.push([posAt(V.ref, d), 'S' + (i + 2)]));
+    document.getElementById('trlabels').innerHTML = labels.map(([p, t]) => { const [x, y] = px(p); return x > 0 && x < W && y > 0 && y < H ? `<span class="trlbl" style="left:${x + 8}px;top:${y + 6}px">${t}</span>` : ''; }).join('');
+    const loop = V.loop ? (() => { const s = []; for (let m = V.loop[0]; m <= V.loop[1]; m += 4) s.push(posAt(V.ref, m)); return path(s); })() : '';
+    document.getElementById('trloop').setAttribute('d', loop);
+    for (const l of root.querySelectorAll('.trcur-l')) { l.setAttribute('x1', dA / V.len * 1000); l.setAttribute('x2', dA / V.len * 1000); }
+    const val = (id, html) => { const e = document.getElementById(id); if (e) e.innerHTML = html; };
+    const each = (key, f) => V.runs.map((r, i) => `<span style="color:${COL[i]}">${f(A.at(r.c, key, dA))}</span>`).join(' ');
+    val('trv-v', each('v', Math.round));
+    val('trv-g', each('g', v => Math.round(v * 100)));
+    val('trv-b', each('b', v => Math.round(v * 100)));
+    if (V.dl) { const i = Math.max(0, Math.min(V.dl.length - 1, Math.round(dA / V.len * (V.dl.length - 1)))); val('trv-d', gap(V.dl[i].dt)); }
+    val('trplay', V.playing ? '❚❚' : '▶');
+  }
+
+  const timeAtDist = m => A.timeAt(V.a, m, V.len);
+  function seek(m) { V.t = timeAtDist(Math.max(0, Math.min(V.len, m))); draw(); }
+  function setLoop(from, to) { V.loop = [Math.max(0, Math.min(from, to)), Math.min(V.len, Math.max(from, to))]; V.t = timeAtDist(V.loop[0]); play(true); }
+  function zoom(f, at) {
+    const z = Math.max(1, Math.min(40, V.zoom * f));
+    if (at && V.view) { // Punkt unter dem Mauszeiger bleibt stehen
+      const wx = V.view.x0 + at[0] * V.view.scale, wy = V.view.y0 + at[1] * V.view.scale, k = V.zoom / z;
+      V.cx = wx + (V.cx - wx) * k; V.cy = wy + (V.cy - wy) * k;
+    }
+    V.zoom = z;
+    if (z === 1) { V.cx = V.box.x + V.box.w / 2; V.cy = V.box.y + V.box.h / 2; }
+    draw();
+  }
+  function play(on) {
+    if (!V) return;
+    V.playing = on; V.last = 0;
+    cancelAnimationFrame(V.raf);
+    if (on) V.raf = requestAnimationFrame(tick); else draw();
+  }
+  function tick(now) {
+    if (!V || !V.playing || !document.getElementById('trsvg')) return;
+    const dt = V.last ? (now - V.last) / 1000 : 0; V.last = now;
+    V.t += dt * opts.speed;
+    const end = V.loop ? timeAtDist(V.loop[1]) : V.a.time;
+    if (V.t >= end) V.t = V.loop ? timeAtDist(V.loop[0]) : V.a.c.t[0];
+    draw();
+    V.raf = requestAnimationFrame(tick);
+  }
+  function stop() { if (V) { V.playing = false; cancelAnimationFrame(V.raf); } V = null; }
+
+  // ---------- Bedienung ----------
+  async function click(t) {
+    const act = t.dataset.tr, id = t.dataset.id;
+    switch (act) {
+      case 'a': case 'b': {
+        const other = act === 'a' ? 'b' : 'a';
+        sel[act] = sel[act] === t.dataset.key ? null : t.dataset.key;
+        if (sel[other] === sel[act]) sel[other] = null;
+        return home();
+      }
+      case 'quick': { const q = quickPair(); if (!q) return; sel = { a: q.a.key, b: q.b && q.b.key }; return open(); }
+      case 'open': return open();
+      case 'back': stop(); view = 'home'; return home();
+      case 'keep': { const l = laps().find(x => x.id === id); await cmd('keepLap', { id, keep: !(l && l.keep) }); return; }
+      case 'share': case 'unshare': {
+        t.disabled = true;
+        const r = await cmd(act === 'share' ? 'shareLap' : 'unshareLap', { id });
+        msg = r && r.ok ? '' : (r && r.error) || 'Hat nicht geklappt';
+        team = null; loadTeam(); return home();
+      }
+      case 'del': {
+        if (delArm === id) { delArm = null; await cmd('deleteLap', { id }); return; }
+        delArm = id; setTimeout(() => { if (delArm === id) { delArm = null; if (view === 'home') home(); } }, 4000); return home();
+      }
+      case 'opt': { const k = t.dataset.k; opts[k] = !opts[k]; save(); t.classList.toggle('on', opts[k]); t.setAttribute('aria-pressed', opts[k]); if (k === 'follow' && opts[k] && V.zoom === 1) V.zoom = 6; return draw(); }
+      case 'play': return play(!V.playing);
+      case 'zin': return zoom(1.6);
+      case 'zout': return zoom(1 / 1.6);
+      case 'zfit': V.zoom = 1; return zoom(1);
+      case 'corner': {
+        const k = V.corners.find(c => c.n === Number(t.dataset.n));
+        setLoop(k.d - 120, k.d + 100);
+        const [x, y] = posAt(V.ref, k.d); V.cx = x; V.cy = y; V.zoom = Math.max(V.zoom, 5);
+        return draw();
+      }
+    }
+  }
+
+  function scrubAt(svg, e) { const r = svg.getBoundingClientRect(); return (e.clientX - r.left) / r.width * V.len; }
+  // Nächste Stelle der Vergleichslinie zu einem Kartenpunkt
+  function nearest(e) {
+    const r = document.getElementById('trsvg').getBoundingClientRect();
+    const wx = V.view.x0 + (e.clientX - r.left) * V.view.scale, wy = V.view.y0 + (e.clientY - r.top) * V.view.scale;
+    let best = 0, dist = Infinity;
+    for (let i = 0; i < V.ref.c.d.length; i++) { const p = A.point(V.ref.c.x[i], V.ref.c.z[i]), h = Math.hypot(p[0] - wx, p[1] - wy); if (h < dist) { dist = h; best = V.ref.c.d[i]; } }
+    return best;
+  }
+  function mark(m) {
+    if (V.mark == null) { V.mark = m; V.loop = null; document.getElementById('trhint').textContent = 'Start gesetzt. Rechtsklick für das Ende.'; return draw(); }
+    const from = V.mark; V.mark = null; setLoop(from, m);
+    document.getElementById('trhint').textContent = 'Schleife läuft. Klick in die Zeitleiste beendet sie.';
+  }
+
+  let drag = null;
+  function bind(el) {
+    el.addEventListener('click', e => { const t = e.target.closest('[data-tr]'); if (t && t.tagName === 'BUTTON') click(t); });
+    el.addEventListener('change', e => {
+      const t = e.target, k = t.dataset.tr;
+      if (!k) return;
+      if (k === 'record') return set('trainingRecord', t.checked);
+      if (k === 'speed') { opts.speed = Number(t.value); return save(); }
+      filt[k] = t.value; save(); home();
+    });
+    el.addEventListener('input', e => { if (e.target.id === 'trq') { filt.q = e.target.value; document.getElementById('trlist').innerHTML = list(); } });
+    el.addEventListener('wheel', e => {
+      if (view !== 'lap' || !V || !e.target.closest('#trmap')) return;
+      e.preventDefault();
+      const r = document.getElementById('trsvg').getBoundingClientRect();
+      zoom(e.deltaY < 0 ? 1.25 : 0.8, [e.clientX - r.left, e.clientY - r.top]);
+    }, { passive: false });
+    el.addEventListener('pointerdown', e => {
+      if (view !== 'lap' || !V) return;
+      const svg = e.target.closest('[data-scrub]');
+      if (svg && e.button === 0) { V.loop = null; V.mark = null; drag = { svg }; el.setPointerCapture(e.pointerId); return seek(scrubAt(svg, e)); }
+      if (e.target.closest('#trmap') && !e.target.closest('button') && e.button < 2) {
+        e.preventDefault();
+        drag = { x: e.clientX, y: e.clientY }; el.setPointerCapture(e.pointerId);
+        if (opts.follow) { opts.follow = false; const c = el.querySelector('[data-k=follow]'); if (c) c.classList.remove('on'); save(); }
+      }
+    });
+    el.addEventListener('pointermove', e => {
+      if (!drag || !V) return;
+      if (drag.svg) return seek(scrubAt(drag.svg, e));
+      V.cx -= (e.clientX - drag.x) * V.view.scale; V.cy -= (e.clientY - drag.y) * V.view.scale;
+      drag.x = e.clientX; drag.y = e.clientY; draw();
+    });
+    el.addEventListener('pointerup', () => { drag = null; });
+    el.addEventListener('contextmenu', e => {
+      if (view !== 'lap' || !V) return;
+      const svg = e.target.closest('[data-scrub]');
+      if (svg) { e.preventDefault(); return mark(scrubAt(svg, e)); }
+      if (e.target.closest('#trmap')) { e.preventDefault(); mark(nearest(e)); }
+    });
+    window.addEventListener('resize', () => { if (view === 'lap') draw(); });
+  }
+
+  // Wird bei jedem Status-Update gerufen, solange der Bereich Training offen ist.
+  function update(main, state) {
+    S = state;
+    let el = main.querySelector(':scope > #training');
+    if (!el) {
+      stop();
+      main.innerHTML = '<div id="training"></div>';
+      el = main.firstChild; root = el; view = 'home'; sig = '';
+      bind(el);
+    }
+    loadTeam();
+    if (view !== 'home') return;
+    const T = S.training || {};
+    const next = JSON.stringify([T.status, T.kind, T.track, T.vehicle, S.settings.trainingRecord, (T.laps || []).map(l => [l.id, l.shared, l.keep])]);
+    if (next !== sig) { sig = next; home(); }
+  }
+
+  window.TrainingView = { update };
+})();

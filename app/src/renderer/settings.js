@@ -1,7 +1,7 @@
 // Einstellungsfenster: Status, Training, Einstellungen (Overlay, Tastenkürzel, Fahrer-Modus, Allgemein).
 const cmd = (name, args) => window.spotter.cmd(name, args);
 let S = null;
-const ui = { section: 'status', sTab: 'overlay', check: null, conflict: null, keyErr: null, checkKey: 0, loginErr: '', busy: false, rec: null, delArm: null, tTab: 'mine', team: null, teamTrack: null, selA: null, selB: null, cache: {}, loading: {}, shareBusy: null, tErr: '' };
+const ui = { section: 'status', sTab: 'overlay', check: null, conflict: null, keyErr: null, checkKey: 0, loginErr: '', busy: false, rec: null };
 const $nav = document.getElementById('nav');
 const $main = document.getElementById('main');
 
@@ -37,8 +37,9 @@ function render() {
     ${S.user ? `<div class="me"><div class="avatar">${esc((S.user.name || S.user.email || '?')[0].toUpperCase())}</div><div style="min-width:0"><div style="font-size:13px;font-weight:600" class="ell">${esc(S.user.name || S.user.email)}</div><div style="font-size:12px;color:var(--muted)">${S.team ? esc(S.team.name || '') : 'angemeldet'}</div></div></div>` : ''}`;
   if (!S.user) { $main.innerHTML = renderLogin(); return; }
   // Die Prüfliste bleibt beim Neuzeichnen bestehen, damit ihre Animation nicht neu startet.
+  if (ui.section === 'training') return TrainingView.update($main, S);
   const panel = $main.querySelector('.checkpanel');
-  $main.innerHTML = `<div class="stack">${{ status: renderStatus, training: renderTraining, settings: renderSettings }[ui.section]()}</div>`;
+  $main.innerHTML = `<div class="stack">${{ status: renderStatus, settings: renderSettings }[ui.section]()}</div>`;
   const slot = $main.querySelector('.checkpanel');
   if (panel && slot && panel.dataset.k === slot.dataset.k) slot.replaceWith(panel);
 }
@@ -162,177 +163,6 @@ function renderDriver() {
     <div class="card"><div class="set"><div><div class="t">Fahrerdaten aufzeichnen</div></div><label class="switch"><input type="checkbox" data-key="useRest" ${S.settings.useRest !== false ? 'checked' : ''}></label></div></div>`;
 }
 
-// ---------- Training ----------
-function lapTime(t) { if (!(t > 0)) return '–'; const m = Math.floor(t / 60), r = t - m * 60; return m + ':' + r.toFixed(3).padStart(6, '0').replace('.', ','); }
-function secT(t) { return t > 0 ? t.toFixed(3).replace('.', ',') : '–'; }
-function renderTraining() {
-  const T = S.training || { laps: [], check: [] };
-  const st = T.status;
-  const chips = {
-    rec: ['var(--green)', 'rgba(34,197,94,.12)', 'zeichnet auf', true],
-    pause: ['var(--muted)', 'var(--panel2)', 'pausiert', false],
-    wait: ['var(--amber)', 'rgba(255,176,32,.12)', 'wartet auf LMU', false],
-  };
-  const kindName = { training: 'Training', quali: 'Quali', race: 'Rennen' };
-  const c = chips[st] || ['var(--muted)', 'var(--panel2)', T.kind === 'training' ? 'nicht im Auto' : T.kind ? kindName[T.kind] + ' · keine Aufnahme' : 'kein Training', false];
-  const chip = `<span class="livechip" style="color:${c[0]};background:${c[1]}"><span class="dot ${c[3] ? 'pulse' : ''}" style="width:8px;height:8px;background:${c[0]}"></span>${c[2]}</span>`;
-  const L = T.live;
-  const bar = (label, pct, color, val) => `<div style="display:grid;grid-template-columns:70px minmax(0,1fr) 52px;gap:12px;align-items:center"><span class="lbl">${label}</span><div style="height:8px;border-radius:4px;background:var(--panel2)"><div style="height:8px;border-radius:4px;background:${color};width:${Math.max(0, Math.min(100, pct))}%"></div></div><span class="mono" style="text-align:right">${val}</span></div>`;
-  const steerBar = s => `<div style="display:grid;grid-template-columns:70px minmax(0,1fr) 52px;gap:12px;align-items:center"><span class="lbl">Lenkung</span><div style="position:relative;height:8px;border-radius:4px;background:var(--panel2)"><div style="position:absolute;top:0;height:8px;border-radius:4px;background:var(--blue);left:${50 + Math.min(0, s) * 50}%;width:${Math.abs(s) * 50}%"></div></div><span class="mono" style="text-align:right">${Math.round(s * 100)}%</span></div>`;
-  const where = T.track ? T.laps.filter(l => l.track === T.track && (!T.vehicle || l.vehicle === T.vehicle)) : T.laps;
-  const laps = [...where].sort((a, b) => (b.valid - a.valid) || (a.time - b.time));
-  const best = laps.find(l => l.valid);
-  const tankChip = l => `<span class="mono" style="font-size:11px;font-weight:700;border-radius:6px;padding:3px 8px;${l.tank === 'Quali' ? 'color:#93B4E8;background:rgba(110,159,219,.16)' : l.tank === 'Voll' ? 'color:#F2B866;background:rgba(255,176,32,.14)' : 'color:var(--text);background:var(--panel2)'}">${l.tank} · ${l.tankPct} %</span>`;
-  const cols = '40px 88px 60px 60px 60px 44px 108px minmax(0,1fr) 176px';
-  const head = `<div style="display:flex;align-items:center;gap:14px"><h1>Training</h1>${chip}<div style="flex:1"></div>
-      <div class="seg" role="tablist" style="display:flex;gap:12px">${[['mine', 'Meine Runden'], ['team', 'Team-Runden']].map(([k, l]) => `<button type="button" role="tab" class="btn ${ui.tTab === k ? 'primary' : ''}" aria-selected="${ui.tTab === k}" data-act="ttab" data-id="${k}">${l}</button>`).join('')}</div></div>`;
-  if (ui.tTab === 'team') return head + renderTeamLaps(T);
-  return head + `
-    <div class="card" style="display:flex;align-items:center;gap:32px">
-      <div><div class="lbl">Strecke</div><div style="font-size:15px;font-weight:600;margin-top:6px">${esc(T.track || '–')}</div></div>
-      <div><div class="lbl">Fahrzeug</div><div style="font-size:15px;font-weight:600;margin-top:6px">${esc(T.vehicle || '–')}</div></div>
-      <div><div class="lbl">Sitzung</div><div style="font-size:15px;font-weight:600;margin-top:6px">${esc(kindName[T.kind] || '–')}</div></div>
-      <div style="flex:1"></div>
-      <label class="switch"><input type="checkbox" data-key="trainingRecord" ${S.settings.trainingRecord !== false ? 'checked' : ''}>Im Training automatisch aufzeichnen</label>
-    </div>
-      <div class="card" style="display:flex;flex-direction:column;gap:14px">
-        <div style="display:flex;align-items:baseline;gap:14px"><span class="lbl" style="flex:1">${L ? 'Lap ' + L.lap : 'Live'}</span><span class="mono" style="font-size:12px;color:${T.check.length && T.check.every(x => x.ok) ? 'var(--green)' : 'var(--muted)'}" title="${esc(T.check.filter(x => !x.ok).map(x => x.label).join(', '))}">${T.check.filter(x => x.ok).length} von ${T.check.length} Werten erfasst</span><span class="mono" style="color:var(--muted)">${T.rate ? T.rate + ' Werte/s' : ''}</span></div>
-        <div style="display:flex;align-items:baseline;flex-wrap:wrap;gap:6px 14px">
-          <span class="mono" style="font-size:28px;font-weight:700">${L ? lapTime(L.lapTime) : '–:––,–––'}</span>
-          ${L && L.best ? `<span class="mono" style="color:var(--violet)">${lapTime(L.best)}</span>` : ''}
-          <div style="flex:1"></div>
-          <span style="display:flex;align-items:baseline;gap:6px;white-space:nowrap"><span class="mono" style="font-size:20px;font-weight:700">${L ? L.speed : '–'}</span><span class="lbl">km/h</span>
-          <span class="mono" style="font-size:20px;font-weight:700;margin-left:8px">${L ? (L.gear < 0 ? 'R' : L.gear === 0 ? 'N' : L.gear) : '–'}</span><span class="lbl">Gang</span></span>
-        </div>
-        ${bar('Gas', L ? L.gas : 0, 'var(--green)', L ? L.gas + '%' : '–')}
-        ${bar('Bremse', L ? L.brake : 0, 'var(--red)', L ? L.brake + '%' : '–')}
-        ${steerBar(L ? L.steer : 0)}
-      </div>
-    <div class="card" style="padding:0;overflow:hidden">
-      <div role="row" style="display:grid;grid-template-columns:${cols};gap:10px;align-items:center;min-height:38px;padding:0 16px;background:var(--panel2)">${['Lap', 'Zeit', 'S1', 'S2', 'S3', 'Top', 'Tank', 'Gültig'].map(h => `<span role="columnheader" class="lbl">${h}</span>`).join('')}<span></span></div>
-      ${laps.length ? laps.map(l => `<div role="row" style="display:grid;grid-template-columns:${cols};gap:10px;align-items:center;min-height:48px;padding:0 16px;border-top:1px solid var(--line);font-size:13px">
-        <span class="mono">${l.lap}</span><span class="mono" style="font-weight:700;color:${l === best ? 'var(--violet)' : l.valid ? 'var(--text)' : 'var(--muted)'}">${lapTime(l.time)}</span>
-        <span class="mono">${secT(l.s1)}</span><span class="mono">${secT(l.s2)}</span><span class="mono">${secT(l.s3)}</span><span class="mono">${l.top}</span>
-        <span>${tankChip(l)}</span><span style="color:${l.valid ? 'var(--green)' : 'var(--amber)'}">${l.valid ? 'ja' : esc(l.reason || 'nein')}</span>
-        <span style="display:flex;justify-content:flex-end;gap:8px">${l.valid ? `<button type="button" class="btn ${l.shared ? '' : 'primary'}" data-act="${l.shared ? 'unshare' : 'share'}" data-id="${esc(l.id)}" ${ui.shareBusy === l.id ? 'disabled' : ''} style="min-height:36px;padding:0 14px;${l.shared ? 'color:var(--green)' : ''}">${ui.shareBusy === l.id ? '…' : l.shared ? 'Geteilt' : 'Teilen'}</button>` : ''}<button type="button" class="btn ${ui.delArm === l.id ? 'danger' : ''}" data-act="dellap" data-id="${esc(l.id)}" aria-label="Lap ${l.lap} löschen" style="min-height:36px;padding:0 12px">${ui.delArm === l.id ? 'Löschen?' : '<svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/></svg>'}</button></span>
-      </div>`).join('') : `<div style="min-height:56px;display:flex;align-items:center;padding:0 16px;color:var(--muted);border-top:1px solid var(--line)">–</div>`}
-    </div>`;
-}
-
-// ---------- Training: Team-Runden ----------
-function teamList(T) {
-  const track = ui.teamTrack;
-  const mine = (T.laps || []).filter(l => l.valid && l.track === track).sort((a, b) => a.time - b.time)[0];
-  const list = (ui.team || []).map(l => ({ key: 'T:' + l.file_path, path: l.file_path, name: l.driver_name || '–', time: Number(l.lap_time), tank: l.tank, tankPct: l.tank_pct, vehicle: l.vehicle, s1: l.s1, s2: l.s2, s3: l.s3, own: S.user && l.user_id === S.user.id }));
-  if (mine && !list.some(x => x.own && x.path.endsWith('/' + mine.id + '.json.gz'))) list.push({ key: 'L:' + mine.id, local: mine.id, name: (S.user && S.user.name) || 'Ich', time: mine.time, tank: mine.tank, tankPct: mine.tankPct, vehicle: mine.vehicle, s1: mine.s1, s2: mine.s2, s3: mine.s3, own: true, unshared: true });
-  return list.sort((a, b) => a.time - b.time);
-}
-function ensureTeam(T) {
-  const tracks = [...new Set([T.track, ...(T.laps || []).map(l => l.track)].filter(Boolean))];
-  if (!ui.teamTrack) ui.teamTrack = tracks[0] || null;
-  if (ui.team === null && !ui.loading.team) {
-    ui.loading.team = true;
-    cmd('teamLaps', { track: ui.teamTrack }).then(r => { ui.team = (r && r.laps) || []; ui.loading.team = false; render(); });
-  }
-  return tracks;
-}
-function ensureLap(x) {
-  if (!x || ui.cache[x.key] || ui.loading[x.key]) return;
-  ui.loading[x.key] = true;
-  cmd('lapData', x.local ? { local: x.local } : { path: x.path }).then(r => { ui.loading[x.key] = false; if (r && r.ok) { ui.cache[x.key] = r.channels; render(); } else { ui.tErr = 'Lap konnte nicht geladen werden'; render(); } });
-}
-const spdColor = (v, lo, hi) => { const f = Math.max(0, Math.min(1, (v - lo) / Math.max(1, hi - lo))); const h = f * 120; return `hsl(${h},75%,52%)`; };
-function interpAt(c, key, d) {
-  const D = c.d; let lo = 0, hi = D.length - 1;
-  if (d <= D[0]) return c[key][0]; if (d >= D[hi]) return c[key][hi];
-  while (hi - lo > 1) { const m = (lo + hi) >> 1; if (D[m] < d) lo = m; else hi = m; }
-  const f = (d - D[lo]) / ((D[hi] - D[lo]) || 1); return c[key][lo] + (c[key][hi] - c[key][lo]) * f;
-}
-function renderTeamLaps(T) {
-  const tracks = ensureTeam(T);
-  const list = teamList(T);
-  if (!ui.selA || !list.some(x => x.key === ui.selA)) ui.selA = (list.find(x => x.own) || list[0] || {}).key || null;
-  if (ui.selB && !list.some(x => x.key === ui.selB)) ui.selB = null;
-  const A = list.find(x => x.key === ui.selA), B = list.find(x => x.key === ui.selB);
-  ensureLap(A); ensureLap(B);
-  const best = list[0];
-  const rows = list.length ? list.map(x => {
-    const role = x.key === ui.selA ? 'A' : x.key === ui.selB ? 'B' : '';
-    return `<button type="button" class="tl-item" data-act="pickb" data-id="${esc(x.key)}" aria-pressed="${!!role}" style="display:grid;grid-template-columns:24px minmax(0,1fr) auto;gap:10px;align-items:center;width:100%;min-height:52px;padding:6px 12px;border-radius:10px;border:1px solid ${role === 'A' ? 'var(--green)' : role === 'B' ? 'var(--violet)' : 'var(--line)'};background:var(--panel2);text-align:left;color:var(--text)">
-      <span class="mono" style="font-weight:700;color:${role === 'A' ? 'var(--green)' : 'var(--violet)'}">${role}</span>
-      <span style="min-width:0"><span class="ell" style="display:block;font-weight:600">${esc(x.name)}${x.unshared ? ' <span style="color:var(--muted);font-weight:400">· lokal</span>' : ''}</span><span class="ell" style="display:block;font-size:11px;color:var(--muted)">${esc(x.vehicle || '')} · ${esc(x.tank || '')} ${x.tankPct != null ? x.tankPct + ' %' : ''}</span></span>
-      <span class="mono" style="font-weight:700;color:${x === best ? 'var(--violet)' : 'var(--text)'}">${lapTime(x.time)}</span></button>`;
-  }).join('') : `<div style="color:var(--muted);padding:12px">–</div>`;
-  const ca = A && ui.cache[A.key], cb = B && ui.cache[B.key];
-  const W = 640, H = 300, TW = 640, TH = 88;
-  let map = '', traces = '', info = '';
-  if (ca) {
-    const pts = [ca, cb].filter(Boolean);
-    const xs = pts.flatMap(c => c.x), zs = pts.flatMap(c => c.z);
-    const x0 = Math.min(...xs), x1 = Math.max(...xs), z0 = Math.min(...zs), z1 = Math.max(...zs);
-    const sc = Math.min((W - 30) / ((x1 - x0) || 1), (H - 30) / ((z1 - z0) || 1));
-    const ox = (W - (x1 - x0) * sc) / 2, oz = (H - (z1 - z0) * sc) / 2;
-    const P = (c, i) => [(c.x[i] - x0) * sc + ox, (c.z[i] - z0) * sc + oz];
-    const vlo = Math.min(...ca.v), vhi = Math.max(...ca.v);
-    const segs = []; const n = ca.x.length, step = Math.max(1, Math.floor(n / 220));
-    for (let i = 0; i + step < n; i += step) { const [a1, a2] = P(ca, i), [b1, b2] = P(ca, i + step); segs.push(`<line x1="${a1.toFixed(1)}" y1="${a2.toFixed(1)}" x2="${b1.toFixed(1)}" y2="${b2.toFixed(1)}" stroke="${spdColor(ca.v[i], vlo, vhi)}"/>`); }
-    const line = c => c.x.map((_, i) => P(c, i).map(v => v.toFixed(1)).join(',')).join(' ');
-    map = `<svg id="tmap" viewBox="0 0 ${W} ${H}" width="100%" height="${H}" role="img" aria-label="Streckenkarte mit Racelinie">
-      <polyline points="${line(ca)}" fill="none" stroke="#3a3f48" stroke-width="14" stroke-linejoin="round" stroke-linecap="round"/>
-      <g stroke-width="3.5" stroke-linecap="round">${segs.join('')}</g>
-      ${cb ? `<polyline points="${line(cb)}" fill="none" stroke="var(--violet)" stroke-width="2" stroke-dasharray="5 4"/>` : ''}
-      <circle id="mA" r="7" fill="var(--green)" stroke="#111" stroke-width="2" cx="${P(ca, 0)[0]}" cy="${P(ca, 0)[1]}"/>
-      ${cb ? `<circle id="mB" r="6" fill="var(--violet)" stroke="#111" stroke-width="2" cx="${P(cb, 0)[0]}" cy="${P(cb, 0)[1]}"/>` : ''}</svg>`;
-    ui.geo = { P, ca, cb };
-    const dMax = ca.d[ca.d.length - 1] || 1;
-    const X = d => (d / dMax * TW).toFixed(1);
-    const path = (c, key, lo, hi, h) => c.d.map((d, i) => `${i ? 'L' : 'M'}${X(d)},${(h - (c[key][i] - lo) / ((hi - lo) || 1) * (h - 6) - 3).toFixed(1)}`).join('');
-    const vmax = Math.max(vhi, cb ? Math.max(...cb.v) : 0);
-    const tr = (label, inner, h = TH) => `<div style="display:grid;grid-template-columns:64px minmax(0,1fr);gap:12px;align-items:center"><span class="lbl">${label}</span><svg viewBox="0 0 ${TW} ${h}" preserveAspectRatio="none" width="100%" height="${h}" data-trace="1" style="background:var(--panel2);border-radius:8px;cursor:crosshair">${inner}<line class="cur" x1="0" x2="0" y1="0" y2="${h}" stroke="#fff" stroke-opacity=".5"/></svg></div>`;
-    let delta = '';
-    if (cb) {
-      const ds = ca.d.map((d, i) => interpAt(cb, 't', d) - ca.t[i]);
-      const m = Math.max(0.2, ...ds.map(Math.abs));
-      delta = tr('Δ Zeit', `<line x1="0" x2="${TW}" y1="36" y2="36" stroke="#555"/><path d="${ca.d.map((d, i) => `${i ? 'L' : 'M'}${X(d)},${(36 - ds[i] / m * 32).toFixed(1)}`).join('')}" fill="none" stroke="var(--amber)" stroke-width="1.6"/>`, 72);
-      ui.geo.ds = ds;
-    }
-    traces = tr('Speed', `<path d="${path(ca, 'v', 0, vmax, TH)}" fill="none" stroke="var(--green)" stroke-width="1.6"/>${cb ? `<path d="${path(cb, 'v', 0, vmax, TH)}" fill="none" stroke="var(--violet)" stroke-width="1.4" stroke-dasharray="4 3"/>` : ''}`)
-      + tr('Gas', `<path d="${path(ca, 'g', 0, 1, 64)}" fill="none" stroke="var(--green)" stroke-width="1.5"/>${cb ? `<path d="${path(cb, 'g', 0, 1, 64)}" fill="none" stroke="var(--green)" stroke-opacity=".6" stroke-width="1.2" stroke-dasharray="4 3"/>` : ''}`, 64)
-      + tr('Bremse', `<path d="${path(ca, 'b', 0, 1, 64)}" fill="none" stroke="var(--red)" stroke-width="1.5"/>${cb ? `<path d="${path(cb, 'b', 0, 1, 64)}" fill="none" stroke="var(--red)" stroke-opacity=".6" stroke-width="1.2" stroke-dasharray="4 3"/>` : ''}`, 64)
-      + delta;
-    info = `<div id="tinfo" class="mono" style="display:flex;gap:18px;font-size:12px;color:var(--muted);min-height:18px"></div>`;
-  }
-  return `<div style="display:grid;grid-template-columns:300px minmax(0,1fr);gap:18px;min-height:0">
-    <div class="card" style="display:flex;flex-direction:column;gap:12px;min-height:0">
-      <select data-act-change="ttrack" aria-label="Strecke" style="min-height:40px">${tracks.length ? tracks.map(t => `<option ${t === ui.teamTrack ? 'selected' : ''}>${esc(t)}</option>`).join('') : '<option>–</option>'}</select>
-      <div style="display:flex;gap:12px"><button type="button" class="btn" data-act="tswap" style="flex:1" ${A && B ? '' : 'disabled'}>A ⇅ B</button><button type="button" class="btn" data-act="treload" style="flex:1">Neu laden</button></div>
-      <div class="hidescroll" style="display:flex;flex-direction:column;gap:8px;overflow:auto;max-height:600px">${rows}</div>
-    </div>
-    <div style="display:flex;flex-direction:column;gap:18px;min-width:0">
-      <div class="card" style="display:flex;flex-direction:column;gap:10px">
-        <div style="display:flex;gap:18px;align-items:baseline"><span class="lbl" style="flex:1">Racelinie</span>${A ? `<span class="mono" style="color:var(--green)">A ${esc(A.name)} ${lapTime(A.time)}</span>` : ''}${B ? `<span class="mono" style="color:var(--violet)">B ${esc(B.name)} ${lapTime(B.time)} (${B.time - A.time >= 0 ? '+' : ''}${(B.time - A.time).toFixed(3).replace('.', ',')})</span>` : ''}</div>
-        ${ca ? map : `<div style="height:${H}px;display:flex;align-items:center;justify-content:center;color:var(--muted)">${ui.tErr ? esc(ui.tErr) : A ? '…' : '–'}</div>`}
-      </div>
-      <div class="card" style="display:flex;flex-direction:column;gap:10px">${info}${traces}</div>
-    </div></div>`;
-}
-document.addEventListener('mousemove', e => {
-  const svg = e.target.closest && e.target.closest('svg[data-trace]');
-  const g = ui.geo; if (!svg || !g || !g.ca) return;
-  const r = svg.getBoundingClientRect(), f = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width));
-  const ca = g.ca, d = f * ca.d[ca.d.length - 1];
-  let i = 0; while (i < ca.d.length - 1 && ca.d[i] < d) i++;
-  const [ax, ay] = g.P(ca, i); const mA = document.getElementById('mA'); if (mA) { mA.setAttribute('cx', ax); mA.setAttribute('cy', ay); }
-  let txt = `${Math.round(d)} m · A ${Math.round(ca.v[i])} km/h G${ca.n[i]}`;
-  if (g.cb) {
-    let j = 0; while (j < g.cb.d.length - 1 && g.cb.d[j] < d) j++;
-    const [bx, by] = g.P(g.cb, j); const mB = document.getElementById('mB'); if (mB) { mB.setAttribute('cx', bx); mB.setAttribute('cy', by); }
-    txt += ` · B ${Math.round(g.cb.v[j])} km/h G${g.cb.n[j]} · Δ ${(g.ds[i] >= 0 ? '+' : '') + g.ds[i].toFixed(2).replace('.', ',')} s`;
-  }
-  document.querySelectorAll('svg[data-trace] .cur').forEach(l => { const w = Number(l.ownerSVGElement.viewBox.baseVal.width); l.setAttribute('x1', f * w); l.setAttribute('x2', f * w); });
-  const ti = document.getElementById('tinfo'); if (ti) ti.textContent = txt;
-});
-
 // ---------- Tastenkürzel ----------
 const KEY_LABEL = { toggle: 'Overlay ein / aus', mouse: 'Maus ans Overlay', tab1: 'Reiter Jetzt', tab2: 'Reiter Box', tab3: 'Reiter Stintplan', tab4: 'Reiter Vorfälle', tab5: 'Reiter Toolbox', incident: 'Neuer Vorfall', driverChange: 'Fahrerwechsel' };
 const KEY_GROUPS = [['Overlay', ['toggle', 'mouse']], ['Reiter', ['tab1', 'tab2', 'tab3', 'tab4', 'tab5']], ['Aktionen', ['incident', 'driverChange']]];
@@ -402,20 +232,6 @@ document.addEventListener('click', async e => {
     case 'check': ui.check = await cmd('checks'); ui.checkKey++; render(); break;
     case 'closecheck': ui.check = null; render(); break;
     case 'resetpos': cmd('resetPos'); break;
-    case 'ttab': ui.tTab = t.dataset.id; if (ui.tTab === 'team') ui.team = null; render(); break;
-    case 'pickb': if (t.dataset.id !== ui.selA) { ui.selB = ui.selB === t.dataset.id ? null : t.dataset.id; render(); } break;
-    case 'tswap': [ui.selA, ui.selB] = [ui.selB, ui.selA]; render(); break;
-    case 'treload': ui.team = null; ui.tErr = ''; render(); break;
-    case 'share': case 'unshare': {
-      ui.shareBusy = t.dataset.id; render();
-      const r = await cmd(t.dataset.act === 'share' ? 'shareLap' : 'unshareLap', { id: t.dataset.id });
-      ui.shareBusy = null; ui.team = ui.tTab === 'team' ? null : ui.team;
-      if (r && !r.ok) alert(r.error || 'Fehler'); render(); break;
-    }
-    case 'dellap':
-      if (ui.delArm === t.dataset.id) { ui.delArm = null; await cmd('deleteLap', { id: t.dataset.id }); }
-      else { ui.delArm = t.dataset.id; setTimeout(() => { if (ui.delArm === t.dataset.id) { ui.delArm = null; render(); } }, 4000); }
-      render(); break;
     case 'rejectcar': cmd('rejectCar'); break;
     case 'keyreset': ui.conflict = null; ui.keyErr = null; setKey(t.dataset.id, KEY_DEFAULT[t.dataset.id]); break;
     case 'keyclear': ui.conflict = null; ui.keyErr = null; setKey(t.dataset.id, ''); break;
@@ -436,7 +252,6 @@ document.addEventListener('change', e => {
   const t = e.target;
   if (t.dataset.act === 'race') { cmd('selectRace', { teamId: t.value || null }); return; }
   if (t.dataset.act === 'overlayon') { cmd('setOverlayOn', { on: t.checked }); return; }
-  if (t.dataset.actChange === 'ttrack') { ui.teamTrack = t.value; ui.team = null; ui.selA = ui.selB = null; t.blur(); render(); return; }
   if (t.dataset.block) { set('blocks', { ...S.settings.blocks, [t.dataset.block]: t.checked }); return; }
   const k = t.dataset.key;
   if (!k) return;

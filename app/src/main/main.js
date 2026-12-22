@@ -273,7 +273,7 @@ const commands = {
     return res;
   },
   teamLaps: async ({ track }) => ({ ok: true, laps: await sync.teamLaps(track) }),
-  // Kanäle für Karte und Kurven, auf ~20 Werte/s ausgedünnt.
+  // Kanäle für Karte und Kurven, auf ~50 Werte/s ausgedünnt.
   lapData: async ({ local, path: filePath }) => {
     let gz;
     if (local) { const r = engine.training.read(local); if (!r) return { ok: false }; gz = r.gz; }
@@ -284,10 +284,10 @@ const commands = {
     try { j = JSON.parse(require('zlib').gunzipSync(gz, { maxOutputLength: 64 * 1024 * 1024 })); }
     catch (e) { console.error('lapData:', e.message); return { ok: false }; }
     if (!j || !j.channels || !Array.isArray(j.channels.t)) return { ok: false };
-    const c = j.channels, step = Math.max(1, Math.round(c.t.length / ((j.time || 100) * 20)));
+    const c = j.channels, step = Math.max(1, Math.round(c.t.length / ((j.time || 100) * 50)));
     const out = {};
     for (const k of ['t', 'd', 'x', 'z', 'v', 'g', 'b', 's', 'n']) out[k] = (c[k] || []).filter((_, i) => i % step === 0);
-    return { ok: true, time: j.time, channels: out };
+    return { ok: true, time: j.time, trackLen: j.trackLen || null, channels: out };
   },
   keepLap: async ({ id, keep }) => { const ok = engine.training.setKeep(id, keep); send(engine.state()); return { ok }; },
   keepSession: async ({ session, keep }) => { const ok = engine.training.keepSession(session, keep); send(engine.state()); return { ok }; },

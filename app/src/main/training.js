@@ -296,7 +296,7 @@ class Training {
     const ve = t.mVirtualEnergy > 0 ? t.mVirtualEnergy * 100 : null;
     const fuel = t.mFuelCapacity > 0 ? t.mFuel / t.mFuelCapacity * 100 : null;
     return {
-      n, startedAt: Date.now(), sessionNo: info.mSession, et: info.mCurrentET ?? 0, newSession: this.takeNewSession(), setup: this.setup || null, lastET: null, top: 0, invalid: false, pit: !!(car.mInPits || car.mInGarageStall), outLap: !!(car.mInPits || car.mInGarageStall),
+      n, startedAt: Date.now(), sessionNo: info.mSession, et: info.mCurrentET ?? 0, newSession: this.takeNewSession(), setup: this.setup || null, svm: this.svm || null, lastET: null, top: 0, invalid: false, pit: !!(car.mInPits || car.mInGarageStall), outLap: !!(car.mInPits || car.mInGarageStall),
       tankPct: Math.round(fuel ?? ve ?? 0), tankKind: fuel != null ? 'fuel' : 've', // Sprit ist das Gewicht, VE nicht
       samples: { t: [], d: [], x: [], z: [], v: [], g: [], b: [], s: [], n: [], r: [], ...empty(keys(FAST, WHEEL_FAST)) },
       slow: { t: [], dent: [], ...empty(keys(SLOW, WHEEL_SLOW)) },
@@ -328,7 +328,7 @@ class Training {
     try {
       fs.mkdirSync(this.dir, { recursive: true });
       const channels = { ...lap.samples, d: fineDist(lap.samples, lap.score) };
-      fs.writeFileSync(path.join(this.dir, meta.file), zlib.gzipSync(JSON.stringify({ ...meta, channels, slow: lap.slow, score: lap.score, setup: lap.setup })));
+      fs.writeFileSync(path.join(this.dir, meta.file), zlib.gzipSync(JSON.stringify({ ...meta, channels, slow: lap.slow, score: lap.score, setup: lap.setup, svm: lap.svm && { text: lap.svm.text, folder: lap.svm.folder } })));
       this.laps.push(meta); this.saveIndex();
       this.log('training lap', meta.track, meta.lap, meta.time, meta.samples + ' Werte');
       this.onLap?.(meta, channels);

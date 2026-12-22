@@ -1,4 +1,4 @@
-const { app, BrowserWindow, Tray, Menu, ipcMain, globalShortcut, screen, safeStorage, nativeImage, shell } = require('electron');
+const { app, BrowserWindow, Tray, Menu, ipcMain, globalShortcut, screen, safeStorage, nativeImage, shell, dialog } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const { Sync } = require('./sync');
@@ -7,6 +7,7 @@ const { CoachLive } = require('./coachlive');
 const trackdata = require('./trackdata');
 const lapview = require('./lapview');
 const trackmap = require('./trackmap');
+const svm = require('./svm');
 const fg = require('./foreground');
 
 if (!app.requestSingleInstanceLock()) { app.quit(); process.exit(0); }
@@ -279,6 +280,12 @@ function createTray() {
   tray.on('click', createSettings);
 }
 
+// Runde von diesem PC oder vom Team, aufbereitet. null = nicht lesbar.
+async function readLap({ local, path: filePath }) {
+  const gz = local ? engine.training.read(local)?.gz : await sync.fetchLap(String(filePath));
+  try { return gz ? lapview.view(gz) : null; } catch (e) { log('lapData', e.message); return null; }
+}
+
 const turnRows = () => (turnData ??= trackdata.create(path.join(DATA, 'turns.json'), sync))();
 
 // ---- Befehle aus den Fenstern ----
@@ -328,13 +335,15 @@ const commands = {
     return res;
   },
   teamLaps: async ({ track }) => { const laps = await sync.teamLaps(track); return { ok: !!laps, laps: laps || [] }; },
-  lapData: async ({ local, path: filePath }) => {
-    let gz;
-    if (local) { const r = engine.training.read(local); if (!r) return { ok: false }; gz = r.gz; }
-    else gz = await sync.fetchLap(String(filePath));
-    if (!gz) return { ok: false };
-    try { const v = lapview.view(gz); return v ? { ok: true, ...v } : { ok: false }; }
-    catch (e) { log('lapData', e.message); return { ok: false }; }
+  lapData: async a => { const v = await readLap(a); return v ? { ok: true, ...v, svm: !!v.svm } : { ok: false }; },
+  // Setup-Datei einer Runde speichern. Vorschlag: der Ordner dieser Strecke in LMU, sonst „Downloads“.
+  saveSetup: async ({ local, path: filePath, name }) => {
+    const v = await readLap({ local, path: filePath });
+    if (!v?.svm) return { ok: false };
+    const root = settings.get('lmuSetups'), dir = root && path.join(root, path.basename(v.svm.folder || '.'));
+    const r = await dialog.showSaveDialog(settingsWin, { title: 'Setup speichern', defaultPath: path.join(dir && fs.existsSync(dir) ? dir : app.getPath('downloads'), svm.fileName(name)), filters: [{ name: 'LMU-Setup', extensions: ['svm'] }] });
+    if (r.canceled || !r.filePath) return { ok: true, canceled: true };
+    try { fs.writeFileSync(r.filePath, v.svm.text, 'latin1'); return { ok: true }; } catch (e) { log('saveSetup', e.message); return { ok: false }; }
   },
   // Kurvennummern: lokal gespeichert, aus der Datenbank nur Neues (trackdata.js).
   turns: async () => ({ ok: true, rows: await turnRows() }),

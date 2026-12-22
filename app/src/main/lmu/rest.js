@@ -1,16 +1,40 @@
 // Lokale LMU-Seite auf diesem PC. Nur lesend, nur die Adressen in ALLOWED (alle aus LMUs Swagger),
 // Wertung/Sitzung alle 5 s, Wettervorhersage alle 30 s.
 // Keine Verbindung zu LMU-Servern, kein Login, kein Token.
+const fs = require('fs');
+const path = require('path');
+const svm = require('../svm');
 const BASE = 'http://127.0.0.1:6397';
-const ALLOWED = new Set(['/rest/watch/sessionInfo', '/rest/watch/standings', '/rest/sessions/weather', '/rest/garage/getPlayerGarageData']);
+const ALLOWED = new Set(['/rest/watch/sessionInfo', '/rest/watch/standings', '/rest/sessions/weather', '/rest/garage/getPlayerGarageData', '/rest/garage/summary']);
 
-// Aktuelle Setup-Werte aus der Garage, so wie LMU sie anzeigt: { Schlüssel: Text }. null = nicht abrufbar.
+// Setup-Datei zu den Garage-Werten: { text, folder, root }. null = Werkssetup, Datei weg oder nicht lesbar.
+// Nur bei geänderten Werten neu, sonst der letzte Stand.
+let last = { sig: null, file: null };
+async function setupFile(data) {
+  const sig = JSON.stringify(Object.entries(data).map(([k, v]) => [k, v?.value]));
+  if (sig === last.sig) return last.file;
+  const s = await get('/rest/garage/summary');
+  if (!s) return null;
+  let file = null;
+  try {
+    const root = path.join(String(s.car?.vehFile || '').split(/[\\/]Installed[\\/]/i)[0], 'UserData', 'player', 'Settings');
+    const full = path.resolve(root, String(s.activeSetup || '') + '.svm');
+    if (path.isAbsolute(root) && full.startsWith(root + path.sep) && fs.statSync(full).size <= svm.MAX) {
+      const text = svm.apply(fs.readFileSync(full, 'latin1'), data);
+      if (svm.valid(text)) file = { text, folder: String(s.currentTrackFolder || ''), root };
+    }
+  } catch {}
+  last = { sig, file };
+  return file;
+}
+
+// Aktuelles Setup aus der Garage: { values: { Schlüssel: Text wie in LMU }, file }. null = nicht abrufbar.
 async function setup() {
   const data = await get('/rest/garage/getPlayerGarageData');
   if (!data) return null;
   const out = {};
   for (const [k, v] of Object.entries(data)) if (v?.available && typeof v.stringValue === 'string' && !/^(N\/A|Non-adjustable|Fixed|Available)$/.test(v.stringValue)) out[k] = v.stringValue.trim();
-  return Object.keys(out).length ? out : null;
+  return Object.keys(out).length ? { values: out, file: await setupFile(data) } : null;
 }
 
 async function get(path) {

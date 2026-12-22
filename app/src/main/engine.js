@@ -75,8 +75,8 @@ class Engine {
       this.restAt = now;
       rest.poll().then(r => { this.rest = r; this.restOk = r.ok; }).catch(() => { this.restOk = false; });
       // Setup nur beim Aufzeichnen im Training; es gehört zur nächsten Runde.
-      if (this.training.status) rest.setup().then(x => { if (x) this.training.setup = x; }).catch(() => {});
-      else this.training.setup = null;
+      if (this.training.status) rest.setup().then(x => { if (x) { this.training.setup = x.values; this.training.svm = x.file; if (x.file && this.settings.get('lmuSetups') !== x.file.root) this.settings.set('lmuSetups', x.file.root); } }).catch(() => {});
+      else this.training.setup = this.training.svm = null;
     }
     if (now - this.fcAt > FORECAST_MS && this.settings.get('useRest') !== false) {
       this.fcAt = now;

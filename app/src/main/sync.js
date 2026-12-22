@@ -498,7 +498,7 @@ class Sync {
     if (!withSetup) {
       try {
         const j = JSON.parse(zlib.gunzipSync(gz));
-        if (j.setup) { delete j.setup; j.hasSetup = false; gz = zlib.gzipSync(JSON.stringify(j)); }
+        if (j.setup || j.svm) { delete j.setup; delete j.svm; j.hasSetup = false; gz = zlib.gzipSync(JSON.stringify(j)); }
       } catch { return { ok: false, error: 'Lap-Datei ist beschädigt' }; }
     }
     const file_path = `${this.user.id}/${meta.id}.json.gz`;

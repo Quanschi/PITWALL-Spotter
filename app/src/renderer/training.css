@@ -270,3 +270,8 @@
 .trpr:hover,.trpr.on{background:#2A2F38}
 .trpr:focus-visible{outline:2px solid var(--amber);outline-offset:-2px}
 .trpr>.s{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+.trpop.ctx{width:220px;display:flex;flex-direction:column;gap:6px;z-index:70}
+.trpop.ctx .trck:last-of-type{border-bottom:0}
+.trsf{display:flex;justify-content:center;gap:10px;padding:10px 14px;border-top:1px solid var(--line)}
+.trsf .btn{display:flex;align-items:center;gap:8px}

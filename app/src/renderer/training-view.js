@@ -9,7 +9,7 @@
   const STORE = 'pitwall-training-2';
   const saved = (() => { try { return JSON.parse(localStorage.getItem(STORE)) || {}; } catch { return {}; } })();
   const BASE = { traces: { cmp: ['dt', 'v', 'g', 'b'], one: ['v', 'g', 'b'] }, trScale: 1, open: true, live: false, panels: [], color: { cmp: 'driver', one: 'speed' }, tacho: { cmp: 'off', one: 'big' },
-    brakes: false, holo: true, corners: true, sectors: false, apex: false, lineB: true, follow: false, speed: 1, sync: true, box: {}, setupAll: false };
+    brakes: false, holo: true, corners: true, sectors: false, apex: false, lineB: true, follow: false, speed: 1, sync: true, box: {}, off: [], setupAll: false };
   const fresh = () => JSON.parse(JSON.stringify(BASE));
   const opts = { ...fresh(), list: 'laps', ...saved.opts };
   const filt = { q: '', track: '', car: '', tank: '', who: '', ...saved.filt };
@@ -59,7 +59,7 @@
     if (hit) { cache.delete(l.key); cache.set(l.key, hit); return hit; }
     const r = await cmd('lapData', l.local ? { local: l.id } : { path: l.path });
     if (!r || !r.ok) throw new Error('Runde konnte nicht geladen werden');
-    const p = A.prepare({ key: l.key, own: l.own, time: r.time || l.time, s1: l.s1, s2: l.s2, name: l.name, car: l.car, cls: TrainingHome.classOf(l), track: l.track, at: l.at, tank: l.tank, tankPct: l.tankPct, local: l.local, shared: l.shared, trackLen: r.trackLen, slow: r.slow || {}, env: r.env || {}, setup: r.setup || null }, r.channels);
+    const p = A.prepare({ key: l.key, own: l.own, time: r.time || l.time, s1: l.s1, s2: l.s2, name: l.name, car: l.car, cls: TrainingHome.classOf(l), track: l.track, at: l.at, tank: l.tank, tankPct: l.tankPct, local: l.local, shared: l.shared, trackLen: r.trackLen, slow: r.slow || {}, env: r.env || {}, setup: r.setup || null, svm: !!r.svm }, r.channels);
     cache.set(l.key, p);
     if (cache.size > 40) cache.delete(cache.keys().next().value);
     return p;
@@ -171,7 +171,7 @@
 
   // Alles, was sich nur durch Bedienung ändert (nicht bei jedem Bild).
   function refresh() {
-    quickbar(); strip(); rpbar(); timeline(); boxes(); mapLayers(); pop(); draw();
+    quickbar(); strip(); rpbar(); timeline(); boxes(); mapLayers(); hide(); pop(); draw();
   }
 
   const PANELS = [['corners', 'Kurven'], ['sectors', 'Sektoren'], ['car', 'Auto'], ['track', 'Strecke']];
@@ -403,6 +403,61 @@
     }, up: save };
   }
 
+  // ---------- Rechtsklick: Teile ein- und ausblenden ----------
+  // Je Element: Überschrift und seine Teile [Name, Beschriftung, CSS-Auswahl]
+  const PARTS = {
+    tacho: ['Tacho', [['g', 'Gas', '.trtch>.v:last-child'], ['b', 'Bremse', '.trtch>.v:nth-child(2)'], ['s', 'Lenkung', '.trtch>span:first-child']]],
+    live: ['Live-Werte', [['g', 'Gas', '.trhud>:nth-child(2)'], ['b', 'Bremse', '.trhud>:nth-child(3)'], ['s', 'Lenkung', '.trhud>:nth-child(4)']]],
+    holo: ['Info am Punkt', [['g', 'Gas', '.trholo>:nth-child(3)'], ['b', 'Bremse', '.trholo>:nth-child(4)']]],
+    car: ['Auto', [['t', 'Reifentemperatur', '.trcar [data-w]>:nth-child(1)'], ['p', 'Reifendruck', '.trcar [data-w]>:nth-child(2)'], ['w', 'Profil', '.trcar [data-w]>:nth-child(3)'], ['b', 'Bremstemperatur', '.trcar [data-w]>:nth-child(4)'], ['e', 'TC, ABS und Bias', '.carbx>.s']]],
+    legend: ['Legende', []], diff: ['Zeitabstand', []], mini: ['Streckenbild', []], turn: ['Kurvenwerte', []],
+    corners: ['Kurven', []], sectors: ['Sektoren', []], track: ['Strecke', []], trace: ['Verläufe', []],
+  };
+  const WHOLE = { legend: '[data-box=legend]', diff: '[data-box=diff]', mini: '#trminiw' };
+  function hide() {
+    let el = $('troff');
+    if (!el) { el = document.createElement('style'); el.id = 'troff'; document.head.append(el); }
+    const css = opts.off.map(k => { const [n, p] = k.split('.'); return p ? PARTS[n]?.[1].find(x => x[0] === p)?.[2] : WHOLE[n]; }).filter(Boolean);
+    el.textContent = css.length ? css.join(',') + '{display:none!important}' : '';
+  }
+  // Welches Element liegt unter der Maus? null = Karte oder Zeitleiste selbst
+  function targetOf(e) {
+    const b = e.target.closest('[data-box]')?.dataset.box;
+    if (b) return { name: b === 'dot' ? 'tacho' : b.startsWith('car') ? 'car' : b, box: b };
+    const row = e.target.closest('.trname')?.parentElement.dataset.row;
+    if (row) return { name: 'trace', row };
+    const s = e.target.closest('.trcs,.trsx,.trwx');
+    if (s) return { name: s.matches('.trcs') ? 'corners' : s.matches('.trsx') ? 'sectors' : 'track' };
+    const inside = el => { const r = el.getBoundingClientRect(); return r.width && getComputedStyle(el).visibility !== 'hidden' && e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom; };
+    return !V.rp.on && [...document.querySelectorAll('.trholo')].some(inside) ? { name: 'holo' } : null;
+  }
+  function openCtx(t, e) {
+    const r = $('trpop').parentElement.getBoundingClientRect();
+    V.ctx = { ...t, x: e.clientX - r.left, y: e.clientY - r.top }; V.pick = V.menu = null; pop();
+    const m = $('trpop').querySelector('.ctx');
+    V.ctx.x = clamp(V.ctx.x, 0, Math.max(0, r.width - m.offsetWidth)); V.ctx.y = clamp(V.ctx.y, 0, Math.max(0, r.height - m.offsetHeight));
+    m.style.left = V.ctx.x + 'px'; m.style.top = V.ctx.y + 'px';
+  }
+  function ctxMenu() {
+    const { name, row, box: b, x, y } = V.ctx, [title, parts] = PARTS[name], m = mode();
+    const chk = (act, k, t, on) => `<label class="trck"><span>${t}</span><input type="checkbox" data-tr="${act}" data-k="${k}" ${on ? 'checked' : ''}></label>`;
+    return `<div class="trpop ctx" role="dialog" aria-label="${title}" style="left:${x}px;top:${y}px"><b>${title}</b>
+      ${name === 'tacho' ? `<span class="trseg">${[['big', 'Groß'], ['dot', 'Am Fahrer']].map(([k, t]) => `<button type="button" class="${opts.tacho[m] === k ? 'on' : ''}" data-tr="ctxtacho" data-k="${k}" aria-pressed="${opts.tacho[m] === k}">${t}</button>`).join('')}</span>` : ''}
+      ${name === 'tacho' && opts.tacho[m] === 'dot' ? '' : parts.map(([k, t]) => chk('off', name + '.' + k, t, !opts.off.includes(name + '.' + k))).join('')}
+      ${name === 'trace' ? Object.entries(TRACES).filter(([k]) => k !== 'dt' || V.b).map(([k, T]) => chk('trace', k, T.t, opts.traces[m].includes(k))).join('') : ''}
+      ${b && opts.box[b] ? `<button type="button" class="btn" data-tr="ctxreset" data-k="${b}">Größe und Platz zurücksetzen</button>` : ''}
+      <button type="button" class="btn" data-tr="ctxhide" data-k="${row || ''}">${name === 'trace' ? esc(TRACES[row].t) + ' ausblenden' : 'Ausblenden'}</button></div>`;
+  }
+  function hideWhole(name, row) {
+    if (name === 'tacho') opts.tacho[mode()] = 'off';
+    else if (name === 'live' || name === 'holo') opts[name] = false;
+    else if (['car', 'corners', 'sectors', 'track'].includes(name)) opts.panels = opts.panels.filter(x => x !== name);
+    else if (name === 'trace') opts.traces[mode()] = opts.traces[mode()].filter(x => x !== row);
+    else if (name === 'turn') { clearFocus(); return fit(); }
+    else if (!opts.off.includes(name)) opts.off = [...opts.off, name];
+    save();
+  }
+
   // ---------- Fenster im Vordergrund: Anpassen, Setup, Rundenauswahl ----------
   // Zeilen des Setup-Vergleichs: [Name, Schlüssel aus der LMU-Garage]. „F*“/„R*“ = linkes und rechtes Rad der Achse.
   const axle = (name, key) => [[name + ' vorn', key + '-W_F*'], [name + ' hinten', key + '-W_R*']];
@@ -427,16 +482,23 @@
     return `<div class="trpop setup" role="dialog" aria-label="Setup"><div class="trph"><span class="grow"><b>Setup</b><span class="s">${none ? 'nicht aufgezeichnet' : both ? changes ? changes + (changes === 1 ? ' Unterschied' : ' Unterschiede') : 'Beide Setups sind gleich' : R.length > 1 ? 'Nur von einer Runde vorhanden' : ''}</span></span>
       ${both ? `<span class="trseg">${[[false, 'Unterschiede'], [true, 'Alle']].map(([v, t]) => `<button type="button" class="${opts.setupAll === v ? 'on' : ''}" data-tr="setupall" data-k="${v ? 1 : ''}" aria-pressed="${opts.setupAll === v}">${t}</button>`).join('')}</span>` : ''}<button type="button" class="ibtn" data-tr="setup" aria-label="Setup schließen">${icon('x', 15)}</button></div>
       ${none ? '<div class="s trpad">Für diese Runden gibt es kein Setup. Es wird bei neuen Trainingsrunden mit aufgezeichnet. Bei Team-Runden ist es nur dabei, wenn der Fahrer es mitteilt.</div>' : `<div class="trsh" style="${cols}"><span></span>${R.map((r, i) => `<span style="background:${i ? 'rgba(167,139,250,.14)' : 'rgba(255,176,32,.12)'}"><b style="color:${i ? '#B9A3FB' : AMBER}">${esc(r.name)}</b><span class="s mono">${lapTime(r.time)}</span></span>`).join('')}</div>
-      <div class="trsb">${groups.map(([g, rows]) => `<div class="trsg"><span class="lbl">${g}</span>${rows.map(x => `<div style="${cols}"><span>${x.label}</span>${x.v.map(v => `<span class="mono" style="${x.diff ? 'color:var(--text)' : ''}">${esc(v)}</span>`).join('')}${both ? `<span class="r">${x.delta ? `<b class="mono trdl">${x.delta}</b>` : ''}</span>` : ''}</div>`).join('')}</div>`).join('')}</div>`}</div>`;
+      <div class="trsb">${groups.map(([g, rows]) => `<div class="trsg"><span class="lbl">${g}</span>${rows.map(x => `<div style="${cols}"><span>${x.label}</span>${x.v.map(v => `<span class="mono" style="${x.diff ? 'color:var(--text)' : ''}">${esc(v)}</span>`).join('')}${both ? `<span class="r">${x.delta ? `<b class="mono trdl">${x.delta}</b>` : ''}</span>` : ''}</div>`).join('')}</div>`).join('')}</div><div class="trsf">${R.some(r => r.svm) ? R.map((r, i) => r.svm ? `<button type="button" class="btn" data-tr="svm" data-k="${i}">${badge(i)} ${V.saved?.i === i ? V.saved.t : 'Setup-Datei speichern'}</button>` : '').join('') : '<span class="s">Die Setup-Datei gibt es bei Runden ab Version 0.8.0.</span>'}</div>`}</div>`;
+  }
+  async function saveSvm(i) {
+    const v = V, r = v.runs[i], [kind, id] = [r.key[0], r.key.slice(2)], say = t => { if (V !== v) return; v.saved = t && { i, t }; pop(); };
+    const res = await cmd('saveSetup', { ...(kind === 'L' ? { local: id } : { path: id }), name: `${r.track} ${r.name} ${lapTime(r.time).replace(':', '-')}` }).catch(() => null);
+    if (res?.canceled) return;
+    say(res?.ok ? 'Gespeichert ✓' : 'Hat nicht geklappt');
+    setTimeout(say, 4000);
   }
   function viewMenu() {
     const m = mode(), list = opts.traces[m], chk = (act, k, t, on) => `<label class="trck"><span>${t}</span><input type="checkbox" data-tr="${act}" data-k="${k}" ${on ? 'checked' : ''}></label>`;
     return `<div class="trpop view" role="dialog" aria-label="Ansicht anpassen"><div class="trph"><b class="grow">Ansicht anpassen</b><button type="button" class="trmini" data-tr="reset">Zurücksetzen</button><button type="button" class="ibtn" data-tr="menu" data-k="view" aria-label="Schließen">${icon('x', 15)}</button></div>
       <div class="trpre">${[['basic', 'Basis'], ['pedals', 'Gas & Bremse'], ['all', 'Alles']].map(([k, t]) => `<button type="button" class="btn" data-tr="preset" data-k="${k}">${t}</button>`).join('')}</div>
       <span class="s">Verläufe</span>${Object.entries(TRACES).filter(([k]) => k !== 'dt' || V.b).map(([k, T]) => chk('trace', k, T.t, list.includes(k))).join('')}
-      <span class="s">Auf der Karte</span><div class="tr2">${chk('opt', 'corners', 'Kurven-Nr.', opts.corners)}${chk('opt', 'holo', 'Info am Punkt', opts.holo)}${chk('opt', 'apex', 'Apex', opts.apex)}${chk('opt', 'brakes', 'Bremsbereiche', opts.brakes)}${chk('opt', 'sectors', 'Sektoren', opts.sectors)}${V.b ? chk('opt', 'lineB', 'Linie von B', opts.lineB) : ''}</div>
+      <span class="s">Auf der Karte</span><div class="tr2">${chk('opt', 'corners', 'Kurven-Nr.', opts.corners)}${chk('opt', 'holo', 'Info am Punkt', opts.holo)}${chk('opt', 'apex', 'Apex', opts.apex)}${chk('opt', 'brakes', 'Bremsbereiche', opts.brakes)}${chk('opt', 'sectors', 'Sektoren', opts.sectors)}${V.b ? chk('opt', 'lineB', 'Linie von B', opts.lineB) : ''}${chk('off', 'legend', 'Legende', !opts.off.includes('legend'))}${V.b ? chk('off', 'diff', 'Zeitabstand', !opts.off.includes('diff')) : chk('off', 'mini', 'Streckenbild', !opts.off.includes('mini'))}</div>
       <label class="trck"><span>Tacho</span><select data-tr="tacho">${[['big', 'Groß'], ['dot', 'Am Fahrer'], ['off', 'Aus']].map(([k, t]) => `<option value="${k}" ${opts.tacho[m] === k ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
-      <span class="s">Fenster auf der Karte kannst du verschieben und am Rand größer oder kleiner ziehen. Doppelklick setzt eins zurück. Verläufe ordnest du am Namen.</span></div>`;
+      <span class="s">Fenster auf der Karte kannst du verschieben und am Rand größer oder kleiner ziehen. Doppelklick setzt eins zurück, Rechtsklick blendet aus. Verläufe ordnest du am Namen.</span></div>`;
   }
   function picker() {
     const other = V.pick === 'a' ? V.b : V.a, all = laps().filter(l => l.track === V.a.track);
@@ -448,9 +510,9 @@
       <select data-tr="pcar" aria-label="Fahrzeug filtern">${carOptions(all, f)}</select>${group('Meine Runden', 'auf diesem PC, auch ohne Internet', fit.filter(l => l.own), 'Keine eigene Runde passt.')}${group('Vom Team geteilt', '', fit.filter(l => !l.own), offline ? 'Ohne Internet. Team-Runden erscheinen, sobald du wieder verbunden bist.' : 'Keine geteilten Runden.')}</div>`;
   }
   function pop() {
-    const el = $('trpop'), top = el.firstElementChild?.scrollTop || 0, same = el.dataset.k, now = V.pick ? 'pick' + V.pick : V.menu || '';
+    const el = $('trpop'), top = el.firstElementChild?.scrollTop || 0, same = el.dataset.k, now = V.pick ? 'pick' + V.pick : V.menu || (V.ctx ? 'ctx' : '');
     el.dataset.k = now;
-    el.innerHTML = (V.setup ? setupBox() : '') + (V.menu === 'view' ? viewMenu() : '') + (V.pick ? picker() : '');
+    el.innerHTML = (V.setup ? setupBox() : '') + (V.menu === 'view' ? viewMenu() : '') + (V.pick ? picker() : '') + (V.ctx ? ctxMenu() : '');
     if (same === now && el.firstElementChild) el.firstElementChild.scrollTop = top;
     $('trmenub').setAttribute('aria-expanded', V.menu === 'view');
   }
@@ -606,13 +668,18 @@
       }
       case 'swap': [sel.a, sel.b] = [sel.b, sel.a]; return open({ keep: true });
       case 'useref': { const b = V.b, on = t.classList.contains('on'); set('trainRef', on ? 'best' : 'pick'); if (!on) set('trainRefLap', { key: b.key, name: b.name, time: b.time, track: b.track, car: b.car }); return; }
-      case 'pick': V.pick = V.pick === k ? null : k || null; V.menu = null; V.pickCar = 'same'; return pop();
+      case 'pick': V.ctx = null; V.pick = V.pick === k ? null : k || null; V.menu = null; V.pickCar = 'same'; return pop();
       case 'ptank': V.pickTank = k; return pop();
       case 'take': { const key = t.dataset.key, side = V.pick, other = side === 'a' ? 'b' : 'a'; if (sel[other] === key) sel[other] = V.b ? sel[side] : null; sel[side] = key; V.pick = null; return open({ keep: true }); }
       case 'menu': V.menu = V.menu === k ? null : k; V.pick = null; return pop();
       case 'setup': V.setup = !V.setup; quickbar(); return pop();
       case 'setupall': opts.setupAll = !!k; save(); return pop();
       case 'panel': opts.panels = flip(opts.panels, k); save(); return refresh();
+      case 'svm': return saveSvm(+k);
+      case 'off': opts.off = flip(opts.off, k); save(); return refresh();
+      case 'ctxtacho': opts.tacho[mode()] = k; save(); return refresh();
+      case 'ctxreset': delete opts.box[k]; V.ctx = null; save(); return refresh();
+      case 'ctxhide': { const { name, row } = V.ctx; V.ctx = null; hideWhole(name, row); return refresh(); }
       case 'opt': opts[k] = !opts[k]; save(); if (k === 'follow' && opts.follow && V.zoom === 1) V.zoom = 9; return refresh();
       case 'trace': opts.traces[mode()] = flip(opts.traces[mode()], k); opts.open = true; save(); return refresh();
       case 'preset': { const all = Object.keys(TRACES).filter(x => x !== 'dt' || V.b); opts.traces[mode()] = k === 'all' ? all : (k === 'basic' ? ['dt', 'v', 'g', 'b'] : ['dt', 'g', 'b']).filter(x => all.includes(x)); opts.trScale = k === 'pedals' ? 1.8 : 1; opts.open = true; save(); return refresh(); }
@@ -671,6 +738,7 @@
     el.addEventListener('dblclick', e => { const b = e.target.closest('[data-box]'); if (b && V && !e.target.closest('button,select')) { delete opts.box[b.dataset.box]; save(); place(b); draw(); } });
     el.addEventListener('pointerdown', e => {
       moved = false;
+      if (V?.ctx && !e.target.closest('.ctx')) { V.ctx = null; pop(); }
       if (view !== 'lap' || !V || e.button > 1) return;
       const x0 = e.clientX, y0 = e.clientY, grab = d => { drag = { ...d, x0, y0, id: e.pointerId }; };
       const b = e.target.closest('[data-box]');
@@ -718,10 +786,12 @@
     window.addEventListener('pointerup', e => { const d = drag; drag = null; if (d && d.up && V) d.up(e); });
     window.addEventListener('pointercancel', () => { drag = null; });
     el.addEventListener('contextmenu', e => {
-      if (view !== 'lap' || !V || e.target.closest('[data-box]')) return;
+      if (view !== 'lap' || !V || e.target.closest('.trpop')) return;
+      const hit = targetOf(e);
+      if (hit) { e.preventDefault(); return openCtx(hit, e); }
       const bar = plot(e);
       if (bar) { e.preventDefault(); return setPoint(meter(e, bar)); }
-      if (e.target.closest('#trmap')) { e.preventDefault(); const [m, px] = onTrack(e); if (px < 40) setPoint(m); }
+      if (e.target.closest('#trmap')) { e.preventDefault(); const [m, px] = onTrack(e); if (px < 40) setPoint(m); else { V.menu = 'view'; V.pick = V.ctx = null; pop(); } }
     });
     // Verläufe am Namen ordnen; außerhalb losgelassen = ausgeblendet
     el.addEventListener('dragstart', e => { const r = e.target.closest('.trname'); if (!r) return; dragTrace = r.parentElement.dataset.row; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', dragTrace); });
@@ -737,7 +807,7 @@
     window.addEventListener('resize', () => { if (view === 'lap' && V) { draw(); placeNums(); for (const b of $('trboxes').querySelectorAll('[data-box]')) place(b); } });
     window.addEventListener('keydown', e => {
       if (view !== 'lap' || !V || !root.isConnected) return;
-      if (e.key === 'Escape' && (V.pick || V.menu || V.setup)) { V.pick = V.menu = null; V.setup = false; quickbar(); pop(); }
+      if (e.key === 'Escape' && (V.pick || V.menu || V.setup || V.ctx)) { V.pick = V.menu = V.ctx = null; V.setup = false; quickbar(); pop(); }
       if (e.key === ' ' && !e.target.closest('button,select,input')) { e.preventDefault(); play(!V.playing); }
     });
   }

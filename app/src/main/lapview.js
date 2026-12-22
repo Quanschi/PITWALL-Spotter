@@ -1,6 +1,7 @@
 'use strict';
 // Gespeicherte Lap für die Analyse aufbereiten: nur die nötigen Kanäle, auf ~50 Werte/s ausgedünnt.
 const zlib = require('zlib');
+const { valid } = require('./svm');
 
 const G = 9.81;
 const WHEELS = ['FL', 'FR', 'RL', 'RR'];
@@ -22,7 +23,8 @@ function view(gz) {
   for (const k of SLOW) if (Array.isArray(sc[k])) slow[k] = sc[k];
   const env = Object.fromEntries(ENV.map(k => [k, j[k] ?? null]));
   const setup = j.setup && typeof j.setup === 'object' ? Object.fromEntries(Object.entries(j.setup).filter(([, v]) => typeof v === 'string').slice(0, 250)) : null;
-  return { time: j.time, trackLen: j.trackLen || null, channels, slow, env, setup };
+  const svm = valid(j.svm?.text) ? { text: j.svm.text, folder: typeof j.svm.folder === 'string' ? j.svm.folder : '' } : null;
+  return { time: j.time, trackLen: j.trackLen || null, channels, slow, env, setup, svm };
 }
 
 module.exports = { view };

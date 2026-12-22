@@ -1,0 +1,46 @@
+const assert = require('assert');
+const A = require('../src/renderer/analysis');
+
+// Gerade, Bremsen, Scheitel, Gas: 1000 m, ein Messwert je 2 m
+function lap(shift = 0, slow = 1) {
+  const c = { t: [], d: [], x: [], z: [], v: [], g: [], b: [], n: [] };
+  let t = 0;
+  for (let d = 0; d <= 998; d += 2) {
+    const braking = d >= 400 - shift && d < 500, v = d < 400 - shift ? 250 : d < 500 ? 250 - (d - 400 + shift) * 1.2 : Math.min(250, 130 - shift * 1.2 + (d - 500));
+    c.d.push(d); c.t.push(t * slow); c.x.push(shift / 10); c.z.push(d); c.v.push(v);
+    c.g.push(braking ? 0 : 1); c.b.push(braking ? 0.9 : 0); c.n.push(3);
+    t += 2 / (Math.max(v, 60) / 3.6);
+  }
+  return A.prepare({ time: (t) * slow }, c);
+}
+const a = lap(), b = lap(0, 1.01);
+
+// Zeitabstand am Ziel = Differenz der Rundenzeiten, am Start 0
+const dl = A.delta(b, a, 1000);
+assert.strictEqual(dl[0].dt, 0);
+assert.ok(Math.abs(dl.at(-1).dt - (b.time - a.time)) < 1e-9);
+assert.ok(dl.every(p => p.dt >= -1e-9), 'die langsamere Runde liegt nie vorn');
+
+const z = A.brakes(a.c);
+assert.strictEqual(z.length, 1);
+assert.strictEqual(z[0].from, 400);
+assert.strictEqual(z[0].gas, 500);
+
+const k = A.corners(a.c);
+assert.strictEqual(k.length, 1);
+assert.ok(Math.abs(k[0].d - 500) <= 2, 'Scheitel bei 500 m, war ' + k[0].d);
+
+// 5 m daneben -> Apex verfehlt, 0,5 m -> getroffen
+assert.strictEqual(A.compareLine(lap(50).c, a.c, 998).apex[0].hit, false);
+const near = A.compareLine(lap(5).c, a.c, 998);
+assert.strictEqual(near.apex[0].hit, true);
+assert.strictEqual(near.same, 1);
+
+// Karte nicht gespiegelt: nach +z unterwegs, Fahrzeug rechts davon liegt bei -x (LMU: +x = links)
+assert.deepStrictEqual(A.point(3, 7), [-3, 7]);
+
+// Zurückrollen und Stillstand fallen weg
+assert.deepStrictEqual(A.track({ d: [0, 5, 5, 4, 9], t: [0, 1, 2, 3, 4] }), { d: [0, 5, 9], t: [0, 1, 4] });
+assert.strictEqual(A.consistency([100, 100, 100]).percent, 100);
+assert.strictEqual(A.consistency([100]), null);
+console.log('analysis ok');

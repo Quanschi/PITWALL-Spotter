@@ -1,0 +1,120 @@
+// Rechenkern der Trainingsanalyse: reine Funktionen auf den Kanälen einer Runde
+// (t Zeit seit Rundenbeginn, d Runden-Meter, x/z Ort, v km/h, g Gas, b Bremse, s Lenkung).
+// Läuft im Fenster (window.Analysis) und in den Tests (require).
+(function () {
+  const BRAKE_ON = 0.1, BRAKE_MERGE_S = 0.3, THROTTLE_ON = 0.2;
+  const CORNER_DROP = 12; // km/h: so viel muss das Tempo vor und nach einem Scheitel höher sein
+  const NEAR_M = 1;       // gleiche Linie / Apex getroffen
+
+  // Kartenpunkt. LMU-Koordinaten sind gespiegelt: nur mit -x geht eine Rechtskurve nach rechts.
+  const point = (x, z) => [-x, z];
+
+  // Nur Messwerte mit streng wachsenden Runden-Metern (Stillstand, Zurückrollen fallen weg).
+  function track(c) {
+    const i = [];
+    let last = -Infinity;
+    for (let k = 0; k < c.d.length; k++) if (c.d[k] >= 0 && c.d[k] > last) { i.push(k); last = c.d[k]; }
+    return Object.fromEntries(Object.keys(c).filter(k => c[k].length === c.d.length).map(k => [k, i.map(n => c[k][n])]));
+  }
+
+  // Wert eines Kanals an Runden-Meter m (linear), außerhalb der Runde der Randwert.
+  function at(c, key, m) {
+    const d = c.d, v = c[key], n = d.length;
+    if (!n) return null;
+    if (m <= d[0]) return v[0];
+    if (m >= d[n - 1]) return v[n - 1];
+    let lo = 0, hi = n - 1;
+    while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (d[mid] <= m) lo = mid; else hi = mid; }
+    return v[lo] + (v[hi] - v[lo]) * (m - d[lo]) / (d[hi] - d[lo]);
+  }
+
+  // Zeit an Runden-Meter m. Vor dem ersten Messwert zählt 0, hinter dem letzten die Rundenzeit,
+  // damit der Zeitabstand am Ziel genau der Differenz der Rundenzeiten entspricht.
+  function timeAt(lap, m, len) {
+    const d = lap.c.d, t = lap.c.t, n = d.length;
+    if (m < d[0]) return t[0] * Math.max(0, m) / (d[0] || 1);
+    if (m > d[n - 1]) return len > d[n - 1] ? t[n - 1] + (lap.time - t[n - 1]) * Math.min(1, (m - d[n - 1]) / (len - d[n - 1])) : lap.time;
+    return at(lap.c, 't', m);
+  }
+
+  // Zeitabstand a gegen b (positiv: a liegt zurück), in `steps` gleichen Schritten über die Runde.
+  function delta(a, b, len, steps = 400) {
+    return Array.from({ length: steps + 1 }, (_, i) => {
+      const m = len * i / steps;
+      return { d: m, dt: i === steps ? a.time - b.time : timeAt(a, m, len) - timeAt(b, m, len) };
+    });
+  }
+
+  // Bremsphasen: Beginn, Ende und der Punkt, an dem danach wieder Gas kommt.
+  function brakes(c) {
+    const out = [];
+    for (let i = 0; i < c.b.length; i++) {
+      if (c.b[i] <= BRAKE_ON) continue;
+      let j = i, peak = c.b[i];
+      while (j + 1 < c.b.length && c.b[j + 1] > BRAKE_ON) { j++; peak = Math.max(peak, c.b[j]); }
+      const prev = out[out.length - 1];
+      if (prev && c.t[i] - prev.endT < BRAKE_MERGE_S) { prev.end = c.d[j]; prev.endT = c.t[j]; prev.peak = Math.max(prev.peak, peak); }
+      else out.push({ from: c.d[i], fromT: c.t[i], end: c.d[j], endT: c.t[j], peak });
+      i = j;
+    }
+    for (const z of out) {
+      const k = c.t.findIndex((t, i) => t >= z.endT && c.g[i] > THROTTLE_ON);
+      z.gas = k < 0 ? null : c.d[k];
+    }
+    return out.filter(z => z.endT - z.fromT >= 0.15);
+  }
+
+  // Kurven: Tempominima, davor und danach mindestens CORNER_DROP km/h schneller.
+  function corners(c) {
+    const out = [];
+    let hi = c.v[0] ?? 0, lo = null;
+    for (let i = 0; i < c.v.length; i++) {
+      const v = c.v[i];
+      if (lo) {
+        if (v < lo.v) lo = { v, i };
+        else if (v - lo.v >= CORNER_DROP) { out.push({ n: out.length + 1, d: c.d[lo.i], v: lo.v, gear: c.n?.[lo.i] ?? null }); lo = null; hi = v; }
+      } else if (v > hi) hi = v;
+      else if (hi - v >= CORNER_DROP) lo = { v, i };
+    }
+    return out;
+  }
+
+  // Seitlicher Abstand (m) von b zur Linie von a an Runden-Meter m, quer zur Fahrtrichtung von a.
+  function offset(a, b, m) {
+    const px = at(a, 'x', m), pz = at(a, 'z', m);
+    const hx = at(a, 'x', m + 3) - at(a, 'x', m - 3), hz = at(a, 'z', m + 3) - at(a, 'z', m - 3), h = Math.hypot(hx, hz) || 1;
+    return Math.abs((at(b, 'x', m) - px) * hz / h - (at(b, 'z', m) - pz) * hx / h);
+  }
+
+  // Vergleich der eigenen Runde mit der Vergleichsrunde: Apex je Kurve und Anteil gleicher Linie.
+  function compareLine(mine, ref, len, near = NEAR_M) {
+    const apex = corners(ref).map(k => { const m = offset(ref, mine, k.d); return { n: k.n, d: k.d, off: m, hit: m <= near }; });
+    let same = 0, total = 0;
+    for (let m = 0; m <= len; m += 5) { total++; if (offset(ref, mine, m) <= near) same++; }
+    return { apex, same: total ? same / total : 0 };
+  }
+
+  // Runden-Meter der beiden Sektorgrenzen, null wenn LMU keine Sektorzeiten geliefert hat.
+  function sectorEnds(lap) {
+    if (!(lap.s1 > 0) || !(lap.s2 > 0)) return null;
+    const dAt = s => { const c = lap.c, k = c.t.findIndex(t => t >= s); return k < 0 ? null : c.d[k]; };
+    return [dAt(lap.s1), dAt(lap.s1 + lap.s2)];
+  }
+
+  // Konstanz in Prozent: 100 = jedes Mal dieselbe Zeit. Braucht mindestens zwei Werte.
+  function consistency(times) {
+    const list = times.filter(t => t > 0);
+    if (list.length < 2) return null;
+    const avg = list.reduce((a, b) => a + b, 0) / list.length;
+    const sd = Math.sqrt(list.reduce((a, t) => a + (t - avg) ** 2, 0) / list.length);
+    return { avg, sd, percent: 100 * (1 - sd / avg) };
+  }
+
+  // Gespeicherte oder geladene Runde (Meta + Kanäle) für die Anzeige vorbereiten.
+  function prepare(meta, channels) {
+    return { ...meta, c: track(channels) };
+  }
+
+  const api = { point, track, at, timeAt, delta, brakes, corners, offset, compareLine, sectorEnds, consistency, prepare };
+  if (typeof module !== 'undefined') module.exports = api; else window.Analysis = api;
+})();

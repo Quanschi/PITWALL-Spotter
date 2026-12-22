@@ -137,7 +137,8 @@ class Coach {
     if (!this.ref) return null;
     const mine = A.track(channels);
     if (mine.d.length < 50) return null;
-    const list = this.def ? A.turns(this.def, this.ref.c) : this.zones.map((z, i) => ({ n: String(i + 1), d: z.slow }));
+    // Nur offizielle Kurven: Bremszonen sind je Vergleichsrunde verschieden viele, die Zahl der Apexe spränge sonst.
+    const list = this.def ? A.turns(this.def, this.ref.c) : [];
     const r = A.compareLine(mine, this.ref.c, this.len, undefined, list);
     return { time, diff: time - this.ref.time, same: Math.round(r.same * 100), apex: r.apex.map(a => ({ n: a.n, hit: a.hit })) };
   }

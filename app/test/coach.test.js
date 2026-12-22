@@ -54,6 +54,8 @@ const drive = (coach, own, opts = OPTIONS, from = 0, to = LEN, t0 = 0) => { cons
   const e = co.evaluate(40.5, own.channels);
   assert.strictEqual(Math.round(e.diff * 10), 5); assert.strictEqual(e.same, 60);
   assert.deepStrictEqual(e.apex, [{ n: '1', hit: true }, { n: '6', hit: false }]);
+  const free = new Coach(); free.setRef(lap(), 'Jonas', null);
+  assert.deepStrictEqual(free.evaluate(40.5, own.channels).apex, [], 'ohne offizielle Kurven keine Apex-Zählung');
 }
 {
   // LMU meldet die Meter verzögert: der Ort auf der Linie zählt, auch 3 m daneben

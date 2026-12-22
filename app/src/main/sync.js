@@ -544,6 +544,13 @@ class Sync {
     return error ? null : data;
   }
 
+  // Gemeinsam vermessene Strecke: nur laden, wenn sie mehr Laps enthält als der lokale Stand.
+  async trackBins(track, haveLaps) {
+    if (!this.user) return null;
+    const { data, error } = await this.db.from('track_models').select('laps, bins').eq('track', track).gt('laps', haveLaps).maybeSingle();
+    return error ? null : data;
+  }
+
   async shareTrack(track, gz) {
     const { score } = JSON.parse(zlib.gunzipSync(gz));
     if (!score?.d?.length) return; // Laps älterer Versionen haben keine Streckendaten

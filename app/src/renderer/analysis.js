@@ -105,10 +105,39 @@
   }
 
   // Seitlicher Abstand (m) von b zur Linie von a an Runden-Meter m, quer zur Fahrtrichtung von a.
-  function offset(a, b, m) {
+  const offset = (a, b, m) => Math.abs(lateral(a, b, m));
+  function lateral(a, b, m) {
     const px = at(a, 'x', m), pz = at(a, 'z', m);
     const hx = at(a, 'x', m + 3) - at(a, 'x', m - 3), hz = at(a, 'z', m + 3) - at(a, 'z', m - 3), h = Math.hypot(hx, hz) || 1;
-    return Math.abs((at(b, 'x', m) - px) * hz / h - (at(b, 'z', m) - pz) * hx / h);
+    return (at(b, 'x', m) - px) * hz / h - (at(b, 'z', m) - pz) * hx / h;
+  }
+
+  // Wie weit liegt a an Runden-Meter m weiter innen als b (Meter, negativ = weiter außen)?
+  function inside(a, b, m) {
+    const dir = p => [at(b, 'x', p + 5) - at(b, 'x', p - 5), at(b, 'z', p + 5) - at(b, 'z', p - 5)];
+    const [x1, z1] = dir(m - 25), [x2, z2] = dir(m + 25), [hx, hz] = dir(m);
+    return lateral(b, a, m) * (Math.sign((x2 - x1) * hz - (z2 - z1) * hx) || 1);
+  }
+
+  // Grenzen je Kurve: seg = lückenlos von Mitte zu Mitte, near = Bereich fürs Ansehen (120 m davor, 100 m danach).
+  function turnRanges(list, len) {
+    return list.map((k, i) => {
+      const a = i ? (list[i - 1].d + k.d) / 2 : 0, b = i < list.length - 1 ? (k.d + list[i + 1].d) / 2 : len;
+      return { n: k.n, d: k.d, seg: [a, b], near: [Math.max(a, k.d - 120), Math.min(b, k.d + 100)] };
+    });
+  }
+
+  // Was in einer Kurve zählt. Meter jeweils bis zum Apex dieser Runde (vor dem Apex positiv).
+  function turnStats(lap, range, zones = brakes(lap.c)) {
+    const c = lap.c, [a, b] = range.seg;
+    let k = -1;
+    for (let i = 0; i < c.d.length; i++) if (Math.abs(c.d[i] - range.d) <= 70 && c.d[i] >= a && c.d[i] <= b && (k < 0 || c.v[i] < c.v[k])) k = i;
+    if (k < 0) return null;
+    const apex = c.d[k], z = zones.filter(x => x.from >= a - 60 && x.from < apex).at(-1) || null;
+    let lift = null;
+    if (z) { let i = c.d.findIndex(d => d >= z.from); while (i > 0 && c.g[i - 1] < 0.6) i--; lift = c.d[i]; }
+    const g = c.d.findIndex((d, i) => d >= (z ? z.from : apex - 40) && c.g[i] > 0.4 && c.b[i] <= BRAKE_ON);
+    return { apex, v: c.v[k], gear: c.n ? c.n[k] : null, edge: c.edge ? c.edge[k] : null, brake: z ? apex - z.from : null, brakeAt: z ? z.from : null, peak: z ? z.peak : null, lift: lift == null ? null : apex - lift, gas: g < 0 || c.d[g] > b ? null : c.d[g] - apex, out: at(c, 'v', b) };
   }
 
   // Vergleich der eigenen Runde mit der Vergleichsrunde: Apex je Kurve und Anteil gleicher Linie.
@@ -159,6 +188,6 @@
     return { ...meta, c: track(channels) };
   }
 
-  const api = { point, track, at, timeAt, delta, brakes, corners, turnDef, turns, offset, compareLine, sectorEnds, consistency, timeLoss, prepare };
+  const api = { point, track, at, timeAt, delta, brakes, corners, turnDef, turns, offset, inside, turnRanges, turnStats, compareLine, sectorEnds, consistency, timeLoss, prepare };
   if (typeof module !== 'undefined') module.exports = api; else window.Analysis = api;
 })();

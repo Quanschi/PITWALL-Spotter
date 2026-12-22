@@ -5,6 +5,7 @@ const { Sync } = require('./sync');
 const { Engine } = require('./engine');
 const trackdata = require('./trackdata');
 const lapview = require('./lapview');
+const trackmap = require('./trackmap');
 const fg = require('./foreground');
 
 if (!app.requestSingleInstanceLock()) { app.quit(); process.exit(0); }
@@ -63,7 +64,7 @@ let pillWin = null, pillStatus = null;
 let settingsWin = null, overlayWin = null, tray = null, sync = null, engine = null;
 let overlayOn = true, overlayInteractive = true, settingsSection = 'start', lastState = null, lmuFront = false;
 let updater = null, updateReady = null; // heruntergeladenes Update (Version), wartet auf Neustart
-let turnData = null;
+let turnData = null, outlineData = null;
 const log = (...a) => { try { fs.appendFileSync(path.join(DATA, 'spotter.log'), new Date().toISOString() + ' ' + a.join(' ') + '\n'); } catch {} };
 
 function createSettings() {
@@ -287,6 +288,8 @@ const commands = {
   },
   // Kurvennummern: lokal gespeichert, aus der Datenbank nur Neues (trackdata.js).
   turns: async () => ({ ok: true, rows: await (turnData ??= trackdata.create(path.join(DATA, 'turns.json'), sync))() }),
+  // Streckenform mit Rändern für die Karte.
+  outline: async ({ track }) => ({ ok: true, points: await (outlineData ??= trackdata.createOutline(path.join(DATA, 'strecken.json'), sync, t => trackmap.outline(engine.training.trackModel(t))))(String(track)) }),
   keepLap: async ({ id, keep }) => { const ok = engine.training.setKeep(id, keep); send(engine.state()); return { ok }; },
   keepSession: async ({ session, keep }) => { const ok = engine.training.keepSession(session, keep); send(engine.state()); return { ok }; },
   deleteLap: async ({ id }) => { const ok = engine.training.remove(id); send(engine.state()); return { ok }; },

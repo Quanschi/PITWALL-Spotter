@@ -71,4 +71,23 @@ assert.strictEqual(A.consistency([100]), null);
   assert.strictEqual(A.timeLoss(null, [good, early], 1000).length, 0);
 }
 
+// Kurvenwerte: Bremspunkt, Gas und Tempo am Apex; Bereiche überschneiden sich nicht
+{
+  const R = A.turnRanges([{ n: '1', d: 500 }, { n: '2', d: 560 }], 1000);
+  assert.deepStrictEqual(R.map(r => r.seg), [[0, 530], [530, 1000]]);
+  assert.deepStrictEqual(R[0].near, [380, 530]);
+  const s = A.turnStats(lap(), A.turnRanges([{ n: '1', d: 500 }], 1000)[0]);
+  assert.strictEqual(s.apex, 500);
+  assert.strictEqual(s.brake, 100);
+  assert.strictEqual(s.lift, 100);
+  assert.strictEqual(s.gas, 0);
+  assert.ok(Math.abs(s.v - 130) < 0.01);
+}
+// Innen/außen: Rechts- und Linkskurve, Runde a fährt den kleineren Radius
+for (const side of [1, -1]) {
+  const arc = r => { const c = { d: [], x: [], z: [] }; for (let i = 0; i <= 157; i++) { const w = i / 100; c.d.push(i); c.x.push(side * (100 - r * Math.cos(w))); c.z.push(r * Math.sin(w)); } return c; };
+  assert.ok(Math.abs(A.inside(arc(97), arc(100), 78) - 3) < 0.05, 'innen ist positiv');
+  assert.ok(A.inside(arc(102), arc(100), 78) < -1.9);
+}
+
 console.log('analysis ok');

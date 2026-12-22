@@ -39,4 +39,29 @@ function create(file, sync, now = Date.now) {
   };
 }
 
-module.exports = { create };
+// Vermessene Strecke für die Karte: gemeinsames Modell (lokal gespeichert, höchstens stündlich gefragt),
+// sonst die eigene Vermessung. Ergebnis wie trackmap.outline: [{ d, x, z, l, r }].
+const num = v => v == null || Number.isFinite(v);
+function createOutline(file, sync, own, now = Date.now) {
+  let all = null;
+  const checked = {};
+  return async function outline(track) {
+    if (!all) { try { all = JSON.parse(fs.readFileSync(file, 'utf8')) || {}; } catch { all = {}; } }
+    if (!(now() - checked[track] < CHECK_MS)) {
+      const job = Promise.resolve(sync.trackBins(track, all[track]?.laps || 0)).then(r => {
+        if (r === null) return; // offline oder nichts Neues
+        const points = Object.entries(r.bins || {}).map(([d, b]) => ({ d: +d, x: b[0], z: b[1], l: b[2], r: b[3] })).filter(p => Number.isFinite(p.d) && Number.isFinite(p.x) && Number.isFinite(p.z) && num(p.l) && num(p.r)).sort((a, b) => a.d - b.d);
+        all[track] = { laps: r.laps, points };
+        try { fs.writeFileSync(file, JSON.stringify(all)); } catch {}
+      }).catch(() => {});
+      checked[track] = now();
+      let timer;
+      await Promise.race([job, new Promise(res => { timer = setTimeout(res, WAIT_MS); })]);
+      clearTimeout(timer);
+    }
+    const mine = own(track), shared = all[track]?.points || [];
+    return shared.length >= mine.length ? shared : mine;
+  };
+}
+
+module.exports = { create, createOutline };

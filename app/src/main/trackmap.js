@@ -9,10 +9,12 @@ const push = (list, v) => { list.push(Math.round(v * 100) / 100); if (list.lengt
 
 function addLap(model = {}, score) {
   const { d, x, z, pl, te, pit } = score;
+  // Out- und In-Laps gar nicht: in Boxenausfahrt und -einfahrt misst LMU gegen die Boxengasse, auch wenn „pit“ schon aus ist
+  if (pit?.some(Boolean)) return model;
   for (let i = 1; i < d.length - 1; i++) {
     const dx = x[i + 1] - x[i - 1], dz = z[i + 1] - z[i - 1], h = Math.hypot(dx, dz);
-    // Box, Stillstand, Sprünge (Zurücksetzen) und Unsinnswerte nicht vermessen
-    if (pit?.[i] || d[i] < 0 || h < 2 || h > 60 || pl[i] == null || te[i] == null || Math.abs(te[i]) > 25) continue;
+    // Stillstand, Sprünge (Zurücksetzen) und Unsinnswerte nicht vermessen
+    if (d[i] < 0 || h < 2 || h > 60 || pl[i] == null || te[i] == null || Math.abs(te[i]) > 25) continue;
     const tx = dx / h, tz = dz / h, k = Math.round(d[i] / STEP), along = k * STEP - d[i];
     const b = model[k] || (model[k] = { x: [], z: [], l: [], r: [] });
     push(b.x, x[i] - pl[i] * tz + tx * along);

@@ -333,7 +333,7 @@ const commands = {
     const v = await readLap({ local, path: filePath });
     if (!v?.svm) return { ok: false };
     const root = settings.get('lmuSetups'), dir = root && path.join(root, path.basename(v.svm.folder || '.'));
-    const r = await dialog.showSaveDialog(settingsWin, { title: 'Setup speichern', defaultPath: path.join(dir && fs.existsSync(dir) ? dir : app.getPath('downloads'), svm.fileName(name)), filters: [{ name: 'LMU-Setup', extensions: ['svm'] }] });
+    const r = await dialog.showSaveDialog(settingsWin, { title: 'Setup speichern', defaultPath: path.join(dir && fs.existsSync(dir) ? dir : app.getPath('downloads'), svm.fileName(v.svm.name || name)), filters: [{ name: 'LMU-Setup', extensions: ['svm'] }] });
     if (r.canceled || !r.filePath) return { ok: true, canceled: true };
     try { fs.writeFileSync(r.filePath, v.svm.text, 'latin1'); return { ok: true }; } catch (e) { log('saveSetup', e.message); return { ok: false }; }
   },

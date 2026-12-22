@@ -156,7 +156,7 @@ Hauptquelle ist `snipem/go-lmu-api`. Der Client wurde aus LMUs eigenem `/swagger
 | Online-Dienst RaceControl (SR/DR, Ergebnis-Historie per Steam-Login/Token) | Verboten: gegen EULA und Datenschutz, mit Rate-Limit und IP-Sperre. | https://lemansultimate.com/community-update-november-2026/ |
 | Spieldateien (`Bin/UI.zip`, Programmcode) | Entpacken oder Durchsuchen verstößt gegen das Reverse-Engineering-Verbot. Nicht tun. | EULA 2.1.4 |
 
-Hinweis: Auf der offiziellen Seite vom November 2026 werden lokale Daten, Overlays und Broadcast-Tools **gar nicht erwähnt**. Dass sie „nicht betroffen“ sind, folgt aus dem Wortlaut (es geht nur um Steam-Login/Token und RaceControl). Die Aussage, Broadcast-Tools seien laut Motorsport Games ausdrücklich nicht betroffen, stammt aus einer Sekundärquelle (Traxion, Seite war nicht abrufbar) und ist **unbestätigt**.
+Hinweis: Auf der offiziellen Seite vom November 2026 werden lokale Daten, Overlays und Broadcast-Tools **gar nicht erwähnt**. Dass sie „nicht betroffen“ sind, folgt aus dem Wortlaut (es geht nur um Steam-Login/Token und RaceControl). Traxion hat laut Artikel vom 05.11.2026 bei Motorsport Games nachgefragt: Zusatzprogramme wie Karrieremodi oder Broadcast-Tools sind nicht betroffen (gelesen am 23.12.2026: https://traxion.gg/le-mans-ultimate-cracks-down-on-third-party-stat-tracking-tools-following-legal-and-stability-concerns/). Telemetrie-Apps nennt keine Quelle wörtlich. EULA 2.1.3: keine kommerzielle Nutzung, die App also kostenlos lassen oder vorher fragen.
 
 ---
 

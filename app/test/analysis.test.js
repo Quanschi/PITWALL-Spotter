@@ -45,7 +45,7 @@ assert.strictEqual(A.consistency([100, 100, 100]).percent, 100);
 assert.strictEqual(A.consistency([100]), null);
 // Offizielle Kurven: Eintrag passend zu Strecke und Länge, Apex = Tempominimum nahe der Kurve
 {
-  const d = Array.from({ length: 4084 }, (_, i) => i), c = { d, t: d, x: d, z: d, n: d.map(() => 3), v: d.map(m => 200 - Math.max(0, 60 - Math.abs(m - 410))) };
+  const d = Array.from({ length: 4084 }, (_, i) => i), c = { d, t: d, x: d, z: d, g: d.map(() => 1), b: d.map(() => 0), n: d.map(() => 3), v: d.map(m => 200 - Math.max(0, 60 - Math.abs(m - 410))) };
   const rows = [{ track: 'Teststrecke', length_m: 4083.5, turns: [['1', 395], ['9', 3125]] }];
   const T = A.turns(A.turnDef(rows, 'Teststrecke', 4083.5), c);
   assert.strictEqual(T.map(k => k.n).join(' '), '1 9');
@@ -71,6 +71,16 @@ assert.strictEqual(A.consistency([100]), null);
   assert.strictEqual(A.timeLoss(null, [good, early], 1000).length, 0);
 }
 
+// Apex = Übergang von der Bremse aufs Gas, nicht die langsamste Stelle
+{
+  const d = Array.from({ length: 1001 }, (_, i) => i), c = { d, t: d.map(m => m / 40), x: d, z: d, n: d.map(() => 3), v: d.map(m => 200 - Math.max(0, 90 - Math.abs(m - 510))), b: d.map(m => m >= 400 && m < 480 ? 0.8 : 0), g: d.map(m => m >= 400 && m < 492 ? 0 : 1) };
+  const def = { length_m: 1000, turns: [['1', 500]] };
+  assert.strictEqual(A.turns(def, c)[0].d, 492);
+  const s = A.turnStats({ c }, A.turnRanges([{ n: '1', d: 492 }], 1000)[0]);
+  assert.strictEqual(s.apex, 492); assert.strictEqual(s.roll, 13); assert.strictEqual(s.brake, 92);
+  assert.strictEqual(A.turns(def, { ...c, b: d.map(() => 0) })[0].d, 510, 'ohne Bremsen: langsamste Stelle');
+}
+
 // Kurvenwerte: Bremspunkt, Gas und Tempo am Apex; Bereiche überschneiden sich nicht
 {
   const R = A.turnRanges([{ n: '1', d: 500 }, { n: '2', d: 560 }], 1000);
@@ -80,7 +90,7 @@ assert.strictEqual(A.consistency([100]), null);
   assert.strictEqual(s.apex, 500);
   assert.strictEqual(s.brake, 100);
   assert.strictEqual(s.lift, 100);
-  assert.strictEqual(s.gas, 0);
+  assert.strictEqual(s.roll, 2, 'von der Bremse bis aufs Gas');
   assert.ok(Math.abs(s.v - 130) < 0.01);
 }
 // Innen/außen: Rechts- und Linkskurve, Runde a fährt den kleineren Radius

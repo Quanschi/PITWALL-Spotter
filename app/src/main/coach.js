@@ -19,7 +19,8 @@ function zonesOf(c, def, len) {
     const until = Math.min(list[i + 1]?.from ?? len, (z.gas ?? z.end) + 100);
     const idx = [];
     for (let k = 0; k < c.d.length; k++) if (c.d[k] >= z.from && c.d[k] <= until) idx.push(k);
-    const apex = idx.reduce((a, k) => c.v[k] < c.v[a] ? k : a, idx[0]);
+    // Apex = Übergang von der Bremse aufs Gas, sonst die langsamste Stelle
+    const on = idx.find(k => c.d[k] === z.gas), apex = on ?? idx.reduce((a, k) => c.v[k] < c.v[a] ? k : a, idx[0]);
     // Lösen = nach dem letzten festen Bremsdruck (halbe Spitze)
     const firm = idx.filter(k => c.d[k] <= z.end && c.b[k] >= z.peak * 0.5).at(-1);
     const gas = z.gas != null && z.gas < until ? z.gas : z.end;
@@ -124,7 +125,7 @@ class Coach {
     const p = this.mine;
     if (p.length < 5) return null;
     const c = { t: p.map(f => f.t), d: p.map(f => z.from - this.ahead(z.from, f.d)), g: p.map(f => f.g), b: p.map(f => f.b) };
-    const b = A.brakes(c)[0], low = Math.min(...p.map(f => f.v)), far = (x, late, early, same) => Math.abs(x) < 3 ? same : Math.round(Math.abs(x)) + ' m ' + (x > 0 ? late : early);
+    const b = A.brakes(c)[0], low = b?.gas != null ? p[c.d.indexOf(b.gas)].v : Math.min(...p.map(f => f.v)), far = (x, late, early, same) => Math.abs(x) < 3 ? same : Math.round(Math.abs(x)) + ' m ' + (x > 0 ? late : early);
     const brake = b ? b.from - z.from : null, gas = b?.gas != null ? b.gas - z.gas : null;
     return { t, brake, gas, view: {
       label: z.name + ' gebremst', big: brake == null ? 'gar nicht' : far(brake, 'später', 'früher', 'gleich'), off: brake == null || Math.abs(brake) >= 3,

@@ -9,7 +9,7 @@ function lap(shift = 0, v0 = 50) {
   for (let d = 0; d <= LEN; d++) {
     const k = [500, 1500].map(p => d - p - shift).find(x => x >= 0 && x < 100);
     c.t.push(d / v0); c.d.push(d); c.x.push(1000 * Math.sin(d / LEN * 2 * Math.PI)); c.z.push(1000 * Math.cos(d / LEN * 2 * Math.PI));
-    c.b.push(k == null ? 0 : k < 60 ? 1 : k < 90 ? 0.3 : 0); c.g.push(k == null ? 1 : 0); c.v.push(k == null ? 200 : 200 - k); c.n.push(k == null ? 5 : 3);
+    c.b.push(k == null ? 0 : k < 60 ? 1 : k < 90 ? 0.3 : 0); c.g.push(k == null ? 1 : 0); c.v.push(200 - ([500, 1500].map(p => d - p - shift).find(x => x >= 0 && x <= 100) ?? 0)); c.n.push(k == null ? 5 : 3);
   }
   return { time: LEN / v0, trackLen: LEN, channels: c };
 }
@@ -26,7 +26,7 @@ const drive = (coach, own, opts = OPTIONS, from = 0, to = LEN, t0 = 0) => { cons
   assert.strictEqual(at[499].kind, 'count'); assert.strictEqual(at[500].kind, 'brake', 'genau am Bremspunkt, ohne Versatz');
   assert.strictEqual(at[570].kind, 'release'); assert.strictEqual(at[605].kind, 'gas');
   const fb = Object.values(at).find(v => v.kind === 'feedback');
-  assert.strictEqual(fb.big, '12 m später'); assert(/Jonas 101/.test(fb.foot[1]), fb.foot[1]);
+  assert.strictEqual(fb.big, '12 m später'); assert(/Scheitel 100 · Jonas 100/.test(fb.foot[1]), fb.foot[1]);
   assert.strictEqual(at[1500].label, 'T6'); assert.strictEqual(at[1500].kind, 'brake');
   // über Start/Ziel: die nächste Runde zählt wieder auf T1
   const two = Object.fromEntries(drive(co, lap(), OPTIONS, 0, 600, 40));

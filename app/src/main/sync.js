@@ -586,6 +586,14 @@ class Sync {
     return data || [];
   }
 
+  // Schnellste geteilte Runde mit diesem Automodell. undefined = keine, null = nicht abrufbar
+  async fastestLap(track, model) {
+    if (!this.user) return null;
+    const { data, error } = await this.db.from('training_laps').select('driver_name, lap_time, file_path').eq('track', track).eq('vehicle', model).order('lap_time').limit(1);
+    if (error) { this.log('fastestLap', error.message); return null; }
+    return data?.[0];
+  }
+
   async fetchLap(filePath) {
     const { data, error } = await this.db.storage.from('training-laps').download(filePath);
     if (error) throw new Error(error.message);

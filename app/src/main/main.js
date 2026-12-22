@@ -3,6 +3,7 @@ const path = require('path');
 const fs = require('fs');
 const { Sync } = require('./sync');
 const { Engine } = require('./engine');
+const { CoachLive } = require('./coachlive');
 const trackdata = require('./trackdata');
 const lapview = require('./lapview');
 const trackmap = require('./trackmap');
@@ -29,6 +30,9 @@ const DEFAULTS = {
   autostart: false, tray: true, autoUpdate: true, useRest: true,
   trainingRecord: true,
   trainRef: 'best', trainRefLap: null, // Vergleichsrunde im Trainings-Overlay: best | team | last | pick
+  overlayOn: true, raceOverlay: true, trainOverlay: true, // alle Overlays | Renn-Overlay | Trainings-Overlay
+  pillPos: null, coachOpen: true,     // Trainings-Overlay: { cx, y } (Mitte oben), aufgeklappt
+  coach: { brakes: true, curve: true, meters: true, gas: true, tempo: true, feedback: true, lap: true },
 };
 
 const settings = {
@@ -60,7 +64,7 @@ const secureStorage = {
   removeItem(k) { delete this.read()[k]; this.write(); },
 };
 
-let pillWin = null, pillStatus = null;
+let pillWin = null, pillStatus = null, pillSize = { w: 130, h: 40 }, pillPos = null, pillData = null, coachLive = null;
 let settingsWin = null, overlayWin = null, tray = null, sync = null, engine = null;
 let overlayOn = true, overlayInteractive = true, settingsSection = 'start', lastState = null, lmuFront = false;
 let updater = null, updateReady = null; // heruntergeladenes Update (Version), wartet auf Neustart
@@ -84,8 +88,8 @@ function createSettings() {
   for (const [ev, key, on] of [['maximize', 'winMax', true], ['unmaximize', 'winMax', false], ['enter-full-screen', 'winFull', true], ['leave-full-screen', 'winFull', false]]) settingsWin.on(ev, () => settings.set(key, on));
   settingsWin.on('close', e => { if (settings.get('tray') && !app.isQuitting) { e.preventDefault(); settingsWin.hide(); } });
   settingsWin.on('closed', () => { settingsWin = null; });
-  settingsWin.on('show', updateOverlayVisibility);
-  settingsWin.on('hide', updateOverlayVisibility);
+  settingsWin.on('show', () => { updateOverlayVisibility(); updatePill(lastState); });
+  settingsWin.on('hide', () => { updateOverlayVisibility(); updatePill(lastState); });
 }
 
 function displayBounds() {
@@ -93,13 +97,16 @@ function displayBounds() {
   return (ds[settings.get('display')] || screen.getPrimaryDisplay()).workArea;
 }
 
+// Gemerkter Platz auf einem abgesteckten Bildschirm wäre unsichtbar.
+const onScreen = ({ x, y }) => screen.getAllDisplays().some(({ bounds: b }) => x > b.x - 200 && x < b.x + b.width - 40 && y >= b.y - 10 && y < b.y + b.height - 30);
+
 function createOverlay() {
   const wa = displayBounds();
   const pos = settings.get('rememberPos') && settings.get('overlayPos');
   const scale = settings.get('scale') / 100;
   overlayWin = new BrowserWindow({
     width: Math.round(360 * scale), height: Math.round(700 * scale),
-    x: pos ? pos.x : wa.x + wa.width - Math.round(364 * scale) - 20, y: pos ? pos.y : wa.y + 24,
+    x: pos && onScreen(pos) ? pos.x : wa.x + wa.width - Math.round(364 * scale) - 20, y: pos && onScreen(pos) ? pos.y : wa.y + 24,
     frame: false, transparent: true, resizable: false, alwaysOnTop: true, skipTaskbar: true, hasShadow: false,
     focusable: true, show: false, fullscreenable: false,
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true },
@@ -116,43 +123,60 @@ function createOverlay() {
   applyClickThrough();
 }
 
-// Kleiner Hinweis im Training: „PITWALL“ mit Punkt (grün = zeichnet auf, grau = pausiert, gelb = wartet).
+// Trainings-Overlay: klein „PITWALL“ mit Punkt (grün = zeichnet auf, grau = pausiert, gelb = wartet),
+// aufgeklappt mit Bremsansage gegen die Vergleichsrunde. Die Seite meldet ihre Größe (pillSize).
+function pillBounds() {
+  const wa = displayBounds(), { w, h } = pillSize, p = pillPos && onScreen({ x: pillPos.cx - w / 2, y: pillPos.y }) ? pillPos : { cx: wa.x + wa.width / 2, y: wa.y + 10 };
+  const d = screen.getDisplayNearestPoint({ x: Math.round(p.cx), y: Math.round(p.y) }).bounds;
+  return { x: Math.round(Math.max(d.x, Math.min(d.x + d.width - w, p.cx - w / 2))), y: Math.round(Math.max(d.y, Math.min(d.y + d.height - h, p.y))), width: w, height: h };
+}
+function movePill(p, save) {
+  pillPos = p;
+  if (save && settings.get('rememberPos')) settings.set('pillPos', p);
+  if (pillWin) pillWin.setBounds(pillBounds());
+}
 function createPill() {
-  const wa = displayBounds();
   pillWin = new BrowserWindow({
-    width: 200, height: 44, x: Math.round(wa.x + wa.width / 2 - 100), y: wa.y + 10,
+    ...pillBounds(),
     frame: false, transparent: true, resizable: false, alwaysOnTop: true, skipTaskbar: true, hasShadow: false,
     focusable: false, show: false, fullscreenable: false,
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true },
   });
   pillWin.setAlwaysOnTop(true, 'screen-saver');
-  pillWin.setIgnoreMouseEvents(true);
   pillWin.loadFile(path.join(__dirname, '..', 'renderer', 'pill.html'));
-  pillWin.webContents.on('did-finish-load', () => pillWin.webContents.send('state', { status: pillStatus }));
+  pillWin.webContents.on('did-finish-load', sendPill);
   pillWin.on('closed', () => { pillWin = null; });
+  applyClickThrough();
+}
+
+const overlayPreview = () => !!(settings.get('preview') && settingsWin && settingsWin.isVisible() && settingsSection === 'overlay');
+function sendPill() {
+  if (!pillWin || pillWin.isDestroyed()) return;
+  const demo = overlayPreview() && (pillStatus !== 'rec' || !pillData?.view);
+  pillWin.webContents.send('state', { status: demo ? 'rec' : pillStatus, demo, data: demo || pillStatus !== 'rec' ? null : pillData, open: settings.get('coachOpen') !== false, locked: !!settings.get('lockPos'), opts: settings.get('coach') });
 }
 
 function updatePill(st) {
-  const status = settings.get('trainingRecord') !== false ? st?.training?.status || null : null;
-  if (!pillWin) { if (!status) return; createPill(); }
-  if (status !== pillStatus) { pillStatus = status; pillWin.webContents.send('state', { status }); }
-  if (status && lmuFront && !pillWin.isVisible()) pillWin.showInactive();
-  if ((!status || !lmuFront) && pillWin.isVisible()) pillWin.hide();
+  pillStatus = settings.get('trainingRecord') !== false ? st?.training?.status || null : null;
+  if (pillStatus !== 'rec') pillData = null;
+  const preview = overlayPreview(), show = settings.get('trainOverlay') !== false && overlayOn && (preview || (pillStatus && lmuFront));
+  if (!pillWin) { if (!show) return; createPill(); }
+  sendPill();
+  if (show && !pillWin.isVisible()) pillWin.showInactive();
+  if (!show && pillWin.isVisible()) pillWin.hide();
 }
 
 function applyClickThrough() {
-  if (!overlayWin) return;
-  const through = settings.get('clickThrough') && !overlayInteractive;
-  overlayWin.setIgnoreMouseEvents(!!through, { forward: true });
+  const through = !!settings.get('clickThrough') && !overlayInteractive;
+  for (const w of [overlayWin, pillWin]) w?.setIgnoreMouseEvents(through, { forward: true });
 }
 
 // Sichtbar, wenn eingeschaltet und (Spotter, oder fahrend gemäß Einstellung) – oder Vorschau aus den Einstellungen.
 function shouldShowOverlay() {
   if (!overlayWin) return false;
   const st = lastState;
-  const preview = settings.get('preview') && settingsWin && settingsWin.isVisible() && settingsSection === 'overlay';
-  if (preview) return true;
-  if (!overlayOn) return false;
+  if (!overlayOn || settings.get('raceOverlay') === false) return false;
+  if (overlayPreview()) return true;
   // Nur solange LMU vorne ist (oder man gerade ins Overlay klickt) – raus getabbt = weg.
   if (!lmuFront && !overlayWin.isFocused()) return false;
   // Im Training kein Renn-Overlay, dort gibt es nur den kleinen Aufnahme-Hinweis.
@@ -177,11 +201,27 @@ function updateOverlayVisibility() {
 
 function resetOverlayPos() {
   settings.set('overlayPos', null);
+  movePill(null, true);
   if (!overlayWin) return;
   const wa = displayBounds();
   const [w] = overlayWin.getSize();
   overlayWin.setPosition(wa.x + wa.width - w - 20, wa.y + 24);
 }
+
+// Für die Platz-Vorschau in den Einstellungen: Lage der Fenster als Anteil des gewählten Bildschirms.
+function overlayRects() {
+  const wa = displayBounds(), rel = b => ({ x: (b.x - wa.x) / wa.width, y: (b.y - wa.y) / wa.height, w: b.width / wa.width, h: b.height / wa.height });
+  return { ratio: wa.width / wa.height, race: overlayWin ? rel(overlayWin.getBounds()) : null, pill: rel(pillBounds()) };
+}
+function moveOverlay(win, x, y) {
+  const wa = displayBounds(), px = Math.round(wa.x + x * wa.width), py = Math.round(wa.y + y * wa.height);
+  if (win === 'pill') return movePill({ cx: px + pillSize.w / 2, y: py }, true);
+  if (!overlayWin) return;
+  overlayWin.setPosition(px, py);
+  if (settings.get('rememberPos')) settings.set('overlayPos', { x: px, y: py });
+}
+
+function setOverlayOn(on) { overlayOn = !!on; settings.set('overlayOn', overlayOn); send(engine.state()); }
 
 function setOverlaySize(h) {
   if (!overlayWin) return;
@@ -193,7 +233,7 @@ function setOverlaySize(h) {
 
 function send(state) {
   lastState = state;
-  const payload = { ...state, settings: settings.data, overlayOn, interactive: overlayInteractive, displays: screen.getAllDisplays().map((d, i) => ({ label: (i === 0 ? 'Hauptbildschirm' : 'Bildschirm ' + (i + 1)) + ' · ' + d.size.width + '×' + d.size.height })), previewActive: shouldShowOverlay() && settingsSection === 'overlay' && settings.get('preview') && settingsWin?.isVisible(), version: app.getVersion(), update: updateReady };
+  const payload = { ...state, settings: settings.data, overlayOn, interactive: overlayInteractive, rects: overlayRects(), displays: screen.getAllDisplays().map((d, i) => ({ label: (i === 0 ? 'Hauptbildschirm' : 'Bildschirm ' + (i + 1)) + ' · ' + d.size.width + '×' + d.size.height })), previewActive: shouldShowOverlay() && settingsSection === 'overlay' && settings.get('preview') && settingsWin?.isVisible(), version: app.getVersion(), update: updateReady };
   for (const w of [settingsWin, overlayWin]) if (w && !w.isDestroyed()) w.webContents.send('state', payload);
   updateOverlayVisibility();
   updatePill(state);
@@ -218,7 +258,7 @@ function registerShortcuts() {
   globalShortcut.unregisterAll();
   const sc = settings.get('shortcuts');
   const reg = (acc, fn) => { try { if (acc) globalShortcut.register(acc, fn); } catch (e) { log('shortcut', acc, e.message); } };
-  reg(sc.toggle, () => { overlayOn = !overlayOn; send(engine.state()); });
+  reg(sc.toggle, () => setOverlayOn(!overlayOn));
   reg(sc.mouse, () => { overlayInteractive = !overlayInteractive; applyClickThrough(); send(engine.state()); });
   ['tab1', 'tab2', 'tab3', 'tab4', 'tab5'].forEach((k, i) => reg(sc[k], () => overlayWin?.webContents.send('action', { type: 'tab', tab: ['jetzt', 'box', 'plan', 'vorfaelle', 'toolbox'][i] })));
   reg(sc.incident, () => overlayWin?.webContents.send('action', { type: 'incident' }));
@@ -231,13 +271,15 @@ function createTray() {
   tray.setToolTip('Pitwall Spotter');
   const menu = () => Menu.buildFromTemplate([
     { label: 'Einstellungen', click: createSettings },
-    { label: overlayOn ? 'Overlay ausblenden' : 'Overlay einblenden', click: () => { overlayOn = !overlayOn; send(engine.state()); tray.setContextMenu(menu()); } },
+    { label: overlayOn ? 'Overlay ausblenden' : 'Overlay einblenden', click: () => { setOverlayOn(!overlayOn); tray.setContextMenu(menu()); } },
     { type: 'separator' },
     { label: 'Beenden', click: () => { app.isQuitting = true; app.quit(); } },
   ]);
   tray.setContextMenu(menu());
   tray.on('click', createSettings);
 }
+
+const turnRows = () => (turnData ??= trackdata.create(path.join(DATA, 'turns.json'), sync))();
 
 // ---- Befehle aus den Fenstern ----
 const commands = {
@@ -246,19 +288,27 @@ const commands = {
   reloadRaces: async () => { await sync.loadRaces(); await chooseRace(); return { ok: true }; },
   selectRace: async ({ teamId }) => { settings.set('raceTeamId', teamId); await sync.selectRace(teamId); return { ok: true }; },
   setSetting: async ({ key, value }) => {
+    const before = key === 'display' ? overlayRects() : null;
     settings.set(key, value);
     if (key === 'shortcuts') registerShortcuts();
     if (key === 'clickThrough') applyClickThrough();
     if (key === 'autostart') app.setLoginItemSettings({ openAtLogin: !!value });
     if (key === 'scale' || key === 'display') { const h = overlayWin?.getSize()[1] || 700; setOverlaySize(h / (settings.get('scale') / 100)); }
     if (key === 'carNumber') await sync.saveCarNumber(value);
-    if (key === 'display' && pillWin) { const wa = displayBounds(); pillWin.setPosition(Math.round(wa.x + wa.width / 2 - 100), wa.y + 10); }
+    // Anderer Bildschirm: beide Overlays ziehen an dieselbe Stelle dort um.
+    if (before) for (const w of ['race', 'pill']) if (before[w]) moveOverlay(w, Math.max(0, Math.min(0.95, before[w].x)), Math.max(0, Math.min(0.95, before[w].y)));
     send(engine.state());
     return { ok: true };
   },
   // Beim Belegen eines Tastenkürzels die globalen Kürzel kurz abschalten, sonst löst die gedrückte Kombination die alte Aktion aus.
   pauseShortcuts: async ({ on }) => { if (on) globalShortcut.unregisterAll(); else registerShortcuts(); return { ok: true }; },
-  setOverlayOn: async ({ on }) => { overlayOn = !!on; send(engine.state()); return { ok: true }; },
+  setOverlayOn: async ({ on }) => { setOverlayOn(on); return { ok: true }; },
+  moveOverlay: async ({ win, x, y }) => { if (![x, y].every(Number.isFinite)) return { ok: false }; moveOverlay(win, x, y); send(engine.state()); return { ok: true }; },
+  // Trainings-Overlay: Größe der Seite, Ziehen mit der Maus, Auf- und Zuklappen
+  pillSize: async ({ w, h }) => { if (!(w > 0 && w < 800 && h > 0 && h < 800)) return { ok: false }; pillSize = { w: Math.ceil(w), h: Math.ceil(h) }; if (pillWin) pillWin.setBounds(pillBounds()); return { ok: true }; },
+  pillGrab: async () => { const b = pillBounds(); return { ok: !settings.get('lockPos'), cx: b.x + b.width / 2, y: b.y }; },
+  pillMove: async ({ cx, y, done }) => { if (settings.get('lockPos') || ![cx, y].every(Number.isFinite)) return { ok: false }; movePill({ cx, y }, !!done); if (done) send(engine.state()); return { ok: true }; },
+  pillOpen: async ({ open }) => { settings.set('coachOpen', !!open); send(engine.state()); return { ok: true }; },
   setSection: async ({ section }) => { settingsSection = section; send(engine.state()); return { ok: true }; },
   checks: async () => engine.checks(),
   shareLap: async ({ id, setup }) => {
@@ -287,7 +337,7 @@ const commands = {
     catch (e) { log('lapData', e.message); return { ok: false }; }
   },
   // Kurvennummern: lokal gespeichert, aus der Datenbank nur Neues (trackdata.js).
-  turns: async () => ({ ok: true, rows: await (turnData ??= trackdata.create(path.join(DATA, 'turns.json'), sync))() }),
+  turns: async () => ({ ok: true, rows: await turnRows() }),
   // Streckenform mit Rändern für die Karte.
   outline: async ({ track }) => ({ ok: true, points: await (outlineData ??= trackdata.createOutline(path.join(DATA, 'strecken.json'), sync, t => trackmap.outline(engine.training.trackModel(t))))(String(track)) }),
   keepLap: async ({ id, keep }) => { const ok = engine.training.setKeep(id, keep); send(engine.state()); return { ok }; },
@@ -331,6 +381,8 @@ app.whenReady().then(async () => {
   settings.load();
   sync = new Sync({ storage: secureStorage, onChange: () => engine && sendThrottled(engine.state()), log, version: app.getVersion() });
   engine = new Engine({ sync, settings, memName: process.env.PITWALL_SPOTTER_MEM || 'LMU_Data', trainingDir: path.join(DATA, 'training'), onState: sendThrottled, log });
+  coachLive = new CoachLive({ training: engine.training, sync, settings, turns: turnRows, log, send: d => { pillData = d; if (pillWin?.isVisible()) sendPill(); } });
+  overlayOn = settings.get('overlayOn') !== false; pillPos = settings.get('rememberPos') ? settings.get('pillPos') : null;
   createOverlay();
   createSettings();
   if (settings.get('tray')) createTray();

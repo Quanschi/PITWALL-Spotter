@@ -6,18 +6,53 @@
 <title>Pitwall Training</title>
 <link rel="stylesheet" href="common.css">
 <style>
-html,body{background:transparent;height:100%;overflow:hidden}
-body{display:flex;align-items:flex-start;justify-content:center;padding-top:4px}
+html,body{background:transparent;overflow:hidden}
+#box{display:inline-flex;flex-direction:column;align-items:center;gap:6px;padding:4px;user-select:none;cursor:grab;touch-action:none}
+#box.locked{cursor:default}
 .pill{display:inline-flex;align-items:center;gap:9px;height:30px;padding:0 14px 0 12px;border-radius:999px;background:rgba(17,19,23,.82);border:1px solid rgba(46,51,60,.9)}
-.pill .dot{width:9px;height:9px}
+.dot{width:9px;height:9px;flex:none}
 .word{font:italic 700 17px Rajdhani,sans-serif;letter-spacing:.3px;color:var(--text);line-height:1}
 .word b{color:var(--lime)}
 .rec{animation:pw 1.4s ease-in-out infinite}
 @keyframes pw{0%,100%{opacity:1}50%{opacity:.3}}
+.coach{width:290px;box-sizing:border-box;border-radius:14px;background:rgba(17,19,23,.86);border:1px solid rgba(46,51,60,.9);padding:9px 12px 11px;display:flex;flex-direction:column;gap:6px;font-family:Rajdhani,sans-serif;color:var(--text);white-space:nowrap}
+.coach.brake{background:rgba(150,38,28,.92);border-color:#EC6B5A}
+.coach.release{border-color:var(--amber)}
+.coach.gas{background:rgba(20,120,55,.92);border-color:#22c55e}
+.row{display:flex;align-items:center;gap:8px}
+.sp{justify-content:space-between}
+.coach .word{font-size:15px}
+.ref{flex:1;text-align:right;font-size:13px;font-weight:700;color:#B9A3FB;overflow:hidden;text-overflow:ellipsis}
+.chev{all:unset;cursor:pointer;display:flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:6px;font-size:12px;color:var(--muted)}
+.chev:hover{background:#2E333C;color:var(--text)}
+.main{align-items:baseline;height:34px}
+#lbl{font-size:17px;font-weight:700}
+#big{font-weight:700;font-size:25px;line-height:34px}
+.coach svg{width:100%;height:40px;display:block;border-radius:6px;background:rgba(0,0,0,.3)}
+.foot{font-size:14px;font-weight:600;color:#B7BBC2}
+.gas .foot,.brake .foot{color:#fff}
+.lap{font-size:16px;font-weight:700}
+.track{height:7px;border-radius:4px;background:#2E333C;overflow:hidden}
+.track i{display:block;height:100%;background:#22c55e}
+.apex{display:grid;grid-template-columns:repeat(auto-fit,minmax(27px,1fr));gap:3px}
+.apex span{font-size:10px;text-align:center;padding:3px 0;border-radius:4px;background:rgba(34,197,94,.22);color:#86efac}
+.apex .no{background:#EC6B5A;color:#111317}
+[hidden]{display:none!important}
 </style>
 </head>
 <body>
-<div class="pill" role="status" id="pill"><span class="dot" id="dot"></span><span class="word">PIT<b>WALL</b></span><span class="sr" id="sr"></span></div>
+<div id="box">
+  <div class="pill" id="pill" role="status"><span class="dot"></span><span class="word">PIT<b>WALL</b></span></div>
+  <div class="coach" id="coach" hidden>
+    <div class="row"><span class="dot"></span><span class="word">PIT<b>WALL</b></span><span class="ref" id="ref"></span><button type="button" class="chev" id="close" aria-label="Einklappen" title="Einklappen">▴</button></div>
+    <div class="row sp main"><span id="lbl"></span><span class="mono" id="big"></span></div>
+    <svg id="curve" viewBox="0 0 266 40" preserveAspectRatio="none" aria-hidden="true"><polyline id="cg" fill="none" stroke="#22c55e" stroke-width="2.5"/><polyline id="cb" fill="none" stroke="#FF6B5A" stroke-width="2.5"/><line id="cx" y1="0" y2="40" stroke="#fff" stroke-width="2"/></svg>
+    <div class="row sp foot" id="foot"><span></span><span></span></div>
+  </div>
+  <div class="coach" id="lap" hidden></div>
+  <span class="sr" id="sr" role="status"></span>
+</div>
+<script src="shared.js"></script>
 <script src="pill.js"></script>
 </body>
 </html>

@@ -275,6 +275,8 @@ class Training {
       gas: Math.round(t.mUnfilteredThrottle * 100), brake: Math.round(t.mUnfilteredBrake * 100), steer: Math.round(t.mUnfilteredSteering * 100) / 100,
       lap: lapNo, best: this.bestFor(this.track, this.vehicle),
     };
+    // Für das Trainings-Overlay: Runden-Meter aus der letzten Wertung (ca. 5/s) bis jetzt weitergerechnet.
+    this.onFrame?.({ d: car.mLapDist + speed / 3.6 * Math.max(0, Math.min(0.5, t.mElapsedTime - info.mCurrentET)), t: t.mElapsedTime, v: speed, g: t.mUnfilteredThrottle, b: t.mUnfilteredBrake, track: this.track, car: t.mVehicleModel || this.vehicle });
   }
 
   // Auto verlassen (Garage, Menü) mitten in der Runde: trotzdem speichern, sonst fehlt genau der Abflug.
@@ -329,6 +331,7 @@ class Training {
       fs.writeFileSync(path.join(this.dir, meta.file), zlib.gzipSync(JSON.stringify({ ...meta, channels, slow: lap.slow, score: lap.score, setup: lap.setup })));
       this.laps.push(meta); this.saveIndex();
       this.log('training lap', meta.track, meta.lap, meta.time, meta.samples + ' Werte');
+      this.onLap?.(meta, channels);
       this.prune();
     } catch (e) { this.log('training save', e.message); }
     try { this.measure(meta.track, lap.score); } catch (e) { this.log('trackmap', e.message); }

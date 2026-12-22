@@ -1,11 +1,11 @@
 // Einstellungsfenster: Status, Training, Einstellungen (Overlay, Tastenkürzel, Fahrer-Modus, Allgemein).
 const cmd = (name, args) => window.spotter.cmd(name, args);
 let S = null;
-const ui = { section: 'status', sTab: 'overlay', check: null, conflict: null, keyErr: null, checkKey: 0, loginErr: '', busy: false, rec: null };
+const ui = { section: 'status', sTab: 'overlay', check: null, conflict: null, keyErr: null, checkKey: 0, loginErr: '', busy: false, rec: null, fold: {}, hold: false };
 const $nav = document.getElementById('nav');
 const $main = document.getElementById('main');
 
-window.spotter.onState(s => { S = s; if (!busyTyping()) render(); });
+window.spotter.onState(s => { S = s; if (!busyTyping() && !ui.hold) render(); });
 window.spotter.onAction(a => { if (a.type === 'section') go(a.section === 'start' ? 'status' : a.section); });
 
 function busyTyping() { const a = document.activeElement; return a && (a.tagName === 'SELECT' || (a.tagName === 'INPUT' && a.type !== 'checkbox' && a.type !== 'radio' && a.type !== 'range')); }
@@ -124,33 +124,39 @@ function renderCheck() {
 }
 
 // ---------- Overlay ----------
+// Links Vorschau zum An- und Abwählen, rechts Platz zum Ziehen, Aussehen und Seltenes zum Aufklappen.
+const OV_BLOCKS = [['live', 'Live-Leiste', 'Fahrer und Spotter', 'Fahrer · Jonas', 'sendet', 'var(--green)'], ['driver', 'Fahrer und Stint', 'Platz in der Klasse', 'Jonas · Stint 2', 'P3', ''], ['laps', 'Laps', 'Stint · Rennen', '12 / 34', '46 / 190', ''], ['tank', 'VE, Tank, Schaden', 'Box in', 'VE 42 % · 38 l', '9,4 L', 'var(--amber)'], ['tyres', 'Reifen', 'Medium', '96 · 95 · 98 · 97 %', '', ''], ['hint', 'Hinweis', 'Plan anpassen', '1,2 s langsamer als Plan', 'Ansehen', 'var(--amber)'], ['feed', 'Erkannt', 'Lap 46', 'Boxenstopp 42 s', '', ''], ['next', 'Als Nächstes', 'ab 21:40', 'Stint 3 · Arved', '34 L', 'var(--muted)']];
+const OV_TABS = [['jetzt', 'Jetzt'], ['box', 'Box'], ['plan', 'Stintplan'], ['vorfaelle', 'Vorfälle'], ['toolbox', 'Toolbox']];
+const COACH = [['curve', 'Telemetriekurve'], ['meters', 'Meter bis zum Bremspunkt'], ['gas', 'Lösen und Gas'], ['tempo', 'Scheiteltempo und Gang'], ['feedback', 'Rückmeldung nach der Kurve'], ['lap', 'Auswertung nach der Runde']];
+const PLACE_W = 390;
 function renderOverlay() {
-  const s = S.settings;
-  const radio = (key, opts) => `<div class="grid3" role="radiogroup">${opts.map(([v, t, sub]) => `<label class="opt ${s[key] === v ? 'on' : ''}"><input type="radio" name="${key}" value="${v}" data-key="${key}" ${s[key] === v ? 'checked' : ''} style="margin-top:3px"><span><span class="t">${t}</span>${sub ? `<span class="s">${sub}</span>` : ''}</span></label>`).join('')}</div>`;
-  const sel = (key, opts, num) => `<select data-key="${key}" ${num ? 'data-num="1"' : ''}>${opts.map(([v, l]) => `<option value="${v}" ${String(s[key]) === String(v) ? 'selected' : ''}>${l}</option>`).join('')}</select>`;
-  const chk = (key, label, val) => `<label class="switch"><input type="checkbox" data-key="${key}" ${val ? 'checked' : ''}>${label}</label>`;
-  const blocks = [['live', 'Live-Leiste Fahrer und Spotter'], ['driver', 'Fahrer, Stint, Platz in der Klasse'], ['laps', 'Laps im Stint und im Rennen'], ['tank', 'VE, Tank, Schaden, Box in'], ['tyres', 'Reifen'], ['hint', 'Hinweis Plan anpassen'], ['feed', 'Erkannt'], ['next', 'Als Nächstes']];
-  return `
-    <div class="card"><div class="lbl" style="margin-bottom:10px">Wenn du selbst fährst</div>
-      ${radio('whenDriving', [['hide', 'Overlay ausblenden', 'Die App sendet still im Hintergrund.'], ['box', 'Nur in der Box zeigen', 'Verschwindet beim Rausfahren.'], ['show', 'Overlay zeigen', 'Wie als Spotter.']])}</div>
-    <div class="cols"><div>
-    <div class="card"><div class="lbl" style="margin-bottom:4px">Platz und Aussehen</div>
-      <div class="set"><div class="t">Position</div><div style="display:flex;align-items:center;gap:16px;flex-wrap:wrap;justify-content:flex-end">${chk('rememberPos', 'merken', s.rememberPos)}${chk('lockPos', 'sperren', s.lockPos)}<button type="button" class="btn" data-act="resetpos" style="white-space:nowrap">Zurücksetzen</button></div></div>
-      <div class="set"><div class="t">Höhe</div>${sel('overlayHeight', [['jetzt', 'Automatisch'], ['500', 'Kompakt'], ['620', 'Mittel'], ['800', 'Groß'], ['full', 'Volle Bildschirmhöhe']])}</div>
-      <div class="set"><div class="t">Skalierung</div><div style="display:flex;align-items:center;gap:10px"><input type="range" min="70" max="150" step="5" value="${s.scale}" data-key="scale" data-num="1" aria-label="Skalierung" style="width:200px"><span class="mono" style="width:44px">${s.scale} %</span></div></div>
-      <div class="set"><div class="t">Deckkraft</div><div style="display:flex;align-items:center;gap:10px"><input type="range" min="60" max="100" step="2" value="${s.opacity}" data-key="opacity" data-num="1" aria-label="Deckkraft" style="width:200px"><span class="mono" style="width:44px">${s.opacity} %</span></div></div>
-      <div class="set"><div class="t">Bildschirm</div>${sel('display', (S.displays || [{ id: 0, label: 'Hauptbildschirm' }]).map((d, i) => [i, d.label || 'Bildschirm ' + (i + 1)]), true)}</div>
-      <div class="set"><div class="t">Startreiter</div>${sel('startTab', [['jetzt', 'Jetzt'], ['box', 'Box'], ['plan', 'Stintplan'], ['vorfaelle', 'Vorfälle'], ['toolbox', 'Toolbox']])}</div>
-      <div class="set"><div class="t">Klicks gehen ins Spiel</div>${chk('clickThrough', '', s.clickThrough)}</div>
-    </div>
-    </div><div class="stack" style="gap:18px">
-    <div class="card"><div class="lbl" style="margin-bottom:8px">Reiter „Jetzt“</div>
-      <div style="display:grid;grid-template-columns:1fr;gap:12px">${blocks.map(([k, l]) => `<label class="switch"><input type="checkbox" data-block="${k}" ${(s.blocks || {})[k] !== false ? 'checked' : ''}>${l}</label>`).join('')}</div></div>
-    <div class="card"><div class="lbl" style="margin-bottom:4px">Plan anpassen fragen</div>
-      <div class="set"><div class="t">Langsamer als Plan ab</div>${sel('replanThreshold', [[0.5, '0,5 s pro Lap'], [1, '1,0 s pro Lap'], [1.5, '1,5 s pro Lap'], [2, '2,0 s pro Lap']], true)}</div>
-      <div class="set"><div class="t">Gemessen über</div>${sel('replanCleanLaps', [[3, '3 Laps'], [5, '5 Laps'], [8, '8 Laps']], true)}</div>
-      <div class="set"><div class="t">Nach Ignorieren wieder ab</div>${sel('replanAgain', [[0.5, '+0,5 s mehr'], [1, '+1,0 s mehr'], [2, '+2,0 s mehr']], true)}</div>
-    </div></div></div>`;
+  const s = S.settings, on = S.overlayOn, coach = s.coach || {};
+  const seg = (key, opts, label, num) => `<div class="trseg ovseg" role="group" aria-label="${label}">${opts.map(([v, t]) => `<button type="button" class="${String(s[key]) === String(v) ? 'on' : ''}" aria-pressed="${String(s[key]) === String(v)}" data-pick="${key}" data-v="${v}" ${num ? 'data-num="1"' : ''}>${t}</button>`).join('')}</div>`;
+  const chk = (attrs, label, val) => `<label class="ovchk"><span>${label}</span><input type="checkbox" ${attrs} ${val ? 'checked' : ''}></label>`;
+  const slider = (key, label, lo, hi, step) => `<div class="ovrow"><span class="t">${label}</span><input type="range" min="${lo}" max="${hi}" step="${step}" value="${s[key]}" data-key="${key}" data-num="1" aria-label="${label}"><span class="mono">${s[key]} %</span></div>`;
+  const row = (label, body) => `<div class="ovline"><span>${label}</span>${body}</div>`;
+  const fold = (id, title, body) => `<section class="card ovfold"><button type="button" data-fold="${id}" aria-expanded="${!!ui.fold[id]}">${title}<span aria-hidden="true">${ui.fold[id] ? '▴' : '▾'}</span></button>${ui.fold[id] ? `<div>${body()}</div>` : ''}</section>`;
+  const R = S.rects || { ratio: 16 / 9 }, H = Math.round(PLACE_W / R.ratio), shown = OV_BLOCKS.filter(([k]) => (s.blocks || {})[k] !== false);
+  const place = (win, r, cls, inner, min) => { if (!r) return ''; const w = Math.max(min[0], r.w * PLACE_W), h = Math.max(min[1], r.h * H); return `<div class="ovwin ${cls}" data-win="${win}" title="${s.lockPos ? 'Position gesperrt' : 'Ziehen'}" style="left:${Math.max(0, Math.min(PLACE_W - w, r.x * PLACE_W + (r.w * PLACE_W - w) / 2))}px;top:${Math.max(0, Math.min(H - h, r.y * H))}px;width:${w}px;height:${h}px;cursor:${s.lockPos ? 'not-allowed' : 'move'}">${inner}</div>`; };
+  const start = OV_TABS.find(([k]) => k === s.startTab) || OV_TABS[0];
+  return `<div class="ovgrid"><section class="card ovpre" aria-label="Vorschau und Inhalt">
+      <div class="ovhead"><span class="lbl">So sieht es aus</span><span class="s">Teil anklicken: ein/aus</span></div>
+      <div class="ovdemo" style="opacity:${on && s.raceOverlay !== false ? s.opacity / 100 : 0.3}">
+        <div class="ovhead"><b class="ovbrand">PIT<b>WALL</b></b><span style="color:var(--green);font-size:11px">● live</span></div>
+        <div class="ovtabs"><span class="on">${start[1]}</span>${OV_TABS.filter(t => t !== start).map(([, t]) => `<span>${t}</span>`).join('')}</div>
+        ${OV_BLOCKS.map(([k, head, side, v, w, c]) => { const b = (s.blocks || {})[k] !== false; return `<button type="button" class="ovb ${b ? 'on' : ''}" data-blockbtn="${k}" aria-pressed="${b}" aria-label="${head} ${b ? 'ausblenden' : 'einblenden'}"><span class="s"><span>${head}</span><span>${b ? side : 'ausgeblendet'}</span></span>${b ? `<span class="v"><b>${v}</b><b class="mono" ${c ? `style="color:${c}"` : ''}>${w}</b></span>` : ''}</button>`; }).join('')}
+      </div></section>
+    <div class="ovcol">
+      <section class="card" aria-label="Platz"><div class="ovhead"><span class="lbl">Platz</span><span class="s">${s.lockPos ? 'Position gesperrt' : 'Hier ziehen oder direkt auf dem Bildschirm'}</span></div>
+        <div class="ovplace" id="ovplace" style="width:${PLACE_W}px;height:${H}px">${on && s.raceOverlay !== false ? place('race', R.race, 'race', shown.map((b, i) => `<i style="width:${[90, 70, 80, 95, 85, 60, 75, 65][i]}%"></i>`).join(''), [40, 40]) : ''}${on && s.trainOverlay !== false ? place('pill', R.pill, 'pillw', '<u></u>PIT<b>WALL</b>', [74, 18]) : ''}</div>
+        <div class="ovhead" style="margin-top:10px">${(S.displays || []).length > 1 ? seg('display', S.displays.map((d, i) => [i, 'Bildschirm ' + (i + 1)]), 'Bildschirm', true) : '<span></span>'}<span class="ovright">${chk('data-key="lockPos"', 'Sperren', s.lockPos)}<button type="button" class="btn" data-act="resetpos">Zurücksetzen</button></span></div>
+        <div class="ovtwo">${chk('data-key="raceOverlay"', 'Renn-Overlay', s.raceOverlay !== false)}${chk('data-key="trainOverlay"', 'Trainings-Overlay', s.trainOverlay !== false)}</div></section>
+      <section class="card" aria-label="Aussehen"><div class="lbl">Aussehen</div>${slider('scale', 'Größe', 70, 150, 5)}${slider('opacity', 'Deckkraft', 60, 100, 2)}<div class="ovrow"><span class="t">Höhe</span>${seg('overlayHeight', [['jetzt', 'Auto'], ['500', 'Kompakt'], ['620', 'Mittel'], ['800', 'Groß'], ['full', 'Voll']], 'Höhe')}</div></section>
+      <section class="card" aria-label="Beim Fahren"><div class="lbl" style="margin-bottom:8px">Wenn du selbst fährst</div>${seg('whenDriving', [['hide', 'Ausblenden'], ['box', 'Nur in der Box'], ['show', 'Anzeigen']], 'Wenn du selbst fährst')}<div class="s" style="margin-top:6px">${{ hide: 'Die App sendet still im Hintergrund.', box: 'Verschwindet beim Rausfahren.', show: 'Wie als Spotter.' }[s.whenDriving] || ''}</div></section>
+      ${fold('train', 'Trainings-Overlay', () => `${chk('data-coach="brakes"', 'Bremspunkte anzeigen', coach.brakes !== false)}<div class="ovtwo" style="${coach.brakes === false ? 'opacity:.4' : ''}">${COACH.map(([k, t]) => chk(`data-coach="${k}" ${coach.brakes === false ? 'disabled' : ''}`, t, coach[k] !== false)).join('')}</div><div class="s">Die Vergleichsrunde wählst du unter Training. Ohne Vergleichsrunde siehst du nur den kleinen Aufnahme-Hinweis.</div>`)}
+      ${fold('more', 'Mehr', () => `${row('Startreiter', seg('startTab', OV_TABS, 'Startreiter'))}${chk('data-key="clickThrough"', 'Klicks gehen ins Spiel', s.clickThrough)}${chk('data-key="rememberPos"', 'Position merken', s.rememberPos)}
+        <div class="lbl" style="margin-top:14px">Plan anpassen fragen</div>${row('Langsamer als Plan ab', seg('replanThreshold', [[0.5, '0,5 s'], [1, '1,0 s'], [1.5, '1,5 s'], [2, '2,0 s']], 'Langsamer als Plan ab', true))}${row('Gemessen über', seg('replanCleanLaps', [[3, '3 Laps'], [5, '5 Laps'], [8, '8 Laps']], 'Gemessen über', true))}${row('Nach Ignorieren wieder ab', seg('replanAgain', [[0.5, '+0,5 s'], [1, '+1,0 s'], [2, '+2,0 s']], 'Nach Ignorieren wieder ab', true))}`)}
+    </div></div>`;
 }
 
 // ---------- Fahrer-Modus ----------
@@ -213,7 +219,7 @@ function renderGeneral() {
 // ---------- Einstellungen (Reiter) ----------
 function renderSettings() {
   const t = ui.sTab;
-  const right = t === 'overlay' ? `<label class="switch"><input type="checkbox" data-key="preview" ${S.settings.preview ? 'checked' : ''}>Vorschau auf dem Bildschirm</label>`
+  const right = t === 'overlay' ? `<label class="switch"><input type="checkbox" data-key="preview" ${S.settings.preview ? 'checked' : ''}>Vorschau auf dem Bildschirm</label><label class="switch"><input type="checkbox" data-act="overlayon" ${S.overlayOn ? 'checked' : ''}>Alle Overlays</label>`
     : t === 'keys' ? '<button type="button" class="btn" data-act="keyresetall">Alle zurücksetzen</button>' : '';
   const tabs = `<div class="stabs" role="tablist" aria-label="Einstellungen">${STABS.map(([id, l]) => `<button type="button" role="tab" class="stab ${t === id ? 'on' : ''}" aria-selected="${t === id}" data-go="${id}">${l}</button>`).join('')}</div>`;
   return `<div style="display:flex;align-items:center;gap:14px"><h1>Einstellungen</h1><div style="flex:1"></div>${right}</div>${tabs}
@@ -226,6 +232,12 @@ document.addEventListener('click', async e => {
   if (g) return go(g.dataset.go);
   const r = e.target.closest('[data-rec]');
   if (r) { if (ui.rec === r.dataset.rec) { stopRec(); render(); } else startRec(r.dataset.rec); return; }
+  const p = e.target.closest('[data-pick]');
+  if (p) return set(p.dataset.pick, p.dataset.num ? Number(p.dataset.v) : p.dataset.v);
+  const f = e.target.closest('[data-fold]');
+  if (f) { ui.fold[f.dataset.fold] = !ui.fold[f.dataset.fold]; return render(); }
+  const b = e.target.closest('[data-blockbtn]');
+  if (b) return set('blocks', { ...S.settings.blocks, [b.dataset.blockbtn]: (S.settings.blocks || {})[b.dataset.blockbtn] === false });
   const t = e.target.closest('[data-act]');
   if (!t) return;
   switch (t.dataset.act) {
@@ -252,7 +264,7 @@ document.addEventListener('change', e => {
   const t = e.target;
   if (t.dataset.act === 'race') { cmd('selectRace', { teamId: t.value || null }); return; }
   if (t.dataset.act === 'overlayon') { cmd('setOverlayOn', { on: t.checked }); return; }
-  if (t.dataset.block) { set('blocks', { ...S.settings.blocks, [t.dataset.block]: t.checked }); return; }
+  if (t.dataset.coach) { set('coach', { ...S.settings.coach, [t.dataset.coach]: t.checked }); return; }
   const k = t.dataset.key;
   if (!k) return;
   if (k === 'carNumber') { set('carNumber', t.value.replace(/[^0-9]/g, '')); return; }
@@ -260,6 +272,24 @@ document.addEventListener('change', e => {
   set(k, v);
 });
 document.addEventListener('input', e => { const t = e.target; if (t.type === 'range') { t.nextElementSibling.textContent = t.value + ' %'; set(t.dataset.key, Number(t.value)); } });
+// Während man einen Regler oder ein Fenster in der Platz-Vorschau zieht, nicht neu zeichnen.
+document.addEventListener('pointerdown', e => {
+  if (e.target.type === 'range') ui.hold = true;
+  const win = e.target.closest('[data-win]');
+  if (!win || e.button || S.settings.lockPos) return;
+  e.preventDefault(); ui.hold = true;
+  const box = win.parentElement, x0 = e.clientX, y0 = e.clientY, l = win.offsetLeft, t = win.offsetTop;
+  const move = ev => { win.style.left = Math.max(0, Math.min(box.clientWidth - win.offsetWidth, l + ev.clientX - x0)) + 'px'; win.style.top = Math.max(0, Math.min(box.clientHeight - win.offsetHeight, t + ev.clientY - y0)) + 'px'; };
+  const up = () => {
+    window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up);
+    if (win.offsetLeft === l && win.offsetTop === t) return;
+    // Kleine Fenster sind hier größer gezeichnet als in echt: über die Mitte umrechnen.
+    const r = S.rects[win.dataset.win];
+    cmd('moveOverlay', { win: win.dataset.win, x: Math.max(0, Math.min(1 - r.w, (win.offsetLeft + win.offsetWidth / 2) / box.clientWidth - r.w / 2)), y: Math.max(0, Math.min(1 - r.h, win.offsetTop / box.clientHeight)) });
+  };
+  window.addEventListener('pointermove', move); window.addEventListener('pointerup', up);
+});
+window.addEventListener('pointerup', () => { if (ui.hold) { ui.hold = false; setTimeout(render, 0); } });
 document.addEventListener('keydown', e => {
   if (e.key === 'Enter' && e.target.dataset && e.target.dataset.key === 'carNumber') e.target.blur();
   if (ui.rec) {

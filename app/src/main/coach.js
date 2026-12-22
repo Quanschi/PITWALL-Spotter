@@ -6,26 +6,25 @@ const A = require('../renderer/analysis');
 const COUNTDOWN_M = 200;   // ab hier zählt der Bremspunkt herunter
 const GAS_SHOW_M = 60;     // so lange bleibt „GAS“ stehen
 const FEEDBACK_S = 4;      // so lange die Rückmeldung nach der Kurve
-const NAME_M = 130;        // so weit darf der Scheitel vom offiziellen Kurvenpunkt weg sein
+const NAME_M = 130;        // so weit darf die langsamste Stelle vom offiziellen Kurvenpunkt weg sein
 const SEARCH_M = 40, OFF_LINE_M = 20; // Suche entlang der Linie, größter Abstand quer dazu
 const OPTIONS = { brakes: true, curve: true, meters: true, gas: true, tempo: true, feedback: true, lap: true };
 
 const gearAt = (c, k) => { for (let i = k; i < Math.min(c.n?.length || 0, k + 40); i++) if (c.n[i]) return c.n[i]; return null; }; // beim Schalten kurz 0
 
-// Bremszonen der Vergleichsrunde mit Löse- und Gaspunkt, Scheitel und Kurvenname.
+// Bremszonen der Vergleichsrunde mit Löse- und Gaspunkt, langsamster Stelle und Kurvenname.
 function zonesOf(c, def, len) {
   const list = A.brakes(c);
   return list.map((z, i) => {
     const until = Math.min(list[i + 1]?.from ?? len, (z.gas ?? z.end) + 100);
     const idx = [];
     for (let k = 0; k < c.d.length; k++) if (c.d[k] >= z.from && c.d[k] <= until) idx.push(k);
-    // Apex = Übergang von der Bremse aufs Gas, sonst die langsamste Stelle
-    const on = idx.find(k => c.d[k] === z.gas), apex = on ?? idx.reduce((a, k) => c.v[k] < c.v[a] ? k : a, idx[0]);
+    const slow = idx.reduce((a, k) => c.v[k] < c.v[a] ? k : a, idx[0]);
     // Lösen = nach dem letzten festen Bremsdruck (halbe Spitze)
     const firm = idx.filter(k => c.d[k] <= z.end && c.b[k] >= z.peak * 0.5).at(-1);
     const gas = z.gas != null && z.gas < until ? z.gas : z.end;
-    const turn = (def?.turns || []).map(([n, m]) => [String(n), Math.abs(m - c.d[apex])]).sort((a, b) => a[1] - b[1])[0];
-    return { from: z.from, release: Math.min(c.d[firm], gas), gas, apex: c.d[apex], v: c.v[apex], gear: gearAt(c, apex), name: turn && turn[1] <= NAME_M ? 'T' + turn[0] : 'Kurve' };
+    const turn = (def?.turns || []).map(([n, m]) => [String(n), Math.abs(m - c.d[slow])]).sort((a, b) => a[1] - b[1])[0];
+    return { from: z.from, release: Math.min(c.d[firm], gas), gas, slow: c.d[slow], v: c.v[slow], gear: gearAt(c, slow), name: turn && turn[1] <= NAME_M ? 'T' + turn[0] : 'Kurve' };
   });
 }
 
@@ -106,7 +105,7 @@ class Coach {
   view(z, f, o) {
     const m = this.near ? this.ahead(z.from, f.d) : ((z.from - f.d) % this.len + this.len) % this.len, i = this.zi;
     if (!this.curves.has(i)) this.curves.set(i, curveOf(this.ref.c, z));
-    const cv = this.curves.get(i), foot = [`Scheitel ${Math.round(z.v)} km/h`, z.gear ? 'Gang ' + z.gear : ''];
+    const cv = this.curves.get(i), foot = [`Min. ${Math.round(z.v)} km/h`, z.gear ? 'Gang ' + z.gear : ''];
     const base = { zone: i, x: Math.max(1, Math.min(265, (z.from - m - cv.a) / (cv.b - cv.a) * 266)), curve: cv, foot };
     if (m > 0) {
       if (o.feedback && this.feedback && f.t - this.feedback.t < FEEDBACK_S && f.t >= this.feedback.t && m > COUNTDOWN_M / 2) return { ...base, kind: 'feedback', ...this.feedback.view };
@@ -115,7 +114,7 @@ class Coach {
         : { ...base, kind: 'next', label: z.name, big: m <= 100 ? 'gleich bremsen' : 'als Nächstes', close: m <= 50 };
     }
     if (this.ahead(z.release, f.d) > 0) return { ...base, kind: 'brake', label: z.name, big: 'JETZT BREMSEN' };
-    if (!o.gas) { const n = this.zones[(i + 1) % this.zones.length]; return { ...base, kind: 'next', label: n.name, big: 'als Nächstes', foot: [`Scheitel ${Math.round(n.v)} km/h`, n.gear ? 'Gang ' + n.gear : ''] }; }
+    if (!o.gas) { const n = this.zones[(i + 1) % this.zones.length]; return { ...base, kind: 'next', label: n.name, big: 'als Nächstes', foot: [`Min. ${Math.round(n.v)} km/h`, n.gear ? 'Gang ' + n.gear : ''] }; }
     if (this.ahead(z.gas, f.d) > 0) return { ...base, kind: 'release', label: z.name, big: 'LÖSEN → GAS' };
     return { ...base, kind: 'gas', label: z.name, big: 'GAS' };
   }
@@ -125,11 +124,11 @@ class Coach {
     const p = this.mine;
     if (p.length < 5) return null;
     const c = { t: p.map(f => f.t), d: p.map(f => z.from - this.ahead(z.from, f.d)), g: p.map(f => f.g), b: p.map(f => f.b) };
-    const b = A.brakes(c)[0], low = b?.gas != null ? p[c.d.indexOf(b.gas)].v : Math.min(...p.map(f => f.v)), far = (x, late, early, same) => Math.abs(x) < 3 ? same : Math.round(Math.abs(x)) + ' m ' + (x > 0 ? late : early);
+    const b = A.brakes(c)[0], low = Math.min(...p.map(f => f.v)), far = (x, late, early, same) => Math.abs(x) < 3 ? same : Math.round(Math.abs(x)) + ' m ' + (x > 0 ? late : early);
     const brake = b ? b.from - z.from : null, gas = b?.gas != null ? b.gas - z.gas : null;
     return { t, brake, gas, view: {
       label: z.name + ' gebremst', big: brake == null ? 'gar nicht' : far(brake, 'später', 'früher', 'gleich'), off: brake == null || Math.abs(brake) >= 3,
-      foot: [gas == null ? '' : 'am Gas ' + far(gas, 'später', 'früher', 'gleich'), `Scheitel ${Math.round(low)} · ${this.ref.name} ${Math.round(z.v)}`],
+      foot: [gas == null ? '' : 'am Gas ' + far(gas, 'später', 'früher', 'gleich'), `Min. ${Math.round(low)} · ${this.ref.name} ${Math.round(z.v)}`],
     } };
   }
 
@@ -138,7 +137,7 @@ class Coach {
     if (!this.ref) return null;
     const mine = A.track(channels);
     if (mine.d.length < 50) return null;
-    const list = this.def ? A.turns(this.def, this.ref.c) : this.zones.map((z, i) => ({ n: String(i + 1), d: z.apex }));
+    const list = this.def ? A.turns(this.def, this.ref.c) : this.zones.map((z, i) => ({ n: String(i + 1), d: z.slow }));
     const r = A.compareLine(mine, this.ref.c, this.len, undefined, list);
     return { time, diff: time - this.ref.time, same: Math.round(r.same * 100), apex: r.apex.map(a => ({ n: a.n, hit: a.hit })) };
   }

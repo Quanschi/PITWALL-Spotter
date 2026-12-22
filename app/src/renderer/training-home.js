@@ -132,7 +132,7 @@
 
     function reasons(x) {
       const out = [];
-      if (x.apex != null && x.apex <= -2) out.push(`Am Scheitel ${Math.round(-x.apex)} km/h langsamer`);
+      if (x.apex != null && x.apex <= -2) out.push(`Am Apex ${Math.round(-x.apex)} km/h langsamer`);
       if (x.brake != null && Math.abs(x.brake) >= 4) out.push(`Du bremst im Schnitt ${Math.round(Math.abs(x.brake))} m ${x.brake < 0 ? 'früher' : 'später'}`);
       return [out[0] || 'Kein einzelner Grund erkennbar', out[1] || `Am besten in deiner Runde mit ${lapTime(x.best.time)}`];
     }

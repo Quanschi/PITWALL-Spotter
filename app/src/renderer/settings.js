@@ -127,7 +127,7 @@ function renderCheck() {
 // Links Vorschau zum An- und Abwählen, rechts Platz zum Ziehen, Aussehen und Seltenes zum Aufklappen.
 const OV_BLOCKS = [['live', 'Live-Leiste', 'Fahrer und Spotter', 'Fahrer · Jonas', 'sendet', 'var(--green)'], ['driver', 'Fahrer und Stint', 'Platz in der Klasse', 'Jonas · Stint 2', 'P3', ''], ['laps', 'Laps', 'Stint · Rennen', '12 / 34', '46 / 190', ''], ['tank', 'VE, Tank, Schaden', 'Box in', 'VE 42 % · 38 l', '9,4 L', 'var(--amber)'], ['tyres', 'Reifen', 'Medium', '96 · 95 · 98 · 97 %', '', ''], ['hint', 'Hinweis', 'Plan anpassen', '1,2 s langsamer als Plan', 'Ansehen', 'var(--amber)'], ['feed', 'Erkannt', 'Lap 46', 'Boxenstopp 42 s', '', ''], ['next', 'Als Nächstes', 'ab 21:40', 'Stint 3 · Arved', '34 L', 'var(--muted)']];
 const OV_TABS = [['jetzt', 'Jetzt'], ['box', 'Box'], ['plan', 'Stintplan'], ['vorfaelle', 'Vorfälle'], ['toolbox', 'Toolbox']];
-const COACH = [['curve', 'Telemetriekurve'], ['meters', 'Meter bis zum Bremspunkt'], ['gas', 'Lösen und Gas'], ['tempo', 'Scheiteltempo und Gang'], ['feedback', 'Rückmeldung nach der Kurve'], ['lap', 'Auswertung nach der Runde']];
+const COACH = [['curve', 'Telemetriekurve'], ['meters', 'Meter bis zum Bremspunkt'], ['gas', 'Lösen und Gas'], ['tempo', 'Kurventempo und Gang'], ['feedback', 'Rückmeldung nach der Kurve'], ['lap', 'Auswertung nach der Runde']];
 const PLACE_W = 390;
 function renderOverlay() {
   const s = S.settings, on = S.overlayOn, coach = s.coach || {};

@@ -275,3 +275,5 @@
 .trpop.ctx .trck:last-of-type{border-bottom:0}
 .trsf{display:flex;justify-content:center;gap:10px;padding:10px 14px;border-top:1px solid var(--line)}
 .trsf .btn{display:flex;align-items:center;gap:8px}
+.trck select{min-height:28px;padding:0 6px;font-size:12px}
+.trpop.view>.trck:last-of-type{min-height:40px;border-bottom:0}

@@ -116,7 +116,7 @@
   const TRACES = {
     dt: { t: 'Δ Zeit', h: 34 }, v: { t: 'Speed', h: 46, u: ' km/h', max: r => Math.max(...r.map(x => Math.max(...x.c.v))) }, g: { t: 'Gas', h: 30, k: 100, u: ' %' }, b: { t: 'Bremse', h: 30, k: 100, u: ' %' },
     s: { t: 'Lenkung', h: 28, k: 100, u: ' %', mid: 1 }, n: { t: 'Gang', h: 24, max: () => 8 }, r: { t: 'Drehzahl', h: 34, max: r => Math.max(...r.map(x => x.env.maxRpm || 9000)) },
-    gl: { t: 'Längs-G', h: 34, n: 1, u: ' g', mid: 3 }, gq: { t: 'Quer-G', h: 34, n: 1, u: ' g', mid: 3 }, edge: { t: 'Abstand zum Rand', h: 30, n: 1, u: ' m', max: () => 8 }, aid: { t: 'ABS / TC', h: 20 },
+    gl: { t: 'Längs-G', h: 34, n: 1, u: ' g', mid: 3 }, gq: { t: 'Quer-G', h: 34, n: 1, u: ' g', mid: 3 }, edge: { t: 'Abstand zum Rand', h: 30, n: 1, u: ' m', max: () => 8 }, abs: { t: 'ABS', h: 20 }, tc: { t: 'TC', h: 20 }, aid: { t: 'ABS / TC', h: 20 },
   };
   const mode = () => V.b ? 'cmp' : 'one';
   const ICO = { x: '<path d="M6 6l12 12M18 6L6 18"/>', plus: '<path d="M12 5v14M5 12h14"/>', minus: '<path d="M5 12h14"/>', fit: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>', eye: '<circle cx="12" cy="12" r="3"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/>', swap: '<path d="M4 7h16M16 3l4 4-4 4M20 17H4M8 13l-4 4 4 4"/>', down: '<path d="M6 9l6 6 6-6"/>', back: '<path d="M15 5l-7 7 7 7"/>', tune: '<path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="3"/><circle cx="8" cy="17" r="3"/>' };
@@ -353,7 +353,7 @@
     }
     if (V.focus >= 0) {
       const i = V.focus, k = V.ranges[i], a = V.stats[0][i], b = cmp ? V.stats[1][i] : null, mt = v => v == null ? '–' : Math.round(v) + ' m', d = cmp ? segGap(k.seg) : null;
-      const rows = [['Vom Gas', x => mt(x.lift)], ['Bremspunkt', x => mt(x.brake)], ['Bremse max.', x => x.peak == null ? '–' : Math.round(x.peak * 100) + ' %'], ['Apex-Speed', x => Math.round(x.v)], ['Rollphase', x => mt(x.roll)], ['Ausgang', x => Math.round(x.out)], ['Zum Rand', x => x.edge == null ? '–' : de(Math.max(0, x.edge), 1) + ' m']];
+      const rows = [['Vom Gas', x => mt(x.lift)], ['Bremspunkt', x => mt(x.brake)], ['Bremse max.', x => x.peak == null ? '–' : Math.round(x.peak * 100) + ' %'], ['Apex-Speed', x => Math.round(x.v)], ['Rollphase', x => mt(x.roll)], ['Gas vor Apex', x => x.gas == null ? '–' : mt(-x.gas).replace('-', '−')], ['Ausgang', x => Math.round(x.out)], ['Zum Rand', x => x.edge == null ? '–' : de(Math.max(0, x.edge), 1) + ' m']];
       const ins = cmp && a ? A.inside(V.a.c, V.b.c, b ? b.apex : k.d) : null;
       out.push(box('turn', `right:${cmp && opts.live ? 236 : 14}px;top:58px;width:${cmp ? 232 : 190}px`, '100% 0', `<div class="trkt"><b>Kurve ${esc(k.n)}</b><b class="mono" style="color:${ink(d || 0)}">${d == null ? '' : gap(d)}</b><button type="button" class="ibtn" data-tr="focus" data-k="${i}" aria-label="Zurück zur ganzen Runde">${icon('x', 15)}</button></div>${rows.map(([t, f]) => `<div class="trkr"><span class="s">${t}</span><b class="mono" style="color:${AMBER}">${a ? f(a) : '–'}</b>${cmp ? `<b class="mono" style="color:#B9A3FB">${b ? f(b) : '–'}</b>` : ''}</div>`).join('')}${ins == null ? '' : `<div class="trkf">${Math.abs(ins) < 0.1 ? 'Gleiche Linie am Apex' : `A am Apex ${de(Math.abs(ins), 1)} m weiter ${ins > 0 ? 'innen' : 'außen'}`}</div>`}`, 'solid'));
     }
@@ -498,7 +498,7 @@
       <span class="s">Verläufe</span>${Object.entries(TRACES).filter(([k]) => k !== 'dt' || V.b).map(([k, T]) => chk('trace', k, T.t, list.includes(k))).join('')}
       <span class="s">Auf der Karte</span><div class="tr2">${chk('opt', 'corners', 'Kurven-Nr.', opts.corners)}${chk('opt', 'holo', 'Info am Punkt', opts.holo)}${chk('opt', 'apex', 'Apex', opts.apex)}${chk('opt', 'brakes', 'Bremsbereiche', opts.brakes)}${chk('opt', 'sectors', 'Sektoren', opts.sectors)}${V.b ? chk('opt', 'lineB', 'Linie von B', opts.lineB) : ''}${chk('off', 'legend', 'Legende', !opts.off.includes('legend'))}${V.b ? chk('off', 'diff', 'Zeitabstand', !opts.off.includes('diff')) : chk('off', 'mini', 'Streckenbild', !opts.off.includes('mini'))}</div>
       <label class="trck"><span>Tacho</span><select data-tr="tacho">${[['big', 'Groß'], ['dot', 'Am Fahrer'], ['off', 'Aus']].map(([k, t]) => `<option value="${k}" ${opts.tacho[m] === k ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
-      <span class="s">Fenster auf der Karte kannst du verschieben und am Rand größer oder kleiner ziehen. Doppelklick setzt eins zurück, Rechtsklick blendet aus. Verläufe ordnest du am Namen.</span></div>`;
+      </div>`;
   }
   function picker() {
     const other = V.pick === 'a' ? V.b : V.a, all = laps().filter(l => l.track === V.a.track);
@@ -580,7 +580,8 @@
     if (k === 'dt') { const d = deltaAt(m); return `<span style="color:${ink(d)}">${gap(d)}</span>`; }
     return V.runs.map((r, i) => {
       let v = null;
-      if (k === 'aid') v = r.c.abs ? nearest(r.c, 'abs', m) ? 'ABS' : nearest(r.c, 'tc', m) ? 'TC' : '–' : '–';
+      if (k === 'abs' || k === 'tc') v = r.c[k] ? nearest(r.c, k, m) ? 'an' : 'aus' : '–';
+      else if (k === 'aid') v = r.c.abs ? nearest(r.c, 'abs', m) ? 'ABS' : nearest(r.c, 'tc', m) ? 'TC' : '–' : '–';
       else if (k === 'n') v = r.c.n ? gear(r.c, m) : '–';
       else { const x = r.c[k] ? (k === 'edge' ? nearest(r.c, k, m) : A.at(r.c, k, m)) : null; v = x == null ? '–' : de(x * (T.k || 1), T.n || 0); }
       return `<span style="color:${traceInk(k, i) === VIOLET ? '#B9A3FB' : traceInk(k, i)}">${v}${V.b || v === '–' ? '' : T.u || ''}</span>`;

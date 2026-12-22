@@ -100,4 +100,25 @@ for (const side of [1, -1]) {
   assert.ok(A.inside(arc(102), arc(100), 78) < -1.9);
 }
 
+// Apex: engste Stelle am inneren Rand, nicht die langsamste und nicht der Gaspunkt
+{
+  const zlib = require('zlib'), { view } = require('../src/main/lapview');
+  // Gerade, 90° rechts (Radius 100 m, Meter 300 bis 457), Gerade. Das Auto kommt bei 420 m innen am nächsten.
+  const d = Array.from({ length: 401 }, (_, i) => i * 2), L = 157, w = m => Math.min(1, Math.max(0, (m - 300) / L)) * Math.PI / 2;
+  const x = [0], z = [0];
+  for (let i = 1; i < d.length; i++) { const h = w(d[i] - 1); x.push(x[i - 1] + 2 * Math.sin(h)); z.push(z[i - 1] + 2 * Math.cos(h)); }
+  const lat = m => 5 - 10 * Math.min(1, Math.abs(m - 420) / 100), sd = [799, ...Array.from({ length: 80 }, (_, i) => 3 + i * 10)]; // erster Wert noch von der Vorrunde
+  const score = { d: sd, pl: sd.map(lat), te: sd.map(m => lat(m) < 0 ? -6 : 6) };
+  const b = d.map(m => m >= 250 && m <= 340 ? 1 : 0), g = b.map((v, i) => v || (d[i] > 250 && d[i] < 360) ? 0 : 1);
+  const file = s => zlib.gzipSync(JSON.stringify({ time: 20, channels: { t: d.map(m => m / 40), d, x, z, v: d.map(m => 100 + Math.abs(m - 380) / 4), g, b, n: d.map(() => 3) }, score: s }));
+  const def = { length_m: 800, turns: [['1', 380]] }, c = A.track(view(file(score)).channels);
+  const k = A.turns(def, c)[0], s = A.turnStats({ c }, A.turnRanges([k], 800)[0]);
+  assert(Math.abs(k.d - 420) <= 4, 'Apex bei ' + k.d); assert.strictEqual(s.apex, k.d);
+  assert(Math.abs(s.edge - 1) < 0.5, 'Rand ' + s.edge); assert(Math.abs(s.gas + 60) <= 4, 'Gas ' + s.gas);
+  const left = { ...score, pl: score.pl.map(v => -v), te: score.te.map(v => -v) }; // innen nie erreicht: offizieller Punkt
+  const far = A.turns(def, A.track(view(file({ ...left, pl: left.pl.map(() => -4) })).channels))[0];
+  assert.strictEqual(far.d, 380);
+  assert.strictEqual(A.turns(def, A.track(view(file(undefined)).channels))[0].d, 360, 'ohne Randdaten: Gaspunkt');
+}
+
 console.log('analysis ok');

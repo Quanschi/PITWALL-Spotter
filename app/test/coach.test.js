@@ -26,7 +26,7 @@ const drive = (coach, own, opts = OPTIONS, from = 0, to = LEN, t0 = 0) => { cons
   assert.strictEqual(at[499].kind, 'count'); assert.strictEqual(at[500].kind, 'brake', 'genau am Bremspunkt, ohne Versatz');
   assert.strictEqual(at[570].kind, 'release'); assert.strictEqual(at[605].kind, 'gas');
   const fb = Object.values(at).find(v => v.kind === 'feedback');
-  assert.strictEqual(fb.big, '12 m später'); assert(/Scheitel 100 · Jonas 100/.test(fb.foot[1]), fb.foot[1]);
+  assert.strictEqual(fb.big, '12 m später'); assert(/Min. 100 · Jonas 100/.test(fb.foot[1]), fb.foot[1]);
   assert.strictEqual(at[1500].label, 'T6'); assert.strictEqual(at[1500].kind, 'brake');
   // über Start/Ziel: die nächste Runde zählt wieder auf T1
   const two = Object.fromEntries(drive(co, lap(), OPTIONS, 0, 600, 40));

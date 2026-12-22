@@ -2,7 +2,7 @@
 // Aufgeklappt mit Vergleichsrunde: Bremsansage, Kurve und Auswertung nach der Runde.
 const COLORS = { rec: 'var(--green)', pause: 'var(--muted)', wait: 'var(--amber)' };
 const TEXT = { rec: 'Pitwall zeichnet auf', pause: 'Pitwall pausiert', wait: 'Pitwall wartet auf LMU' };
-const DEMO = { ref: { name: 'Beste', time: 107.959 }, lap: null, view: { kind: 'count', label: 'T6 · Bremsen in', big: '120 m', x: 60, foot: ['Scheitel 142 km/h', 'Gang 3'],
+const DEMO = { ref: { name: 'Beste', time: 107.959 }, lap: null, view: { kind: 'count', label: 'T6 · Bremsen in', big: '120 m', x: 60, foot: ['Min. 142 km/h', 'Gang 3'],
   curve: { gas: '0,4 100,4 108,36 174,36 205,24 251,4 266,4', brake: '0,36 102,36 108,4 143,8 184,22 220,36 266,36' } } };
 const el = id => document.getElementById(id);
 const cmd = window.spotter.cmd;

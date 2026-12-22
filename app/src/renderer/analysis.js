@@ -87,7 +87,39 @@
   // Apex = Übergang von der Bremse aufs Gas (nächster an m, zwischen from und to). null = dort nicht gebremst.
   const apexOf = (zones, m, from, to) => zones.map(z => z.gas).filter(g => g != null && g >= from && g <= to).sort((a, b) => Math.abs(a - m) - Math.abs(b - m))[0] ?? null;
 
-  // Kurven einer Runde mit Apex. Ohne Bremsen die langsamste Stelle, ohne echtes Tempominimum (Knick) die Kurvenmitte.
+  // Richtungsänderung der Fahrlinie von a bis b in Grad, rechts plus.
+  function bend(c, a, b) {
+    const head = m => Math.atan2(at(c, 'z', m + 4) - at(c, 'z', m - 4), at(c, 'x', m + 4) - at(c, 'x', m - 4));
+    let w = head(a) - head(b);
+    while (w > Math.PI) w -= 2 * Math.PI;
+    while (w < -Math.PI) w += 2 * Math.PI;
+    return w * 180 / Math.PI;
+  }
+
+  // Apex: wo das Auto dem inneren Streckenrand am nächsten kommt. Gesucht wird, solange die Linie in Richtung der Kurve
+  // (offizieller Punkt m) dreht. null = keine Randdaten oder das Auto kommt innen nicht heran (Knick, reine Ausfahrt).
+  function innermost(c, m, lo, hi) {
+    if (!c.pl || !c.edge) return null;
+    const side = Math.sign(bend(c, Math.max(lo, m - 30), Math.min(hi, m + 30))), turning = d => bend(c, d - 8, d + 8) * side > 1.5;
+    let from = m, to = m;
+    while (from > lo && (turning(from - 4) || turning(from - 20))) from -= 4;
+    while (to < hi && (turning(to + 4) || turning(to + 20))) to += 4;
+    from = Math.max(lo, from); to = Math.min(hi, to);
+    let best = -1;
+    for (let k = 0; k < c.d.length; k++) if (c.d[k] >= from && c.d[k] <= to && c.pl[k] * side > 0 && (best < 0 || c.edge[k] < c.edge[best])) best = k;
+    // An der Grenze zur Nachbarkurve gehört die Stelle zu dieser, nicht zu m
+    return best < 0 || c.d[best] - lo < 3 || hi - c.d[best] < 3 ? null : c.d[best];
+  }
+
+  // Bereich, in dem der Apex einer Kurve liegen kann: bis zum Nachbarpunkt, bei gleicher Richtung nur bis zur Mitte.
+  function scope(def, i, c) {
+    const T = def.turns, m = T[i][1], len = +def.length_m, dir = k => Math.sign(bend(c, T[k][1] - 30, T[k][1] + 30));
+    const edge = k => T[k] ? dir(k) === dir(i) ? (T[k][1] + m) / 2 : T[k][1] : null;
+    return [Math.max(edge(i - 1) ?? 0, m - 150), Math.min(edge(i + 1) ?? len, m + 150)];
+  }
+
+  // Kurven einer Runde mit Apex. Fehlen Randdaten (ältere Runden): Übergang Bremse zu Gas, sonst langsamste Stelle.
+  // Kommt das Auto innen nicht heran, gilt der offizielle Kurvenpunkt.
   function turns(def, c) {
     if (!def || !c.d.length) return [];
     const zones = brakes(c);
@@ -103,8 +135,8 @@
       }
       if (best < 0) return null; // Runde endet vorher
       const real = c.d[best] - c.d[first] > 3 && c.d[last] - c.d[best] > 3;
-      const d = apexOf(zones, m, from, to) ?? (real ? c.d[best] : m);
-      return { n: String(n), d, v: at(c, 'v', d), gear: c.n ? Math.round(at(c, 'n', d)) : null };
+      const within = c.pl ? scope(def, i, c) : null, d = within ? innermost(c, m, ...within) ?? m : apexOf(zones, m, from, to) ?? (real ? c.d[best] : m);
+      return { n: String(n), d, m, within, v: at(c, 'v', d), gear: c.n ? Math.round(at(c, 'n', d)) : null };
     }).filter(Boolean);
   }
 
@@ -127,20 +159,21 @@
   function turnRanges(list, len) {
     return list.map((k, i) => {
       const a = i ? (list[i - 1].d + k.d) / 2 : 0, b = i < list.length - 1 ? (k.d + list[i + 1].d) / 2 : len;
-      return { n: k.n, d: k.d, seg: [a, b], near: [Math.max(a, k.d - 120), Math.min(b, k.d + 100)] };
+      return { n: k.n, d: k.d, seg: [a, b], near: [Math.max(a, Math.min(k.d, k.m ?? k.d) - 120), Math.min(b, Math.max(k.d, k.m ?? k.d) + 100)], m: k.m, within: k.within };
     });
   }
 
   // Was in einer Kurve zählt. Meter jeweils bis zum Apex dieser Runde (vor dem Apex positiv).
   function turnStats(lap, range, zones = brakes(lap.c)) {
-    const c = lap.c, [a, b] = range.seg, turn = apexOf(zones, range.d, Math.max(a, range.d - 70), Math.min(b, range.d + 70));
-    let k = turn == null ? -1 : c.d.indexOf(turn);
+    const c = lap.c, [a, b] = range.seg, mid = range.m ?? range.d, turn = apexOf(zones, mid, Math.max(a, mid - 70), Math.min(b, mid + 70));
+    const inner = c.pl && range.within ? innermost(c, mid, ...range.within) ?? mid : null, at0 = inner ?? turn;
+    let k = at0 == null ? -1 : c.d.findIndex(d => d >= at0);
     if (k < 0) for (let i = 0; i < c.d.length; i++) if (Math.abs(c.d[i] - range.d) <= 70 && c.d[i] >= a && c.d[i] <= b && (k < 0 || c.v[i] < c.v[k])) k = i;
     if (k < 0) return null;
     const apex = c.d[k], z = zones.filter(x => x.from >= a - 60 && x.from < apex).at(-1) || null;
     let lift = null;
     if (z) { let i = c.d.findIndex(d => d >= z.from); while (i > 0 && c.g[i - 1] < 0.6) i--; lift = c.d[i]; }
-    return { apex, v: c.v[k], gear: c.n ? c.n[k] : null, edge: c.edge ? c.edge[k] : null, brake: z ? apex - z.from : null, brakeAt: z ? z.from : null, peak: z ? z.peak : null, lift: lift == null ? null : apex - lift, roll: z && turn != null ? Math.max(0, apex - z.end) : null, out: at(c, 'v', b) };
+    return { apex, v: c.v[k], gear: c.n ? c.n[k] : null, edge: c.edge ? c.edge[k] : null, brake: z ? apex - z.from : null, brakeAt: z ? z.from : null, peak: z ? z.peak : null, lift: lift == null ? null : apex - lift, roll: z && turn != null ? Math.max(0, turn - z.end) : null, gas: z && turn != null ? turn - apex : null, out: at(c, 'v', b) };
   }
 
   // Vergleich der eigenen Runde mit der Vergleichsrunde: Apex je Kurve und Anteil gleicher Linie.
@@ -191,6 +224,6 @@
     return { ...meta, c: track(channels) };
   }
 
-  const api = { point, track, at, timeAt, delta, brakes, corners, turnDef, turns, apexOf, offset, inside, turnRanges, turnStats, compareLine, sectorEnds, consistency, timeLoss, prepare };
+  const api = { point, track, at, timeAt, delta, brakes, corners, turnDef, turns, innermost, apexOf, offset, inside, turnRanges, turnStats, compareLine, sectorEnds, consistency, timeLoss, prepare };
   if (typeof module !== 'undefined') module.exports = api; else window.Analysis = api;
 })();

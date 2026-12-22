@@ -383,6 +383,15 @@ function lockedStints() {
   return out;
 }
 
+// Trennlinie unter dem laufenden Stint: Rest von Hand neu rechnen, falls die App etwas nicht erkannt hat.
+// Rückgängig nur, solange das Neurechnen die letzte Planänderung ist (sonst gingen spätere verloren).
+function replanLine(canEdit, rest) {
+  const undo = S.lastReplan;
+  if (!canEdit || !(rest || undo)) return '';
+  const line = '<span class="rl"></span>';
+  return `<div class="replan">${line}${rest ? `<button type="button" data-act="replan" title="Startzeiten und Laps der folgenden Stints neu rechnen. Vor dem Übernehmen siehst du die Änderungen."><svg aria-hidden="true" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M13.5 8a5.5 5.5 0 1 1-1.6-3.9M13.5 2.5v3h-3"/></svg>Folgende neu rechnen</button>` : ''}${rest && undo ? '<span aria-hidden="true" style="color:#3A404B">·</span>' : ''}${undo ? `<button type="button" class="u" data-act="undoreplan" ${ui.undoing ? 'disabled' : ''} title="Holt den Plan von vor dem letzten Neurechnen zurück. Gefahrene Laps, Standzeiten und Reifen bleiben.">Rückgängig</button>` : ''}${line}</div>`;
+}
+
 function renderPlan() {
   const list = S.stints || [];
   const cur = curStint();
@@ -406,10 +415,10 @@ function renderPlan() {
         <span class="mono" style="font-size:12px;color:var(--muted);text-align:right;white-space:nowrap">${laps}</span>
         <span class="tdots" role="img" aria-label="${CORNERS.map(([c, , nm]) => nm + ': ' + (s['tire_' + c] || 'kein Wechsel')).join(', ')}">${dots}</span>
         <span class="grip" aria-hidden="true" style="opacity:${canDrag ? 1 : 0}">${'<i></i>'.repeat(6)}</span>
-      </button>${open ? renderStintEdit(s, canEdit && !locked[s.id], canEdit && k > curPos && !locked[s.id]) : ''}</div>`;
+      </button>${open ? renderStintEdit(s, canEdit && !locked[s.id], canEdit && k > curPos && !locked[s.id]) : ''}</div>${k === curPos ? replanLine(canEdit, k < list.length - 1) : ''}`;
   }).join('');
   return `<div style="padding:8px 4px 10px"><div class="lbl" style="display:grid;grid-template-columns:20px 4px 1fr 46px 62px 22px 12px;gap:7px;padding:0 12px 6px"><span>#</span><span></span><span>Fahrer</span><span>Start</span><span style="text-align:right">L</span><span></span><span></span></div>${rows}
-    ${ui.moved ? `<div class="undo" role="status"><span style="flex:1">${esc(ui.moved.text)}</span><button class="btn" data-act="undomove" style="min-height:28px">Rückgängig</button></div>` : ''}</div>`;
+    ${ui.moved ? `<div class="undo" role="status"><span style="flex:1">${esc(ui.moved.text)}</span>${ui.moved.changeId ? '<button class="btn" data-act="undomove" style="min-height:28px">Rückgängig</button>' : ''}</div>` : ''}</div>`;
 }
 
 function tireBudget() {
@@ -655,8 +664,8 @@ function renderTbStops(T) {
 
 function renderFix() {
   const f = ui.fix;
-  if (!f || !f.proposal) return `<div class="layer"><button class="btn" data-act="back" style="width:32px;padding:0" aria-label="Zurück">${ICON.back}</button><div style="color:var(--muted)">–</div></div>`;
-  const p = f.proposal;
+  if (!f || !f.proposal) return `<div class="layer"><button class="btn" data-act="back" style="width:32px;padding:0" aria-label="Zurück">${ICON.back}</button><div style="color:var(--muted)">${f?.manual ? 'Noch nicht möglich: Es fehlt eine gemessene Lapzeit oder der laufende Stint.' : '–'}</div></div>`;
+  const p = f.proposal, same = !p.patches.length && !p.newStints.length;
   const list = stintsP();
   let t = S.starts[(S.stints || []).findIndex(s => s.id === (list[p.fromIdx] || {}).id)] || Date.now() - (S.clockSkew || 0);
   const rows = [];
@@ -675,11 +684,11 @@ function renderFix() {
   added.forEach((s, k) => { rows.push({ n: list.length + k + 1, s, who: s.driver_name ? driverName(S, s) : 'offen', oldT: null, newT: t, oldL: null, newL: s.laps, isNew: true }); t += s.duration_minutes * 60000; });
   const incident = S.hint && S.hint.kind === 'incident';
   const dev = S.hint && S.hint.kind === 'stint' ? S.hint : null;
-  const reason = dev ? `Box nach ${dev.actual} statt ${dev.planned} Laps in Stint ${dev.idx + 1}` : incident ? S.hint.text : `Ø der letzten ${S.settings.replanCleanLaps || 5} sauberen Laps ${lapT(p.avgLap).slice(0, -2)} statt ${lapT(p.planned).slice(0, -2)} (${p.avgLap < (p.planned || p.avgLap) ? '−' : '+'}${Math.abs(p.avgLap - (p.planned || p.avgLap)).toFixed(1).replace('.', ',')} s)`;
+  const reason = f.manual && !S.hint ? `Gerechnet mit Ø ${lapT(p.avgLap).slice(0, -2)} und der aktuellen Restzeit.${same ? ' Der Plan passt schon, es ändert sich nichts.' : ''}` : dev ? `Box nach ${dev.actual} statt ${dev.planned} Laps in Stint ${dev.idx + 1}` : incident ? S.hint.text : `Ø der letzten ${S.settings.replanCleanLaps || 5} sauberen Laps ${lapT(p.avgLap).slice(0, -2)} statt ${lapT(p.planned).slice(0, -2)} (${p.avgLap < (p.planned || p.avgLap) ? '−' : '+'}${Math.abs(p.avgLap - (p.planned || p.avgLap)).toFixed(1).replace('.', ',')} s)`;
   const opts = [['replan', 'Neu rechnen', 'empfohlen', 'Startzeiten und Laps ab dem nächsten Stint mit der gemessenen Lapzeit'], ['wait', incident ? 'Weiterfahren' : 'Abwarten', '', incident ? 'Plan bleibt' : 'weiter messen']];
   const others = (S.presence || []).filter(x => x.openStint === 'plan' && x.user_id !== (S.user && S.user.id));
   return `<div class="layer">
-    <div style="display:flex;align-items:center;gap:8px"><button type="button" class="btn" data-act="back" aria-label="Zurück zu Jetzt" style="width:32px;padding:0">${ICON.back}</button><div style="flex:1"><div class="lbl">${dev ? 'Stopp' : incident ? 'Vorfall' : 'Rundenzeit'}</div><div style="font-size:15px;font-weight:600">Plan anpassen</div></div></div>
+    <div style="display:flex;align-items:center;gap:8px"><button type="button" class="btn" data-act="back" aria-label="Zurück" style="width:32px;padding:0">${ICON.back}</button><div style="flex:1"><div class="lbl">${dev ? 'Stopp' : incident ? 'Vorfall' : f.manual ? 'Stintplan' : 'Rundenzeit'}</div><div style="font-size:15px;font-weight:600">Plan anpassen</div></div></div>
     <div class="tile" style="font-size:12px;line-height:1.45">${esc(reason)}</div>
     <div class="lbl">Strategie</div>
     ${opts.map(([id, title, tag, sub]) => `<button type="button" class="opt ${ui.strat === id ? 'on' : ''}" data-act="strat" data-s="${id}" aria-pressed="${ui.strat === id}"><span style="display:flex;justify-content:space-between;gap:8px"><span style="font-size:13px;font-weight:600">${title}</span><span class="mono" style="font-size:10px;color:var(--amber)">${tag}</span></span><span style="display:block;font-size:11px;color:var(--muted);margin-top:2px;line-height:1.4">${sub}</span></button>`).join('')}
@@ -690,13 +699,14 @@ function renderFix() {
         <span class="mono" style="text-align:right">${r.oldL != null && r.oldL !== r.newL ? `<span style="color:var(--muted);text-decoration:line-through">${r.oldL}</span> ` : ''}<span style="color:${r.oldL !== r.newL ? 'var(--amber)' : 'var(--text)'}">${r.newL}</span></span></div>`).join('')}</div>
     ${added.length ? `<div class="hint pace" style="display:flex;gap:8px;font-size:12px;line-height:1.45"><span style="color:var(--amber)">${ICON.plus}</span><span><b>Neuer Stint ${list.length + 1} nötig</b> · ${added[0].laps} L</span></div>` : ''}` : ''}
     ${others.length ? `<div style="display:flex;align-items:center;gap:6px;font-size:11px;color:var(--muted)"><span class="dot" style="width:6px;height:6px;background:var(--violet)"></span><span style="color:var(--text)">${esc(others[0].name)}</span> sieht sich das auch gerade an</div>` : ''}
-    <div class="grid2"><button type="button" class="btn primary" data-act="applyfix" ${S.isMember ? '' : 'disabled'}>Übernehmen</button><button type="button" class="btn" data-act="back">Später</button></div>
+    <div class="grid2"><button type="button" class="btn primary" data-act="applyfix" ${S.isMember && !(same && ui.strat === 'replan') && !ui.applying ? '' : 'disabled'}>Übernehmen</button><button type="button" class="btn" data-act="back">Später</button></div>
   </div>`;
 }
 
 // ---------- Aktionen ----------
-async function openFix() {
-  ui.fix = { proposal: await cmd('proposal') };
+async function openFix(manual = false) {
+  const p = await cmd('proposal');
+  ui.fix = { proposal: p && p.patches ? p : null, manual };
   ui.strat = 'replan';
   cmd('openStint', { id: 'plan' });
   render();
@@ -740,10 +750,20 @@ $root.addEventListener('click', async e => {
     case 'driverchange': goDriverChange(); return;
     case 'fix': await openFix(); return;
     case 'ignore': cmd('ignoreHint'); break;
-    case 'back': ui.fix = null; ui.tab = 'jetzt'; cmd('openStint', { id: null }); break;
+    case 'replan': ui.moved = null; await openFix(true); return;
+    case 'undoreplan': {
+      ui.undoing = true; render();
+      const r = await cmd('undo', { changeId: S.lastReplan });
+      ui.undoing = false; ui.moved = { text: r && r.ok ? 'Alter Plan ist zurück' : 'Rückgängig hat nicht geklappt' }; break;
+    }
+    case 'back': ui.tab = ui.fix?.manual ? 'plan' : 'jetzt'; ui.fix = null; cmd('openStint', { id: null }); break;
     case 'strat': ui.strat = t.dataset.s; break;
     case 'applyfix':
-      if (ui.strat === 'replan') await cmd('applyProposal'); else await cmd('ignoreHint');
+      if (ui.applying) return;
+      ui.applying = true; render();
+      ui.moved = null;
+      if (ui.strat === 'replan') { const r = await cmd('applyProposal'); if (!r || !r.ok) ui.moved = { text: 'Nicht geändert: Der Plan wurde gerade schon angepasst oder ist nicht erreichbar.' }; } else await cmd('ignoreHint');
+      ui.applying = false;
       ui.fix = null; ui.tab = 'plan'; cmd('openStint', { id: null }); break;
     case 'openstint': ui.open = ui.open === id ? null : id; cmd('openStint', { id: ui.open }); break;
     case 'setdriver': { const m = S.members.find(x => x.user_id === t.dataset.user); cmd('updateStint', { id, patch: { user_id: m.user_id, driver_name: m.name } }); break; }

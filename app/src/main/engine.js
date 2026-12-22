@@ -925,7 +925,7 @@ class Engine {
       ...s, status: res.status, live: res.live || null, candidates: res.candidates || null,
       dbLive: s.live, feed: this.feed, hint: this.hint && this.hint.kind ? this.hint : null,
       stintIdx: this.stintIdx, currentStintId: this.stintIdx != null ? list[this.stintIdx]?.id : null,
-      lapsGuess: !!this.lapsGuess,
+      lapsGuess: !!this.lapsGuess, lastReplan: lastReplan(s.planChanges, this.stintIdx != null ? list[this.stintIdx] : null),
       incidentLoss: incidentLoss(s.incidents, this.sync.laps),
       cuts: res.live ? this.cutsInfo(res.live) : null,
       consumption: res.live ? this.consumption(res.live) : null,
@@ -939,6 +939,13 @@ class Engine {
       toolbox: res.status === 'ok' && res.live ? this.safeToolbox(res.live.slot) : null,
     };
   }
+}
+
+// Letztes Neurechnen, das sich noch gefahrlos zurücknehmen lässt: die neueste Planänderung, und keiner
+// der geänderten Stints ist schon vorbei.
+function lastReplan(changes, cur) {
+  const c = (changes || [])[0];
+  return c && !c.undone_at && Number(c.lap_time) > 0 && cur && c.from_position != null && c.from_position >= cur.position ? c.id : null;
 }
 
 // Zeitverlust je Vorfall: Lapzeit der Vorfall-Lap minus Median der 5 normalen Laps davor (Median: eine Ausreißer-Lap verzieht nichts).
@@ -973,4 +980,4 @@ function fmtLap(t) {
   return `${m}:${s.toFixed(3).padStart(6, '0')}`;
 }
 
-module.exports = { Engine, fmtLap, incidentLoss };
+module.exports = { Engine, fmtLap, incidentLoss, lastReplan };

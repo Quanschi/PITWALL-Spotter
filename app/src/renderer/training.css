@@ -139,8 +139,8 @@
 .trhud div.s{display:grid;grid-template-columns:50px minmax(0,1fr);gap:8px;align-items:center;font-size:11px}
 .trkt{display:flex;align-items:center;gap:8px;font-size:15px}
 .trkt b:first-child{flex:1}
-.trkr{display:grid;grid-auto-flow:column;grid-template-columns:minmax(0,1fr);grid-auto-columns:60px;align-items:center;height:26px;border-top:1px solid #2A2F38}
-.trkr b{text-align:right}
+.trkr{display:grid;grid-auto-flow:column;grid-template-columns:minmax(0,1fr);grid-auto-columns:92px;align-items:center;height:26px;border-top:1px solid #2A2F38}
+.trkr b,.trkr .s+.s,.trkr span+.s{text-align:right;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .trkf{border-top:1px solid #2A2F38;padding-top:6px;font-size:12px}
 .trtch{display:flex;align-items:center;gap:14px}
 .trtch>span{display:flex;flex-direction:column;align-items:center;gap:6px}
@@ -202,7 +202,7 @@
 .trtl{position:relative;flex:none;padding:8px 12px;display:flex;flex-direction:column;gap:4px;user-select:none}
 .trsize{position:absolute;left:0;right:0;top:-8px;height:14px;cursor:ns-resize;display:flex;justify-content:center;align-items:center;z-index:3}
 .trsize i{width:44px;height:4px;border-radius:2px;background:#4A515D}
-.trc{display:grid;grid-template-columns:96px minmax(0,1fr) 108px;gap:0 10px;align-items:center}
+.trc{display:grid;grid-template-columns:96px minmax(0,1fr) 124px;gap:0 10px;align-items:center}
 .trctl{height:38px}
 .trctl>span{display:flex;align-items:center;gap:8px}
 .trctl>span:last-child{justify-content:flex-end;gap:2px}
@@ -224,7 +224,7 @@
 .trname .s{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .trname button{all:unset;cursor:pointer;color:#6B7380;padding:0 4px;opacity:0}
 .trc:hover .trname button,.trname button:focus-visible{opacity:1}
-.trval{font-size:12px;font-weight:500;display:flex;justify-content:flex-end;gap:8px;white-space:nowrap}
+.trval{font-size:12px;font-weight:500;display:flex;justify-content:flex-end;align-items:baseline;gap:6px;white-space:nowrap}
 .trlay{position:absolute;left:106px;right:118px;top:0;bottom:0;pointer-events:none}
 .trlay.top{top:17px;z-index:2}
 .trlay.top>u{top:0;bottom:0}

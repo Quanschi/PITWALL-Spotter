@@ -114,7 +114,7 @@ for (const side of [1, -1]) {
   const def = { length_m: 800, turns: [['1', 380]] }, c = A.track(view(file(score)).channels);
   const k = A.turns(def, c)[0], s = A.turnStats({ c }, A.turnRanges([k], 800)[0]);
   assert(Math.abs(k.d - 420) <= 4, 'Apex bei ' + k.d); assert.strictEqual(s.apex, k.d);
-  assert(Math.abs(s.edge - 1) < 0.5, 'Rand ' + s.edge); assert(Math.abs(s.gas + 60) <= 4, 'Gas ' + s.gas);
+  assert(Math.abs(s.edge - 1) < 0.5, 'Rand ' + s.edge); assert(Math.abs(s.gasAt - 360) <= 2, 'Gas ' + s.gasAt); assert.strictEqual(s.out, A.at(c, 'v', k.d + 100));
   const left = { ...score, pl: score.pl.map(v => -v), te: score.te.map(v => -v) }; // innen nie erreicht: offizieller Punkt
   const far = A.turns(def, A.track(view(file({ ...left, pl: left.pl.map(() => -4) })).channels))[0];
   assert.strictEqual(far.d, 380);

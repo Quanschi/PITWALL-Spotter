@@ -173,6 +173,9 @@
     });
   }
 
+  // Kurvenausgang: 100 m hinter dem Apex, höchstens bis zur nächsten Kurve. Für alle Runden dieselbe Stelle.
+  const exitOf = range => Math.min(range.d + 100, range.seg[1]);
+
   // Was in einer Kurve zählt. Meter jeweils bis zum Apex dieser Runde (vor dem Apex positiv).
   function turnStats(lap, range, zones = brakes(lap.c)) {
     const c = lap.c, [a, b] = range.seg, mid = range.m ?? range.d, turn = apexOf(zones, mid, Math.max(a, mid - 70), Math.min(b, mid + 70));
@@ -180,10 +183,10 @@
     let k = at0 == null ? -1 : c.d.findIndex(d => d >= at0);
     if (k < 0) for (let i = 0; i < c.d.length; i++) if (Math.abs(c.d[i] - range.d) <= 70 && c.d[i] >= a && c.d[i] <= b && (k < 0 || c.v[i] < c.v[k])) k = i;
     if (k < 0) return null;
-    const apex = c.d[k], z = zones.filter(x => x.from >= a - 60 && x.from < apex).at(-1) || null;
+    const apex = c.d[k], z = zones.filter(x => (x.from >= a - 60 || x.end >= a) && x.from < Math.max(apex, range.d)).at(-1) || null;
     let lift = null;
     if (z) { let i = c.d.findIndex(d => d >= z.from); while (i > 0 && c.g[i - 1] < 0.6) i--; lift = c.d[i]; }
-    return { apex, v: c.v[k], gear: c.n ? c.n[k] : null, edge: c.edge ? c.edge[k] : null, brake: z ? apex - z.from : null, brakeAt: z ? z.from : null, peak: z ? z.peak : null, lift: lift == null ? null : apex - lift, roll: z && turn != null ? Math.max(0, turn - z.end) : null, gas: z && turn != null ? turn - apex : null, out: at(c, 'v', b) };
+    return { apex, v: c.v[k], gear: c.n ? c.n[k] : null, edge: c.edge ? c.edge[k] : null, brake: z ? apex - z.from : null, brakeAt: z ? z.from : null, peak: z ? z.peak : null, lift: lift == null ? null : apex - lift, roll: z && turn != null ? Math.max(0, turn - z.end) : null, liftAt: lift, gasAt: z ? turn : null, out: at(c, 'v', exitOf(range)) };
   }
 
   // Vergleich der eigenen Runde mit der Vergleichsrunde: Apex je Kurve und Anteil gleicher Linie.
@@ -234,6 +237,6 @@
     return { ...meta, c: track(channels) };
   }
 
-  const api = { point, track, at, timeAt, delta, gainMap, brakes, corners, turnDef, turns, innermost, apexOf, offset, inside, turnRanges, turnStats, compareLine, sectorEnds, consistency, timeLoss, prepare };
+  const api = { point, track, at, timeAt, delta, gainMap, brakes, corners, turnDef, turns, innermost, apexOf, offset, inside, turnRanges, exitOf, turnStats, compareLine, sectorEnds, consistency, timeLoss, prepare };
   if (typeof module !== 'undefined') module.exports = api; else window.Analysis = api;
 })();

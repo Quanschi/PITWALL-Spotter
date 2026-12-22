@@ -115,7 +115,7 @@
   // ---------- Aufbau ----------
   const TRACES = {
     dt: { t: 'Δ Zeit', h: 34 }, v: { t: 'Speed', h: 46, u: ' km/h', max: r => Math.max(...r.map(x => Math.max(...x.c.v))) }, g: { t: 'Gas', h: 30, k: 100, u: ' %' }, b: { t: 'Bremse', h: 30, k: 100, u: ' %' },
-    s: { t: 'Lenkung', h: 28, k: 100, u: ' %', mid: 1 }, n: { t: 'Gang', h: 24, max: () => 8 }, r: { t: 'Drehzahl', h: 34, max: r => Math.max(...r.map(x => x.env.maxRpm || 9000)) },
+    s: { t: 'Lenkung', h: 28, k: 100, u: ' %', mid: 1 }, n: { t: 'Gang', h: 24, max: () => 8 }, r: { t: 'Drehzahl', h: 34, u: ' U/min', max: r => Math.max(...r.map(x => x.env.maxRpm || 9000)) },
     gl: { t: 'Längs-G', h: 34, n: 1, u: ' g', mid: 3 }, gq: { t: 'Quer-G', h: 34, n: 1, u: ' g', mid: 3 }, edge: { t: 'Abstand zum Rand', h: 30, n: 1, u: ' m', max: () => 8 }, abs: { t: 'ABS', h: 20 }, tc: { t: 'TC', h: 20 }, aid: { t: 'ABS / TC', h: 20 },
   };
   const mode = () => V.b ? 'cmp' : 'one';
@@ -187,10 +187,10 @@
   function strip() {
     const out = [], has = k => opts.panels.includes(k);
     if (has('corners')) out.push(!V.corners.length ? '<div class="trq trpad s">Kurven für diese Strecke noch nicht festgelegt.</div>' : `<div class="trq trcs">${V.ranges.map((k, i) => {
-      const a = V.stats[0][i], b = V.b && V.stats[1][i], on = V.focus === i ? 'on' : '', head = `<button type="button" class="${on}" data-tr="focus" data-k="${i}" aria-label="Kurve ${esc(k.n)} ansehen">`;
-      if (!V.b) return `${head}<span class="s">T${esc(k.n)}</span><b class="mono">${a ? Math.round(a.v) : '–'}</b><span class="s">${a && a.gear != null ? 'G' + a.gear : ''}${a && a.brake ? ' · ' + Math.round(a.brake) + ' m' : ''}</span></button>`;
+      const a = V.stats[0][i], b = V.b && V.stats[1][i], on = V.focus === i ? 'on' : '', head = `<button type="button" class="${on}" data-tr="focus" data-k="${i}" aria-label="Kurve ${esc(k.n)} ansehen" title="${V.b ? 'Zeitabstand in Sekunden, Speed beider an Apex B' : 'Speed und Gang am Apex, Bremsweg bis zum Apex'}">`;
+      if (!V.b) return `${head}<span class="s">T${esc(k.n)}</span><b class="mono">${a ? Math.round(a.v) : '–'}</b><span class="s">km/h</span><span class="s">${a && a.gear != null ? 'G' + a.gear : ''}${a && a.brake ? ' · ' + Math.round(a.brake) + ' m' : ''}</span></button>`;
       const d = segGap(k.seg), h = Math.min(18, Math.abs(d) * 60);
-      return `${head}<span><span class="s">T${esc(k.n)}</span> <b class="mono" style="color:${ink(d)}">${gap(d).slice(0, -1)}</b></span><i><u style="background:${ink(d)};height:${h}px;${d > 0 ? 'top' : 'bottom'}:50%"></u></i><span class="mono"><span style="color:${AMBER}">${a ? Math.round(a.v) : '–'}</span> <span style="color:#B9A3FB">${b ? Math.round(b.v) : '–'}</span></span></button>`;
+      return `${head}<span><span class="s">T${esc(k.n)}</span> <b class="mono" style="color:${ink(d)}">${gap(d).slice(0, -1)}</b></span><i><u style="background:${ink(d)};height:${h}px;${d > 0 ? 'top' : 'bottom'}:50%"></u></i><span class="mono"><span style="color:${AMBER}">${Math.round(A.at(V.a.c, 'v', k.d))}</span> <span style="color:#B9A3FB">${Math.round(A.at(V.b.c, 'v', k.d))}</span></span><span class="s">km/h</span></button>`;
     }).join('')}</div>`);
     if (has('sectors')) {
       const sa = secTimes(V.a), sb = V.b && secTimes(V.b), pool = laps().filter(l => l.valid && l.track === V.a.track && l.car === V.a.car && l.s1 > 0 && l.s2 > 0);
@@ -360,9 +360,11 @@
     }
     if (V.focus >= 0) {
       const i = V.focus, k = V.ranges[i], a = V.stats[0][i], b = cmp ? V.stats[1][i] : null, mt = v => v == null ? '–' : Math.round(v) + ' m', d = cmp ? segGap(k.seg) : null;
-      const rows = [['Vom Gas', x => mt(x.lift)], ['Bremspunkt', x => mt(x.brake)], ['Bremse max.', x => x.peak == null ? '–' : Math.round(x.peak * 100) + ' %'], ['Apex-Speed', x => Math.round(x.v)], ['Rollphase', x => mt(x.roll)], ['Gas vor Apex', x => x.gas == null ? '–' : mt(-x.gas).replace('-', '−')], ['Ausgang', x => Math.round(x.out)], ['Zum Rand', x => x.edge == null ? '–' : de(Math.max(0, x.edge), 1) + ' m']];
+      // Meter zählen für beide bis zum selben Apex (Runde B), sonst wären sie nicht vergleichbar
+      const kmh = v => v == null ? '–' : Math.round(v) + ' km/h', apx = cmp ? 'Apex B' : 'Apex', to = m => m == null ? '–' : k.d - m > -0.5 ? mt(Math.max(0, k.d - m)) : `${Math.round(m - k.d)} m danach`;
+      const rows = [['Vom Gas vor ' + apx, x => to(x.liftAt)], ['Bremsen vor ' + apx, x => to(x.brakeAt)], ['Bremsdruck max.', x => x.peak == null ? '–' : Math.round(x.peak * 100) + ' %'], ['Rollen ohne Pedal', x => mt(x.roll)], ['Am Gas vor ' + apx, x => to(x.gasAt)], ['Speed an ' + apx, (x, r) => kmh(r ? A.at(r.c, 'v', k.d) : x.v)], [`Speed ${Math.round(A.exitOf(k) - k.d)} m nach ${apx}`, x => kmh(x.out)], ['Zum Rand an ' + apx, (x, r) => { const e = r && r.c.edge ? A.at(r.c, 'edge', k.d) : x.edge; return e == null ? '–' : de(Math.max(0, e), 1) + ' m'; }]].filter(([, f]) => [a, b].some(x => x && f(x) !== '–'));
       const ins = cmp && a ? A.inside(V.a.c, V.b.c, b ? b.apex : k.d) : null;
-      out.push(box('turn', `right:${cmp && opts.live ? 236 : 14}px;top:58px;width:${cmp ? 232 : 190}px`, '100% 0', `<div class="trkt"><b>Kurve ${esc(k.n)}</b><b class="mono" style="color:${ink(d || 0)}">${d == null ? '' : gap(d)}</b><button type="button" class="ibtn" data-tr="focus" data-k="${i}" aria-label="Zurück zur ganzen Runde">${icon('x', 15)}</button></div>${rows.map(([t, f]) => `<div class="trkr"><span class="s">${t}</span><b class="mono" style="color:${AMBER}">${a ? f(a) : '–'}</b>${cmp ? `<b class="mono" style="color:#B9A3FB">${b ? f(b) : '–'}</b>` : ''}</div>`).join('')}${ins == null ? '' : `<div class="trkf">${Math.abs(ins) < 0.1 ? 'Gleiche Linie am Apex' : `A am Apex ${de(Math.abs(ins), 1)} m weiter ${ins > 0 ? 'innen' : 'außen'}`}</div>`}`, 'solid'));
+      out.push(box('turn', `right:${cmp && opts.live ? 236 : 14}px;top:58px;width:${cmp ? 360 : 280}px`, '100% 0', `<div class="trkt"><b>Kurve ${esc(k.n)}</b><b class="mono" style="color:${ink(d || 0)}">${d == null ? '' : gap(d) + ' s'}</b><button type="button" class="ibtn" data-tr="focus" data-k="${i}" aria-label="Zurück zur ganzen Runde">${icon('x', 15)}</button></div>${cmp ? `<div class="trkr"><span></span><span class="s" style="color:${AMBER}">A ${esc(V.a.name)}</span><span class="s" style="color:#B9A3FB">B ${esc(V.b.name)}</span></div>` : ''}${rows.map(([t, f]) => `<div class="trkr"><span class="s">${t}</span><b class="mono" style="color:${AMBER}">${a ? f(a, cmp && V.a) : '–'}</b>${cmp ? `<b class="mono" style="color:#B9A3FB">${b ? f(b, V.b) : '–'}</b>` : ''}</div>`).join('')}${ins == null ? '' : `<div class="trkf">${Math.abs(ins) < 0.1 ? 'Gleiche Linie an Apex B' : `A fährt an Apex B ${de(Math.abs(ins), 1)} m weiter ${ins > 0 ? 'innen' : 'außen'}`}</div>`}`, 'solid'));
     }
     if (tacho === 'big') {
       const topR = Math.ceil(maxRpm() / 1000), ticks = Array.from({ length: topR + 1 }, (_, i) => { const w = angle(i * 1000) * Math.PI / 180, p = r => [113 + r * Math.cos(w), 113 + r * Math.sin(w)].map(x => x.toFixed(1)), c = i * 1000 >= maxRpm() * 0.93 ? RED : '#9BA0A9', [x1, y1] = p(90), [x2, y2] = p(83), [lx, ly] = p(71); return `<path d="M${x1} ${y1}L${x2} ${y2}" stroke="${c}" stroke-width="2"/><text x="${lx}" y="${ly}" fill="${c}" text-anchor="middle" dominant-baseline="central" class="mono" font-size="12">${i}</text>`; }).join('');
@@ -584,7 +586,7 @@
   const gear = (c, m) => { let n = nearest(c, 'n', m); for (let k = 4; !n && k <= 40 && A.at(c, 'v', m) > 15; k += 4) n = nearest(c, 'n', m + k); return n < 0 ? 'R' : n || 'N'; };
   function traceVal(k, m) {
     const T = TRACES[k];
-    if (k === 'dt') { const d = deltaAt(m); return `<span style="color:${ink(d)}">${gap(d)}</span>`; }
+    if (k === 'dt') { const d = deltaAt(m); return `<span style="color:${ink(d)}">${gap(d)} s</span>`; }
     return V.runs.map((r, i) => {
       let v = null;
       if (k === 'abs' || k === 'tc') v = r.c[k] ? nearest(r.c, k, m) ? 'an' : 'aus' : '–';
@@ -592,7 +594,7 @@
       else if (k === 'n') v = r.c.n ? gear(r.c, m) : '–';
       else { const x = r.c[k] ? (k === 'edge' ? nearest(r.c, k, m) : A.at(r.c, k, m)) : null; v = x == null ? '–' : de(x * (T.k || 1), T.n || 0); }
       return `<span style="color:${traceInk(k, i) === VIOLET ? '#B9A3FB' : traceInk(k, i)}">${v}${V.b || v === '–' ? '' : T.u || ''}</span>`;
-    }).join('');
+    }).join('') + (V.b && T.u ? `<span class="s">${T.u.trim()}</span>` : '');
   }
   function labels(px, seen, scale, spots) {
     const out = [], M = $('trmap');

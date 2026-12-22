@@ -45,6 +45,16 @@
     });
   }
 
+  // Wo a gegen b Zeit verliert (plus) oder gewinnt (minus), alle `step` Meter von -1 bis 1, geglättet über ca. 80 m.
+  // 1 = die stärksten Stellen dieser Runde; winzige Unterschiede (unter 0,04 s je 100 m) bleiben blass.
+  function gainMap(a, b, len, step = 5) {
+    const n = Math.max(1, Math.round(len / step)), dl = delta(a, b, len, n), W = Math.ceil(90 / step), w = Array.from({ length: 2 * W + 1 }, (_, i) => Math.exp(-(((i - W) * step / 35) ** 2) / 2));
+    const raw = Array.from({ length: n }, (_, i) => (dl[i + 1].dt - dl[i].dt) / (len / n));
+    const v = raw.map((_, i) => { let s = 0, g = 0; w.forEach((f, j) => { const k = i + j - W; if (k >= 0 && k < n) { s += raw[k] * f; g += f; } }); return s / g; });
+    const top = Math.max(0.0004, v.map(Math.abs).sort((x, y) => x - y)[Math.floor(n * 0.9)]);
+    return v.map(x => Math.max(-1, Math.min(1, x / top)));
+  }
+
   // Bremsphasen: Beginn, Ende und der Punkt, an dem danach wieder Gas kommt.
   function brakes(c) {
     const out = [];
@@ -224,6 +234,6 @@
     return { ...meta, c: track(channels) };
   }
 
-  const api = { point, track, at, timeAt, delta, brakes, corners, turnDef, turns, innermost, apexOf, offset, inside, turnRanges, turnStats, compareLine, sectorEnds, consistency, timeLoss, prepare };
+  const api = { point, track, at, timeAt, delta, gainMap, brakes, corners, turnDef, turns, innermost, apexOf, offset, inside, turnRanges, turnStats, compareLine, sectorEnds, consistency, timeLoss, prepare };
   if (typeof module !== 'undefined') module.exports = api; else window.Analysis = api;
 })();

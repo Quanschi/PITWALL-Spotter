@@ -298,21 +298,28 @@
 
   // ---------- Kartenebenen ----------
   const mix = (a, b, f) => `rgb(${a.map((v, i) => Math.round(v + (b[i] - v) * f)).join(',')})`;
-  const cR = [232, 92, 74], cA = [255, 176, 32], cG = [52, 199, 105], cN = [150, 156, 166];
+  const cR = [232, 92, 74], cA = [255, 176, 32], cG = [52, 199, 105], cN = [150, 156, 166], cB = [38, 43, 51];
   const ramp = f => f < 0.5 ? mix(cR, cA, f * 2) : mix(cA, cG, f * 2 - 1);
+  // Zeitgewinn an Runden-Meter m, -1 (A schneller) bis 1 (A langsamer), siehe Analysis.gainMap
+  const gainAt = m => { const g = V.gain ||= A.gainMap(V.a, V.b, V.len), f = clamp(m / V.len, 0, 1) * g.length - 0.5, i = clamp(Math.floor(f), 0, g.length - 2); return clamp(g[i] + (g[i + 1] - g[i]) * (f - i), -1, 1); };
+  // Runde in Stücke gleicher Farbe teilen. Jedes reicht etwas ins nächste hinein, damit keine Fugen bleiben.
+  function shades(col, lap, step = 5) {
+    const end = lap.c.d.at(-1), out = [];
+    let from = lap.c.d[0], cur = col(from);
+    for (let m = from + step; m <= end; m += step) { const k = col(m); if (k !== cur) { out.push([from, Math.min(end, m + 2), cur]); from = m; cur = k; } }
+    out.push([from, end, cur]);
+    return out;
+  }
   function colored(kind, attrs) {
-    const c = V.a.c, vmin = Math.min(...c.v), vmax = Math.max(...c.v), out = [];
+    const c = V.a.c, vmin = Math.min(...c.v), vmax = Math.max(...c.v);
     const col = m => {
       if (kind === 'speed') return ramp(Math.round((A.at(c, 'v', m) - vmin) / (vmax - vmin || 1) * 12) / 12);
       if (kind === 'gear') return ramp(clamp((Math.round(A.at(c, 'n', m)) - 1) / 5, 0, 1));
       if (kind === 'pedal') return A.at(c, 'b', m) > 0.1 ? RED : A.at(c, 'g', m) > 0.5 ? GREEN : AMBER;
-      if (kind === 'gain') { const d = segGap([Math.max(0, m - 20), Math.min(V.len, m + 20)]); return mix(cN, d < 0 ? cG : cR, Math.round(Math.min(1, Math.abs(d) / 0.03) * 4) / 4); }
+      if (kind === 'gain') return mix(cN, gainAt(m) < 0 ? cG : cR, Math.round(Math.abs(gainAt(m)) * 16) / 16);
       return AMBER;
     };
-    let from = c.d[0], cur = col(from);
-    for (let m = from + 8; m <= c.d.at(-1); m += 8) { const k = col(m); if (k !== cur) { out.push([from, m, cur]); from = m; cur = k; } }
-    out.push([from, c.d.at(-1), cur]);
-    return out.map(([a, b, k]) => `<path d="${path(stretch(V.a, a, b))}" stroke="${k}" ${attrs}/>`).join('');
+    return shades(col, V.a, kind === 'gain' ? 5 : 8).map(([a, b, k]) => `<path d="${path(stretch(V.a, a, b))}" stroke="${k}" ${attrs}/>`).join('');
   }
   function mapLayers() {
     const R = V.rp, kind = opts.color[mode()], cmp = !!V.b, showB = cmp && opts.lineB, fastA = !cmp || V.a.time <= V.b.time;
@@ -324,7 +331,7 @@
     const lineA = kind === 'driver' || kind === 'plain' ? one(0) : colored(kind, `${base} ${showB && fastA ? 'stroke-width="3.5" stroke-dasharray="11 8"' : 'stroke-width="5" stroke-linecap="round"'}`);
     // Ganz herausgezoomt: wo A Zeit gewinnt oder verliert
     let band = '';
-    if (cmp && kind === 'driver') for (let m = 0, n = 90, s = V.len / 90, k = 0; k < n; k++, m += s) { const d = segGap([m, Math.min(V.len, m + s)]); if (Math.abs(d) > 0.004) band += `<path d="${path(stretch(V.ref, m, Math.min(V.len, m + s)))}" stroke="${d > 0 ? RED : GREEN}" stroke-opacity="${(0.2 + Math.min(0.5, Math.abs(d) * 12)).toFixed(2)}" stroke-width="18" fill="none" vector-effect="non-scaling-stroke"/>`; }
+    if (cmp && kind === 'driver') band = `<path d="${path(stretch(V.ref, 0, V.len))}" stroke="#262B33" ${base} stroke-width="18"/>` + shades(m => mix(cB, gainAt(m) < 0 ? cG : cR, Math.round(Math.abs(gainAt(m)) ** 0.7 * 18) / 20), V.ref).map(([a, b, k]) => `<path d="${path(stretch(V.ref, a, b))}" stroke="${k}" ${base} stroke-width="18"/>`).join('');
     $('trlines').innerHTML = `<g id="trgain">${band}</g>` + (showB ? fastA ? one(1) + lineA : lineA + one(1) : lineA);
     const rails = !opts.brakes ? '' : V.runs.map((r, i) => i && !showB ? '' : V.zones[i].map(z => {
       const end = z.gas ?? z.end, off = 9 + i * 3.5, pts = [];

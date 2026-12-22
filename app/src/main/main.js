@@ -287,7 +287,11 @@ const commands = {
     const c = j.channels, step = Math.max(1, Math.round(c.t.length / ((j.time || 100) * 50)));
     const out = {};
     for (const k of ['t', 'd', 'x', 'z', 'v', 'g', 'b', 's', 'n']) out[k] = (c[k] || []).filter((_, i) => i % step === 0);
-    return { ok: true, time: j.time, trackLen: j.trackLen || null, channels: out };
+    const slow = {}, sc = j.slow || {};
+    for (const k of ['t', 'bias', 'absSet', 'tcSet', 'tcSlip', 'tcCut', ...['press', 'wear', 'tempM', 'brakeTemp'].flatMap(n => ['FL', 'FR', 'RL', 'RR'].map(w => n + w))]) if (Array.isArray(sc[k])) slow[k] = sc[k];
+    const env = {};
+    for (const k of ['ambient', 'trackTemp', 'rain', 'wetness', 'cloud', 'wind', 'compoundF', 'compoundR']) env[k] = j[k] ?? null;
+    return { ok: true, time: j.time, trackLen: j.trackLen || null, channels: out, slow, env };
   },
   keepLap: async ({ id, keep }) => { const ok = engine.training.setKeep(id, keep); send(engine.state()); return { ok }; },
   keepSession: async ({ session, keep }) => { const ok = engine.training.keepSession(session, keep); send(engine.state()); return { ok }; },

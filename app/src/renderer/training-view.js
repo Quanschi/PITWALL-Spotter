@@ -5,7 +5,7 @@
   const A = Analysis;
   const STORE = 'pitwall-training';
   const saved = (() => { try { return JSON.parse(localStorage.getItem(STORE)) || {}; } catch { return {}; } })();
-  const opts = { brakes: false, holo: true, corners: true, sectors: false, follow: false, speed: 1, ...saved.opts };
+  const opts = { brakes: false, holo: true, corners: true, sectors: false, follow: false, speed: 1, panels: [], list: 'laps', ...saved.opts };
   const filt = { q: '', track: '', car: '', tank: '', who: '', ...saved.filt, q2: undefined };
   const save = () => { try { localStorage.setItem(STORE, JSON.stringify({ opts, filt: { ...filt, q: '' } })); } catch {} };
 
@@ -22,7 +22,7 @@
   function laps() {
     const T = S.training || { laps: [] };
     const me = (S.user && S.user.name) || 'Ich';
-    const mine = (T.laps || []).map(l => ({ key: 'L:' + l.id, id: l.id, own: true, local: true, name: me, track: l.track, car: l.vehicle, time: l.time, s1: l.s1, s2: l.s2, tank: l.tank, tankPct: l.tankPct, valid: l.valid, reason: l.reason, lap: l.lap, at: l.at, shared: l.shared, keep: l.keep }));
+    const mine = (T.laps || []).map(l => ({ key: 'L:' + l.id, id: l.id, own: true, local: true, name: me, track: l.track, car: l.vehicle, time: l.time, s1: l.s1, s2: l.s2, s3: l.s3, tank: l.tank, tankPct: l.tankPct, valid: l.valid, reason: l.reason, lap: l.lap, at: l.at, shared: l.shared, keep: l.keep, session: l.session, sessionKeep: l.sessionKeep }));
     const others = (team || []).filter(l => !(S.user && l.user_id === S.user.id && mine.some(m => String(l.file_path).endsWith('/' + m.id + '.json.gz'))))
       .map(l => ({ key: 'T:' + l.file_path, path: l.file_path, own: !!(S.user && l.user_id === S.user.id), local: false, name: l.driver_name || '–', track: l.track, car: l.vehicle, time: Number(l.lap_time), s1: Number(l.s1) || null, s2: Number(l.s2) || null, tank: l.tank, tankPct: l.tank_pct, valid: true, lap: l.lap, at: Date.parse(l.driven_at), shared: true }));
     return [...mine, ...others];
@@ -81,6 +81,7 @@
         <button type="button" class="btn" data-tr="open" ${a ? '' : 'disabled'}>${b ? 'Vergleichen' : 'Ansehen'}</button>
       </div>
       <div class="trfilter">
+        <span class="trseg">${[['laps', 'Runden'], ['sessions', 'Sessions']].map(([k, t]) => `<button type="button" class="${opts.list === k ? 'on' : ''}" data-tr="list" data-k="${k}" aria-pressed="${opts.list === k}">${t}</button>`).join('')}</span>
         <input type="text" id="trq" placeholder="Suchen" aria-label="Runden suchen" value="${esc(filt.q)}">
         <select data-tr="track" aria-label="Strecke">${options(uniq('track'), filt.track, 'Alle Strecken')}</select>
         <select data-tr="car" aria-label="Fahrzeug">${options(uniq('car'), filt.car, 'Alle Fahrzeuge')}</select>
@@ -88,7 +89,7 @@
         <select data-tr="who" aria-label="Fahrer"><option value="">Alle</option><option value="mine" ${filt.who === 'mine' ? 'selected' : ''}>Meine</option><option value="team" ${filt.who === 'team' ? 'selected' : ''}>Team</option></select>
       </div>
       ${msg ? `<div class="err" role="status">${esc(msg)}</div>` : ''}
-      <div class="card trlist" id="trlist">${list()}</div>
+      <div class="card trlist" id="trlist">${opts.list === 'sessions' ? sessions() : list()}</div>
     </div>`;
   }
 
@@ -107,12 +108,35 @@
     </div>`).join('');
   }
 
+  // Eigene Runden je Session: Bestzeit, Schnitt und wie gleichmäßig (100 % = jedes Mal dieselbe Zeit).
+  function sessions() {
+    const groups = new Map();
+    for (const l of filtered().filter(x => x.local)) { const k = l.session || l.id; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(l); }
+    if (!groups.size) return '<div class="trempty">Noch keine Session mit eigenen Runden.</div>';
+    return [...groups.entries()].map(([key, ls]) => {
+      const inOrder = [...ls].sort((a, b) => a.at - b.at), ok = inOrder.filter(l => l.valid);
+      const c = ok.length >= 2 ? A.consistency(ok.map(l => l.time)) : null;
+      const sec = ok.length >= 2 ? ['s1', 's2', 's3'].map(s => ok.every(l => l[s] > 0) ? A.consistency(ok.map(l => l[s])) : null) : [null, null, null];
+      const worst = sec.reduce((w, x, i) => x && (w < 0 || x.percent < sec[w].percent) ? i : w, -1);
+      const best = ok.length ? Math.min(...ok.map(l => l.time)) : 0, slowest = ok.length ? Math.max(...ok.map(l => l.time)) : 0;
+      const pct = x => x ? x.percent.toFixed(1).replace('.', ',') + ' %' : '–';
+      const box = (label, val, sub, warn) => `<div class="trbox ${warn ? 'warn' : ''}"><span class="lbl">${label}</span><b class="mono">${val}</b><span class="s">${sub}</span></div>`;
+      const kept = ls.every(l => l.sessionKeep);
+      return `<div class="trsess">
+        <div class="trhead"><span class="t">${esc(ls[0].track || '–')}</span><span class="s">${esc(ls[0].car || '–')} · ${new Date(inOrder[0].at).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })} · ${ok.length} von ${ls.length} gültig</span><div style="flex:1"></div>
+          <button type="button" class="btn ${kept ? 'primary' : ''}" data-tr="keepses" data-id="${esc(key)}" aria-pressed="${kept}">${kept ? 'Session wird behalten' : 'Session behalten'}</button></div>
+        <div class="trboxes">${box('Beste', lapTime(best), 'Schnitt ' + (c ? lapTime(c.avg) : '–'))}${box('Konstanz', pct(c), c ? '± ' + num(c.sd) + ' s' : 'ab 2 gültigen Runden')}${sec.map((x, i) => box('Sektor ' + (i + 1), pct(x), x ? '± ' + num(x.sd) + ' s' : '–', i === worst)).join('')}</div>
+        <div class="trbars">${inOrder.map(l => `<i class="${l.valid ? '' : 'off'} ${l.valid && l.time === best ? 'best' : ''}" style="height:${l.valid && slowest > best ? 100 - (l.time - best) / (slowest - best) * 70 : l.valid ? 100 : 18}%" title="Runde ${l.lap}: ${lapTime(l.time)}${l.valid ? '' : ' (' + esc(l.reason || 'ungültig') + ')'}"></i>`).join('')}</div>
+      </div>`;
+    }).join('');
+  }
+
   // ---------- Vergleich ----------
   async function load(l) {
     if (cache[l.key]) return cache[l.key];
     const r = await cmd('lapData', l.local ? { local: l.id } : { path: l.path });
     if (!r || !r.ok) throw new Error('Runde konnte nicht geladen werden');
-    return (cache[l.key] = A.prepare({ time: r.time || l.time, s1: l.s1, s2: l.s2, name: l.name, car: l.car, track: l.track, trackLen: r.trackLen }, r.channels));
+    return (cache[l.key] = A.prepare({ time: r.time || l.time, s1: l.s1, s2: l.s2, name: l.name, car: l.car, track: l.track, trackLen: r.trackLen, slow: r.slow || {}, env: r.env || {} }, r.channels));
   }
 
   async function open() {
@@ -171,8 +195,10 @@
 
     root.innerHTML = `<div class="tr trlap">
       <div class="trhead"><button type="button" class="btn" data-tr="back">‹ Runden</button><div style="flex:1"></div>
-        ${[['corners', 'Kurven'], ['sectors', 'Sektoren'], ['brakes', 'Bremsbalken'], ['holo', 'Info am Punkt'], ['follow', 'Kamera folgt']].map(([k, l]) => `<button type="button" class="chip ${opts[k] ? 'on' : ''}" data-tr="opt" data-k="${k}" aria-pressed="${!!opts[k]}">${l}</button>`).join('')}</div>
+        <span class="trseg">${Object.entries(PANELS).map(([k, p]) => `<button type="button" class="${opts.panels.includes(k) ? 'on' : ''}" data-tr="panel" data-k="${k}" aria-pressed="${opts.panels.includes(k)}">${p[0]}</button>`).join('')}</span>
+        ${[['corners', 'T-Nummern'], ['sectors', 'Sektorgrenzen'], ['brakes', 'Bremsbalken'], ['holo', 'Info am Punkt'], ['follow', 'Kamera folgt']].map(([k, l]) => `<button type="button" class="chip ${opts[k] ? 'on' : ''}" data-tr="opt" data-k="${k}" aria-pressed="${!!opts[k]}">${l}</button>`).join('')}</div>
       <div class="card trvs">${head(a, 0)}${b ? `<span class="mono trgap" style="color:${a.time > b.time ? 'var(--red)' : 'var(--green)'}">${gap(a.time - b.time)}</span>${head(b, 1)}` : ''}</div>
+      <div class="trmid">
       <div class="trmap" id="trmap">
         <svg id="trsvg" aria-label="Streckenkarte mit Fahrlinien">
           <path d="${path(line(ref.c))}" fill="none" stroke="#262B33" stroke-width="14" stroke-linejoin="round" stroke-linecap="round"/>
@@ -186,6 +212,8 @@
         ${runs.map((r, i) => `<div class="trholo" id="trholo${i}" style="border-color:${COL[i]}"></div>`).join('')}
         <div class="trzoom"><button type="button" class="ibtn" data-tr="zin" aria-label="Vergrößern">+</button><button type="button" class="ibtn" data-tr="zout" aria-label="Verkleinern">−</button><button type="button" class="ibtn" data-tr="zfit" aria-label="Ganze Strecke">⛶</button></div>
       </div>
+      <aside class="trside-col" id="trpanels"></aside>
+      </div>
       <div class="card trtl">
         <div class="trc"><button type="button" class="btn primary" data-tr="play" id="trplay" aria-label="Abspielen">▶</button>
           <div class="trcorners">${corners.map(k => `<button type="button" data-tr="corner" data-n="${k.n}" style="left:${k.d / len * 100}%">T${k.n}</button>`).join('')}</div>
@@ -197,7 +225,59 @@
         <div class="trc"><span></span><span class="s" id="trhint">Klick auf eine Kurve spielt sie in Schleife. Rechtsklick setzt Start und Ende selbst.</span><span></span></div>
       </div>
     </div>`;
+    panels();
     draw();
+  }
+
+  // ---------- Seitenfenster (mehrere gleichzeitig) ----------
+  const WHEELS = [['FL', 'VL'], ['FR', 'VR'], ['RL', 'HL'], ['RR', 'HR']];
+  const COLS = () => V.runs.map((r, i) => `<th style="color:${COL[i]}">${i ? 'B' : 'A'}</th>`).join('');
+  const table = (head, rows) => `<table class="trt"><thead><tr><th>${head}</th>${COLS()}</tr></thead><tbody>${rows.map(([l, f]) => `<tr><td>${l}</td>${V.runs.map((r, i) => `<td class="mono">${f(r, i)}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
+  const unit = (v, u, n = 0) => v == null ? '–' : v.toFixed(n).replace('.', ',') + u;
+
+  const PANELS = {
+    corners: ['Kurven', () => {
+      const hits = V.b ? A.compareLine(V.a.c, V.b.c, V.len).apex : [];
+      return `<table class="trt"><thead><tr><th>Kurve</th><th>Min. km/h</th><th>Gang</th><th>Apex</th></tr></thead><tbody>${V.corners.map(k => {
+        const own = A.corners(V.a.c).reduce((w, x) => Math.abs(x.d - k.d) < 60 && (!w || Math.abs(x.d - k.d) < Math.abs(w.d - k.d)) ? x : w, null);
+        const h = hits.find(x => x.d === k.d);
+        return `<tr data-tr="corner" data-n="${k.n}"><td><button type="button" data-tr="corner" data-n="${k.n}">T${k.n}</button></td><td class="mono"><span style="color:${COL[0]}">${own ? Math.round(own.v) : '–'}</span>${V.b ? ` <span style="color:${COL[1]}">${Math.round(k.v)}</span>` : ''}</td><td class="mono">${own ? own.gear : '–'}</td><td class="mono" style="color:${!h ? 'var(--muted)' : h.hit ? 'var(--green)' : 'var(--amber)'}">${!h ? '–' : h.hit ? '✓' : num(Math.abs(h.off), 1) + ' m'}</td></tr>`;
+      }).join('')}</tbody></table>${V.b ? '<div class="s">Apex: Abstand zur Linie von B, ✓ bis 1 m.</div>' : ''}`;
+    }],
+    sectors: ['Sektoren', () => {
+      const sec = r => r.s1 > 0 && r.s2 > 0 ? [r.s1, r.s2, r.time - r.s1 - r.s2] : null;
+      return table('Zeit', [0, 1, 2].map(n => ['S' + (n + 1), r => { const s = sec(r); return s ? num(s[n]) : '–'; }]).concat([['Runde', r => lapTime(r.time)]]))
+        + (V.b && sec(V.a) && sec(V.b) ? `<div class="s">Abstand A zu B: ${[0, 1, 2].map(n => `S${n + 1} <b style="color:${sec(V.a)[n] > sec(V.b)[n] ? 'var(--red)' : 'var(--green)'}">${gap(sec(V.a)[n] - sec(V.b)[n])}</b>`).join(' · ')}</div>` : '');
+    }],
+    car: ['Auto', () => '<div id="trcar"></div>'],
+    track: ['Strecke', () => table('Bedingungen', [
+      ['Luft', r => unit(r.env.ambient, ' °C')], ['Asphalt', r => unit(r.env.trackTemp, ' °C')],
+      ['Regen', r => unit(r.env.rain == null ? null : r.env.rain * 100, ' %')], ['Nässe', r => unit(r.env.wetness == null ? null : r.env.wetness * 100, ' %')],
+      ['Wolken', r => unit(r.env.cloud == null ? null : r.env.cloud * 100, ' %')], ['Wind', r => unit(r.env.wind == null ? null : r.env.wind * 3.6, ' km/h')],
+      ['Reifen vorn', r => esc(r.env.compoundF || '–')], ['Reifen hinten', r => esc(r.env.compoundR || '–')],
+    ])],
+  };
+
+  function panels() {
+    const el = document.getElementById('trpanels');
+    const open = Object.keys(PANELS).filter(k => opts.panels.includes(k));
+    el.style.display = open.length ? '' : 'none';
+    el.innerHTML = open.map(k => `<div class="card trpanel"><h2>${PANELS[k][0]}</h2>${PANELS[k][1]()}</div>`).join('');
+  }
+
+  // Werte, die sich mit der Stelle ändern (Stand beim Fahrer an diesem Meter).
+  function carAt(dA) {
+    const el = document.getElementById('trcar');
+    if (!el) return;
+    el.innerHTML = V.runs.map((r, i) => {
+      const s = r.slow, t = s.t || [], at = A.timeAt(r, i ? distAt(r, V.t) : dA, V.len);
+      let j = 0; while (j < t.length - 1 && t[j + 1] <= at) j++;
+      const v = k => s[k] ? s[k][j] : null;
+      const bias = v('bias');
+      return `<div class="trcarbox"><div class="t" style="color:${COL[i]}">${esc(r.name)}</div>
+        <div class="trwheels">${WHEELS.map(([w, n]) => `<div><span class="lbl">${n}</span><b class="mono">${unit(v('tempM' + w) == null ? null : v('tempM' + w) - 273.15, ' °C')}</b><span class="s">${unit(v('press' + w), ' kPa')} · ${unit(v('wear' + w) == null ? null : v('wear' + w) * 100, ' %')}</span><span class="s">Bremse ${unit(v('brakeTemp' + w), ' °C')}</span></div>`).join('')}</div>
+        <div class="s">Bias <b class="mono">${bias == null ? '–' : unit((1 - bias) * 100, '', 1) + ':' + unit(bias * 100, '', 1)}</b> · TC <b class="mono">${v('tcSet') ?? '–'}</b> · TC-Cut <b class="mono">${v('tcCut') ?? '–'}</b> · TC-Slip <b class="mono">${v('tcSlip') ?? '–'}</b> · ABS <b class="mono">${v('absSet') ?? '–'}</b></div></div>`;
+    }).join('');
   }
 
   // Alles, was von Stelle, Zoom und Schaltern abhängt.
@@ -246,6 +326,7 @@
     val('trv-b', each('b', v => Math.round(v * 100)));
     if (V.dl) { const i = Math.max(0, Math.min(V.dl.length - 1, Math.round(dA / V.len * (V.dl.length - 1)))); val('trv-d', gap(V.dl[i].dt)); }
     val('trplay', V.playing ? '❚❚' : '▶');
+    carAt(dA);
   }
 
   const timeAtDist = m => A.timeAt(V.a, m, V.len);
@@ -291,6 +372,13 @@
       case 'quick': { const q = quickPair(); if (!q) return; sel = { a: q.a.key, b: q.b && q.b.key }; return open(); }
       case 'open': return open();
       case 'back': stop(); view = 'home'; return home();
+      case 'list': opts.list = t.dataset.k; save(); return home();
+      case 'keepses': { const on = t.getAttribute('aria-pressed') !== 'true'; await cmd('keepSession', { session: id, keep: on }); return; }
+      case 'panel': {
+        const k = t.dataset.k;
+        opts.panels = opts.panels.includes(k) ? opts.panels.filter(x => x !== k) : [...opts.panels, k];
+        save(); t.classList.toggle('on'); t.setAttribute('aria-pressed', opts.panels.includes(k)); panels(); return draw();
+      }
       case 'keep': { const l = laps().find(x => x.id === id); await cmd('keepLap', { id, keep: !(l && l.keep) }); return; }
       case 'share': case 'unshare': {
         t.disabled = true;
@@ -333,7 +421,7 @@
 
   let drag = null;
   function bind(el) {
-    el.addEventListener('click', e => { const t = e.target.closest('[data-tr]'); if (t && t.tagName === 'BUTTON') click(t); });
+    el.addEventListener('click', e => { const t = e.target.closest('[data-tr]'); if (t && (t.tagName === 'BUTTON' || t.tagName === 'TR')) click(t); });
     el.addEventListener('change', e => {
       const t = e.target, k = t.dataset.tr;
       if (!k) return;
@@ -341,7 +429,7 @@
       if (k === 'speed') { opts.speed = Number(t.value); return save(); }
       filt[k] = t.value; save(); home();
     });
-    el.addEventListener('input', e => { if (e.target.id === 'trq') { filt.q = e.target.value; document.getElementById('trlist').innerHTML = list(); } });
+    el.addEventListener('input', e => { if (e.target.id === 'trq') { filt.q = e.target.value; document.getElementById('trlist').innerHTML = opts.list === 'sessions' ? sessions() : list(); } });
     el.addEventListener('wheel', e => {
       if (view !== 'lap' || !V || !e.target.closest('#trmap')) return;
       e.preventDefault();
@@ -387,7 +475,7 @@
     loadTeam();
     if (view !== 'home') return;
     const T = S.training || {};
-    const next = JSON.stringify([T.status, T.kind, T.track, T.vehicle, S.settings.trainingRecord, (T.laps || []).map(l => [l.id, l.shared, l.keep])]);
+    const next = JSON.stringify([T.status, T.kind, T.track, T.vehicle, S.settings.trainingRecord, (T.laps || []).map(l => [l.id, l.shared, l.keep, l.sessionKeep])]);
     if (next !== sig) { sig = next; home(); }
   }
 

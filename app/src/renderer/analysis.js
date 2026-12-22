@@ -79,6 +79,33 @@
     return out;
   }
 
+  // Offizielle Kurven je Strecke: [Nummer, Runden-Meter]. LMU liefert keine; nur geprüfte Strecken stehen hier,
+  // sonst zeigt die App keine Nummern. len = LMU-Streckenlänge, damit ein anderes Layout nicht passt.
+  const TRACKS = {
+    'Michelin Raceway Road Atlanta': { len: 4083.5, turns: [['1', 395], ['2', 670], ['3', 815], ['4', 905], ['5', 1400], ['6', 1965], ['7', 2130], ['8', 2380], ['9', 3125], ['10A', 3520], ['10B', 3570], ['11', 3625], ['12', 3875]] },
+  };
+
+  // Kurven einer Runde. Apex = langsamste Stelle nahe der Kurve; ohne echtes Tempominimum (Knick) die Kurvenmitte.
+  function turns(track, trackLen, c) {
+    const def = TRACKS[track];
+    if (!def || (trackLen && Math.abs(trackLen - def.len) > 20) || !c.d.length) return [];
+    return def.turns.map(([n, m], i) => {
+      const prev = def.turns[i - 1], next = def.turns[i + 1];
+      const from = Math.max(m - 70, prev ? (prev[1] + m) / 2 : 0), to = Math.min(m + 70, next ? (m + next[1]) / 2 : def.len);
+      let best = -1, first = -1, last = -1;
+      for (let k = 0; k < c.d.length; k++) {
+        if (c.d[k] < from || c.d[k] > to) continue;
+        if (first < 0) first = k;
+        last = k;
+        if (best < 0 || c.v[k] < c.v[best]) best = k;
+      }
+      if (best < 0) return null; // Runde endet vorher
+      const real = c.d[best] - c.d[first] > 3 && c.d[last] - c.d[best] > 3;
+      const d = real ? c.d[best] : m;
+      return { n, d, v: at(c, 'v', d), gear: c.n ? Math.round(at(c, 'n', d)) : null };
+    }).filter(Boolean);
+  }
+
   // Seitlicher Abstand (m) von b zur Linie von a an Runden-Meter m, quer zur Fahrtrichtung von a.
   function offset(a, b, m) {
     const px = at(a, 'x', m), pz = at(a, 'z', m);
@@ -87,8 +114,8 @@
   }
 
   // Vergleich der eigenen Runde mit der Vergleichsrunde: Apex je Kurve und Anteil gleicher Linie.
-  function compareLine(mine, ref, len, near = NEAR_M) {
-    const apex = corners(ref).map(k => { const m = offset(ref, mine, k.d); return { n: k.n, d: k.d, off: m, hit: m <= near }; });
+  function compareLine(mine, ref, len, near = NEAR_M, list = corners(ref)) {
+    const apex = list.map(k => { const m = offset(ref, mine, k.d); return { n: k.n, d: k.d, off: m, hit: m <= near }; });
     let same = 0, total = 0;
     for (let m = 0; m <= len; m += 5) { total++; if (offset(ref, mine, m) <= near) same++; }
     return { apex, same: total ? same / total : 0 };
@@ -115,6 +142,6 @@
     return { ...meta, c: track(channels) };
   }
 
-  const api = { point, track, at, timeAt, delta, brakes, corners, offset, compareLine, sectorEnds, consistency, prepare };
+  const api = { point, track, at, timeAt, delta, brakes, corners, turns, offset, compareLine, sectorEnds, consistency, prepare };
   if (typeof module !== 'undefined') module.exports = api; else window.Analysis = api;
 })();

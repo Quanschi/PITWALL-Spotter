@@ -43,4 +43,15 @@ assert.deepStrictEqual(A.point(3, 7), [-3, 7]);
 assert.deepStrictEqual(A.track({ d: [0, 5, 5, 4, 9], t: [0, 1, 2, 3, 4] }), { d: [0, 5, 9], t: [0, 1, 4] });
 assert.strictEqual(A.consistency([100, 100, 100]).percent, 100);
 assert.strictEqual(A.consistency([100]), null);
+// Offizielle Kurven: nur geprüfte Strecke mit passender Länge, Apex = Tempominimum nahe der Kurve
+{
+  const d = Array.from({ length: 4084 }, (_, i) => i), c = { d, t: d, x: d, z: d, n: d.map(() => 3), v: d.map(m => 200 - Math.max(0, 60 - Math.abs(m - 410))) };
+  const T = A.turns('Michelin Raceway Road Atlanta', 4083.5, c);
+  assert.strictEqual(T.map(k => k.n).join(' '), '1 2 3 4 5 6 7 8 9 10A 10B 11 12');
+  assert.strictEqual(T[0].d, 410);
+  assert.strictEqual(T[8].d, 3125); // kein Minimum: Kurvenmitte
+  assert.strictEqual(A.turns('Andere Strecke', 4083.5, c).length, 0);
+  assert.strictEqual(A.turns('Michelin Raceway Road Atlanta', 3000, c).length, 0);
+}
+
 console.log('analysis ok');

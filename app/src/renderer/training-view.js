@@ -172,7 +172,7 @@
     const pts = runs.map(r => line(r.c));
     const xs = pts.flat().map(p => p[0]), ys = pts.flat().map(p => p[1]);
     const box = { x: Math.min(...xs) - 40, y: Math.min(...ys) - 40, w: Math.max(...xs) - Math.min(...xs) + 80, h: Math.max(...ys) - Math.min(...ys) + 80 };
-    const corners = A.corners(ref.c), zones = runs.map(r => A.brakes(r.c)), sectors = A.sectorEnds(ref);
+    const corners = A.turns(ref.track, len, ref.c), zones = runs.map(r => A.brakes(r.c)), sectors = A.sectorEnds(ref);
     const dl = b ? A.delta(a, b, len) : null;
     V = { a, b, runs, len, ref, box, corners, zones, sectors, dl, t: a.c.t[0], playing: false, zoom: 1, cx: box.x + box.w / 2, cy: box.y + box.h / 2, loop: null, mark: null, last: 0, raf: 0 };
 
@@ -237,9 +237,11 @@
 
   const PANELS = {
     corners: ['Kurven', () => {
-      const hits = V.b ? A.compareLine(V.a.c, V.b.c, V.len).apex : [];
+      if (!V.corners.length) return '<div class="s">Für diese Strecke sind die offiziellen Kurven noch nicht geprüft.</div>';
+      const hits = V.b ? A.compareLine(V.a.c, V.b.c, V.len, undefined, V.corners).apex : [];
+      const mine = A.turns(V.a.track, V.len, V.a.c);
       return `<table class="trt"><thead><tr><th>Kurve</th><th>Min. km/h</th><th>Gang</th><th>Apex</th></tr></thead><tbody>${V.corners.map(k => {
-        const own = A.corners(V.a.c).reduce((w, x) => Math.abs(x.d - k.d) < 60 && (!w || Math.abs(x.d - k.d) < Math.abs(w.d - k.d)) ? x : w, null);
+        const own = mine.find(x => x.n === k.n);
         const h = hits.find(x => x.d === k.d);
         return `<tr data-tr="corner" data-n="${k.n}"><td><button type="button" data-tr="corner" data-n="${k.n}">T${k.n}</button></td><td class="mono"><span style="color:${COL[0]}">${own ? Math.round(own.v) : '–'}</span>${V.b ? ` <span style="color:${COL[1]}">${Math.round(k.v)}</span>` : ''}</td><td class="mono">${own ? own.gear : '–'}</td><td class="mono" style="color:${!h ? 'var(--muted)' : h.hit ? 'var(--green)' : 'var(--amber)'}">${!h ? '–' : h.hit ? '✓' : num(Math.abs(h.off), 1) + ' m'}</td></tr>`;
       }).join('')}</tbody></table>${V.b ? '<div class="s">Apex: Abstand zur Linie von B, ✓ bis 1 m.</div>' : ''}`;
@@ -396,7 +398,7 @@
       case 'zout': return zoom(1 / 1.6);
       case 'zfit': V.zoom = 1; return zoom(1);
       case 'corner': {
-        const k = V.corners.find(c => c.n === Number(t.dataset.n));
+        const k = V.corners.find(c => c.n === t.dataset.n);
         setLoop(k.d - 120, k.d + 100);
         const [x, y] = posAt(V.ref, k.d); V.cx = x; V.cy = y; V.zoom = Math.max(V.zoom, 5);
         return draw();

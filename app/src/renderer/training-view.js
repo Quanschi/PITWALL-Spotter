@@ -221,7 +221,7 @@
       </div>
       <div class="card trtl">
         <div class="trc"><button type="button" class="btn primary" data-tr="play" id="trplay" aria-label="Abspielen">▶</button>
-          <div class="trcorners">${(() => { let row = 0, last = -1e9; return corners.map(k => { row = k.d - last < 120 ? (row + 1) % 3 : 0; last = k.d; return `<button type="button" data-tr="corner" data-n="${k.n}" style="left:${k.d / len * 100}%;top:${row * 17}px">T${k.n}</button>`; }).join(''); })()}</div>
+          <div class="trcorners" id="trcorners"><svg aria-hidden="true"></svg>${corners.map(k => `<button type="button" data-tr="corner" data-n="${k.n}">T${k.n}</button>`).join('')}</div>
           <select data-tr="speed" aria-label="Tempo">${[0.25, 0.5, 1, 2, 4].map(v => `<option value="${v}" ${opts.speed === v ? 'selected' : ''}>${String(v).replace('.', ',')}×</option>`).join('')}</select></div>
         ${dRow}
         ${row('Speed', 56, chart('v', vmax, 56, COL), 'trv-v')}
@@ -232,6 +232,22 @@
     </div>`;
     panels();
     draw();
+    placeCorners();
+  }
+
+  // Kurvennummern in einer Zeile: zu enge rücken auseinander, ein Strich zeigt auf die echte Stelle.
+  function placeCorners() {
+    const el = document.getElementById('trcorners');
+    if (!el || !V) return;
+    const btns = [...el.querySelectorAll('button')], W = el.clientWidth, GAP = 3;
+    if (!btns.length || !W) return;
+    btns.forEach(b => { b.textContent = 'T' + b.dataset.n; });
+    if (btns.reduce((n, b) => n + b.offsetWidth + GAP, 0) > W) btns.forEach(b => { b.textContent = b.dataset.n; }); // lange Strecken: ohne „T“
+    const real = V.corners.map(k => k.d / V.len * W), half = btns.map(b => b.offsetWidth / 2), x = [...real];
+    for (let i = 0; i < x.length; i++) x[i] = Math.max(x[i], i ? x[i - 1] + half[i - 1] + half[i] + GAP : half[i]);
+    for (let i = x.length - 1; i >= 0; i--) x[i] = Math.min(x[i], i < x.length - 1 ? x[i + 1] - half[i + 1] - half[i] - GAP : W - half[i]);
+    btns.forEach((b, i) => { b.style.left = x[i] + 'px'; });
+    el.firstElementChild.innerHTML = x.map((v, i) => `<path d="M${v} 17L${real[i]} 26"/>`).join('');
   }
 
   // ---------- Seitenfenster (mehrere gleichzeitig) ----------
@@ -415,7 +431,7 @@
       case 'panel': {
         const k = t.dataset.k;
         opts.panels = opts.panels.includes(k) ? opts.panels.filter(x => x !== k) : [...opts.panels, k];
-        save(); t.classList.toggle('on'); t.setAttribute('aria-pressed', opts.panels.includes(k)); panels(); return draw();
+        save(); t.classList.toggle('on'); t.setAttribute('aria-pressed', opts.panels.includes(k)); panels(); draw(); return placeCorners();
       }
       case 'keep': { const l = laps().find(x => x.id === id); await cmd('keepLap', { id, keep: !(l && l.keep) }); return; }
       case 'shareoff': shareArm = null; return home();
@@ -502,7 +518,7 @@
       if (svg) { e.preventDefault(); return mark(scrubAt(svg, e)); }
       if (e.target.closest('#trmap')) { e.preventDefault(); mark(nearest(e)); }
     });
-    window.addEventListener('resize', () => { if (view === 'lap') draw(); });
+    window.addEventListener('resize', () => { if (view === 'lap') { draw(); placeCorners(); } });
   }
 
   // Wird bei jedem Status-Update gerufen, solange der Bereich Training offen ist.

@@ -3,6 +3,7 @@
 // fürs Overlay. Ohne Electron, damit es mit Testdaten laufen kann.
 const { SharedMemory, parse, readPlayer, fineTimer } = require('./lmu/sharedmem');
 const { Training, sessionKind } = require('./training');
+const { Place } = require('./visible');
 const rest = require('./lmu/rest');
 const { Tracker } = require('./detect');
 const { Toolbox } = require('./toolbox');
@@ -32,7 +33,7 @@ class Engine {
     this.hint = null; this.ignoredAt = null; this.lastDriverSend = 0; this.lastSent = {};
     this.windowed = null; this.timer = null; this.fast = null;
     this.lmuExclusive = null;  // LMU im exklusiven Vollbild (true/false), null = noch nicht gesehen
-    this.sessionKind = null; this.scoringIdx = null;
+    this.sessionKind = null; this.scoringIdx = null; this.placeOf = new Place(); this.place = null;
     this.pendingEvents = []; this.pendingLive = null; this.handling = false;
     this.training = new Training({ dir: trainingDir || require('os').tmpdir() + '/pitwall-training', log });
   }
@@ -87,6 +88,7 @@ class Engine {
     if (data) this.windowed = data.windowed;
     this.sessTime = data ? { session: data.info.mSession, et: data.info.mCurrentET, end: data.info.mEndET } : null;
     this.sessionKind = data && data.vehicles.length ? sessionKind(data.info.mSession) : null;
+    this.place = this.placeOf.update(data, now);
     const pi = data ? data.vehicles.findIndex(v => v.mIsPlayer) : -1;
     this.scoringIdx = pi >= 0 ? pi : null;
     this.result = this.tracker.update(data, this.rest, this.cfg(), now);
@@ -934,7 +936,7 @@ class Engine {
       lapsInStint: res.live && this.lapsAtStintStart != null ? Math.max(0, Math.round((res.live.laps - this.lapsAtStintStart + (res.live.lapFrac || 0)) * 10) / 10) : null,
       starts: s.team ? P.stintStarts(s.team.raceStart, s.stints) : [],
       restOk: this.restOk, windowed: this.windowed,
-      sessionKind: this.sessionKind, training: this.training.state(),
+      sessionKind: this.sessionKind, place: this.place, training: this.training.state(),
       finish: this.finish && this.finish.teamId === (s.team?.id || null) ? this.finish : null,
       toolbox: res.status === 'ok' && res.live ? this.safeToolbox(res.live.slot) : null,
     };

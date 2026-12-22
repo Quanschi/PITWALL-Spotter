@@ -3,6 +3,7 @@ const path = require('path');
 const fs = require('fs');
 const { Sync } = require('./sync');
 const { Engine } = require('./engine');
+const visible = require('./visible');
 const { CoachLive } = require('./coachlive');
 const trackdata = require('./trackdata');
 const lapview = require('./lapview');
@@ -160,7 +161,7 @@ function sendPill() {
 function updatePill(st) {
   pillStatus = settings.get('trainingRecord') !== false ? st?.training?.status || null : null;
   if (pillStatus !== 'rec') pillData = null;
-  const preview = overlayPreview(), show = settings.get('trainOverlay') !== false && overlayOn && (preview || (pillStatus && lmuFront));
+  const preview = overlayPreview(), show = settings.get('trainOverlay') !== false && overlayOn && (preview || (lmuFront && visible.training({ place: st?.place, kind: st?.sessionKind, status: pillStatus })));
   if (!pillWin) { if (!show) return; createPill(); }
   sendPill();
   if (show && !pillWin.isVisible()) pillWin.showInactive();
@@ -180,17 +181,8 @@ function shouldShowOverlay() {
   if (overlayPreview()) return true;
   // Nur solange LMU vorne ist (oder man gerade ins Overlay klickt) – raus getabbt = weg.
   if (!lmuFront && !overlayWin.isFocused()) return false;
-  // Im Training kein Renn-Overlay, dort gibt es nur den kleinen Aufnahme-Hinweis.
-  if (engine?.sessionKind === 'training') return false;
-  const driving = st?.live?.driving || settings.get('mode') === 'driver';
   // Nach dem Zieleinlauf (Teamauto im Ziel) auch für den Fahrer zeigen: Ergebnis und Zusammenfassung.
-  const finished = !!(st?.finish && st?.live?.finish);
-  if (driving && !finished && settings.get('mode') !== 'spotter') {
-    const w = settings.get('whenDriving');
-    if (w === 'hide') return false;
-    if (w === 'box') return !!st?.live?.inPits;
-  }
-  return true;
+  return visible.race({ place: st?.place, kind: st?.sessionKind, mode: settings.get('mode'), driving: !!st?.live?.driving, finished: !!(st?.finish && st?.live?.finish), whenDriving: settings.get('whenDriving'), inPits: st?.live?.inPits });
 }
 
 function updateOverlayVisibility() {
@@ -244,7 +236,7 @@ let lastSendAt = 0, pendingSend = null;
 function sendThrottled(state) {
   const now = Date.now();
   // Zahlen 1x pro Sekunde, Ereignisse sofort
-  const urgent = !lastState || state.feed[0]?.at !== lastState.feed?.[0]?.at || state.status !== lastState.status || state.training?.status !== lastState.training?.status || state.sessionKind !== lastState.sessionKind;
+  const urgent = !lastState || state.feed[0]?.at !== lastState.feed?.[0]?.at || state.status !== lastState.status || state.training?.status !== lastState.training?.status || state.sessionKind !== lastState.sessionKind || state.place !== lastState.place;
   if (urgent || now - lastSendAt >= 1000) { lastSendAt = now; send(state); return; }
   pendingSend = state;
   // Stintplan geändert (z. B. Laps in Pitwall angepasst): nicht bis zur nächsten vollen Sekunde warten.

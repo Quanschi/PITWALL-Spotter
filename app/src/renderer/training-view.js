@@ -497,7 +497,7 @@
   }
   async function saveSvm(i) {
     const v = V, r = v.runs[i], [kind, id] = [r.key[0], r.key.slice(2)], say = t => { if (V !== v) return; v.saved = t && { i, t }; pop(); };
-    const res = await cmd('saveSetup', { ...(kind === 'L' ? { local: id } : { path: id }), name: `${r.track} ${r.name} ${lapTime(r.time).replace(':', '-')}` }).catch(() => null);
+    const res = await cmd('saveSetup', { ...(kind === 'L' ? { local: id } : { path: id }), name: r.name }).catch(() => null);
     if (res?.canceled) return;
     say(res?.ok ? 'Gespeichert ✓' : 'Hat nicht geklappt');
     setTimeout(say, 4000);

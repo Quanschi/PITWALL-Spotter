@@ -7,7 +7,7 @@ const svm = require('../svm');
 const BASE = 'http://127.0.0.1:6397';
 const ALLOWED = new Set(['/rest/watch/sessionInfo', '/rest/watch/standings', '/rest/sessions/weather', '/rest/garage/getPlayerGarageData', '/rest/garage/summary']);
 
-// Setup-Datei zu den Garage-Werten: { text, folder, root }. null = Werkssetup, Datei weg oder nicht lesbar.
+// Setup-Datei zu den Garage-Werten: { text, name, folder, root }. null = Werkssetup, Datei weg oder nicht lesbar.
 // Nur bei geänderten Werten neu, sonst der letzte Stand.
 let last = { sig: null, file: null };
 async function setupFile(data) {
@@ -21,7 +21,7 @@ async function setupFile(data) {
     const full = path.resolve(root, String(s.activeSetup || '') + '.svm');
     if (path.isAbsolute(root) && full.startsWith(root + path.sep) && fs.statSync(full).size <= svm.MAX) {
       const text = svm.apply(fs.readFileSync(full, 'latin1'), data);
-      if (svm.valid(text)) file = { text, folder: String(s.currentTrackFolder || ''), root };
+      if (svm.valid(text)) file = { text, name: path.basename(full, '.svm'), folder: String(s.currentTrackFolder || ''), root };
     }
   } catch {}
   last = { sig, file };

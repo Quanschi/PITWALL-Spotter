@@ -328,7 +328,7 @@ class Training {
     try {
       fs.mkdirSync(this.dir, { recursive: true });
       const channels = { ...lap.samples, d: fineDist(lap.samples, lap.score) };
-      fs.writeFileSync(path.join(this.dir, meta.file), zlib.gzipSync(JSON.stringify({ ...meta, channels, slow: lap.slow, score: lap.score, setup: lap.setup, svm: lap.svm && { text: lap.svm.text, folder: lap.svm.folder } })));
+      fs.writeFileSync(path.join(this.dir, meta.file), zlib.gzipSync(JSON.stringify({ ...meta, channels, slow: lap.slow, score: lap.score, setup: lap.setup, svm: lap.svm && { text: lap.svm.text, name: lap.svm.name, folder: lap.svm.folder } })));
       this.laps.push(meta); this.saveIndex();
       this.log('training lap', meta.track, meta.lap, meta.time, meta.samples + ' Werte');
       this.onLap?.(meta, channels);

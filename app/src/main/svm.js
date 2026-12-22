@@ -42,6 +42,11 @@ function apply(text, garage) {
 
 // Fremde Dateien: nur echte Setup-Texte annehmen.
 const valid = t => typeof t === 'string' && t.length <= MAX && /^VehicleClassSetting="[^"\r\n]*"/.test(t) && /^\[GENERAL\]/m.test(t) && !/[\0-\x08\x0b\x0c\x0e-\x1f]/.test(t);
-const fileName = s => String(s).replace(/[<>:"/\\|?*\0-\x1f]+/g, '-').replace(/\s+/g, ' ').trim().replace(/[. ]+$/, '').slice(0, 100) + '.svm';
+// Dateiname für LMUs Setup-Ordner. Zu lange Namen fehlten in LMU: Mitte kürzen, das Ende („Q Safe“, „R Wet“) bleibt.
+const NAME_MAX = 38; // längster Name (ohne .svm), der in LMUs Liste nachweislich erscheint
+function fileName(s) {
+  const n = String(s || '').replace(/[<>:"/\\|?*\0-\x1f]+/g, '-').replace(/\s+/g, ' ').trim().replace(/[. ]+$/, '') || 'Setup';
+  return (n.length > NAME_MAX ? n.slice(0, NAME_MAX - 16).trim() + '_' + n.slice(-15).trim() : n) + '.svm';
+}
 
 module.exports = { apply, valid, fileName, keyOf, MAX };

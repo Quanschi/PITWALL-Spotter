@@ -8,8 +8,12 @@ const g = { VM_FUEL_LEVEL: { value: 97, stringValue: '0.98' }, VM_REAR_WING: { v
 const out = S.apply(text, g);
 assert.strictEqual(out, text.replace('RWSetting=11//4.6 deg', 'RWSetting=8//2.7 deg').replace('CamberSetting=34//-1.60 deg', 'CamberSetting=30//-2.00 deg').replace('//PressureSetting=0//136 kPa', 'PressureSetting=2//138 kPa').replace('C:\\Users\\Max\\LMU\\', ''));
 assert(S.valid(out)); assert(!S.valid('MZ\0')); assert(!S.valid(out + 'x'.repeat(S.MAX))); assert(!S.valid(null));
-assert.strictEqual(S.fileName('Road Atlanta: Jonas 1:21,453 ../..\\x'), 'Road Atlanta- Jonas 1-21,453 ..-..-x.svm');
+assert.strictEqual(S.fileName('Road Atlanta: Jonas ../..\\x'), 'Road Atlanta- Jonas ..-..-x.svm');
+assert.strictEqual(S.fileName('GO V1.4.2 M4EVO LMGT3 RATL Endu Esport'), 'GO V1.4.2 M4EVO LMGT3 RATL Endu Esport.svm'); // 38 Zeichen: bleibt
+const [q, r] = ['Q', 'R'].map(k => S.fileName(`GO V1.4.2 M4EVO LMGT3 Road Atlanta Endurance ${k} Esport`));
+assert(q !== r && q.length <= 42 && q.endsWith('Q Esport.svm')); assert.strictEqual(S.fileName(''), 'Setup.svm');
 const lap = svm => view(zlib.gzipSync(JSON.stringify({ time: 80, channels: { t: [0, 1], d: [0, 1] }, svm })));
 assert.strictEqual(lap({ text: out, folder: 'Road Atlanta' }).svm.folder, 'Road Atlanta');
+assert.strictEqual(lap({ text: out, name: 'GO R Wet', folder: 'x' }).svm.name, 'GO R Wet'); assert.strictEqual(lap({ text: out }).svm.name, '');
 assert.strictEqual(lap({ text: 'kein Setup', folder: 5 }).svm, null); assert.strictEqual(lap(undefined).svm, null);
 console.log('svm ok');

@@ -7,6 +7,7 @@ const COUNTDOWN_M = 200;   // ab hier zählt der Bremspunkt herunter
 const GAS_SHOW_M = 60;     // so lange bleibt „GAS“ stehen
 const FEEDBACK_S = 4;      // so lange die Rückmeldung nach der Kurve
 const NAME_M = 130;        // so weit darf der Scheitel vom offiziellen Kurvenpunkt weg sein
+const SEARCH_M = 40, OFF_LINE_M = 20; // Suche entlang der Linie, größter Abstand quer dazu
 const OPTIONS = { brakes: true, curve: true, meters: true, gas: true, tempo: true, feedback: true, lap: true };
 
 const gearAt = (c, k) => { for (let i = k; i < Math.min(c.n?.length || 0, k + 40); i++) if (c.n[i]) return c.n[i]; return null; }; // beim Schalten kurz 0
@@ -53,9 +54,30 @@ class Coach {
   // Meter bis m, über Start/Ziel hinweg
   ahead(m, d) { const x = m - d; return x < -this.len / 2 ? x + this.len : x > this.len / 2 ? x - this.len : x; }
 
-  // f: { d Runden-Meter, t Sekunden (laufende Uhr), v, g, b }. Ergebnis null ohne Vergleichsrunde.
+  // Ort des Autos auf die Linie der Vergleichsrunde gelotet: genauer als LMUs Runden-Meter, die nur ca. 5-mal je Sekunde
+  // kommen (der Ort kommt mit jedem Messwert). Gesucht wird nur rund um diese Meter; passt nichts, gelten sie weiter.
+  locate(f) {
+    const { d, x, z } = this.ref.c, n = d.length;
+    if (!Number.isFinite(f.x) || !Number.isFinite(f.z) || x?.length !== n || z?.length !== n) return f.d;
+    let lo = 0, hi = n - 1;
+    const from = f.d - SEARCH_M;
+    while (lo < hi) { const m = (lo + hi) >> 1; if (d[m] < from) lo = m + 1; else hi = m; }
+    let best = f.d, dist = OFF_LINE_M ** 2;
+    for (let i = Math.max(1, lo); i < n && d[i - 1] <= f.d + SEARCH_M; i++) {
+      const dx = x[i] - x[i - 1], dz = z[i] - z[i - 1], q = dx * dx + dz * dz;
+      if (!(q > 0) || q > 400) continue;
+      const u = Math.max(0, Math.min(1, ((f.x - x[i - 1]) * dx + (f.z - z[i - 1]) * dz) / q));
+      const h = (f.x - x[i - 1] - u * dx) ** 2 + (f.z - z[i - 1] - u * dz) ** 2;
+      // Anfang und Ende der Aufzeichnung: davor und dahinter liegt keine Linie
+      if (h < dist && !(i === 1 && u === 0) && !(i === n - 1 && u === 1)) { dist = h; best = d[i - 1] + u * (d[i] - d[i - 1]); }
+    }
+    return best;
+  }
+
+  // f: { d Runden-Meter, x, z Ort (optional), t Sekunden (laufende Uhr), v, g, b }. Ergebnis null ohne Vergleichsrunde.
   frame(f, opts = OPTIONS) {
     if (!this.ref || !this.zones.length || !Number.isFinite(f.d)) return null;
+    f = { ...f, d: this.locate(f) };
     // Zurück in die Box oder andere Stelle: neu ansetzen
     if (this.lastD != null && Math.abs(this.ahead(f.d, this.lastD)) > 150) this.reset();
     this.lastD = f.d;
@@ -69,7 +91,7 @@ class Coach {
     if (this.near && (last <= 0 || (this.zones.length > 1 && this.ahead(z.gas, f.d) < 0 && this.ahead(next.from, f.d) < GAS_SHOW_M))) {
       this.feedback = this.judgeZone(z, f.t);
       this.mine = []; this.near = false; this.zi = (this.zi + 1) % this.zones.length;
-      return this.frame(f, opts);
+      return this.frame({ ...f, x: null }, opts); // Meter sind schon genau
     }
     return this.view(z, f, opts);
   }

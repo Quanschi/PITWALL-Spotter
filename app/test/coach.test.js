@@ -55,4 +55,14 @@ const drive = (coach, own, opts = OPTIONS, from = 0, to = LEN, t0 = 0) => { cons
   assert.strictEqual(Math.round(e.diff * 10), 5); assert.strictEqual(e.same, 60);
   assert.deepStrictEqual(e.apex, [{ n: '1', hit: true }, { n: '6', hit: false }]);
 }
+{
+  // LMU meldet die Meter verzögert: der Ort auf der Linie zählt, auch 3 m daneben
+  const co = new Coach(), c = lap().channels; co.setRef(lap(), 'Jonas', def);
+  for (const i of [450, 499, 501, 1500]) {
+    const q = 1003 / 1000, f = { x: c.x[i] * q, z: c.z[i] * q };
+    assert(Math.abs(co.locate({ ...f, d: i - 14 }) - i) < 0.05, 'Meter ' + i);
+  }
+  assert.strictEqual(co.locate({ d: 700, x: 5000, z: 5000 }), 700, 'weit weg: LMUs Meter');
+  assert.strictEqual(co.locate({ d: 700 }), 700, 'ohne Ort: LMUs Meter');
+}
 console.log('coach ok');

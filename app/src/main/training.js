@@ -276,7 +276,7 @@ class Training {
       lap: lapNo, best: this.bestFor(this.track, this.vehicle),
     };
     // Für das Trainings-Overlay: Runden-Meter aus der letzten Wertung (ca. 5/s) bis jetzt weitergerechnet.
-    this.onFrame?.({ d: car.mLapDist + speed / 3.6 * Math.max(0, Math.min(0.5, t.mElapsedTime - info.mCurrentET)), t: t.mElapsedTime, v: speed, g: t.mUnfilteredThrottle, b: t.mUnfilteredBrake, track: this.track, car: t.mVehicleModel || this.vehicle });
+    this.onFrame?.({ d: car.mLapDist + speed / 3.6 * Math.max(0, Math.min(0.5, t.mElapsedTime - info.mCurrentET)), x: t.mPos?.x, z: t.mPos?.z, t: t.mElapsedTime, v: speed, g: t.mUnfilteredThrottle, b: t.mUnfilteredBrake, track: this.track, car: t.mVehicleModel || this.vehicle });
   }
 
   // Auto verlassen (Garage, Menü) mitten in der Runde: trotzdem speichern, sonst fehlt genau der Abflug.

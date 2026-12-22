@@ -256,10 +256,10 @@ const commands = {
   setOverlayOn: async ({ on }) => { overlayOn = !!on; send(engine.state()); return { ok: true }; },
   setSection: async ({ section }) => { settingsSection = section; send(engine.state()); return { ok: true }; },
   checks: async () => engine.checks(),
-  shareLap: async ({ id }) => {
+  shareLap: async ({ id, setup }) => {
     const r = engine.training.read(id);
     if (!r) return { ok: false, error: 'Lap fehlt' };
-    const res = await sync.shareLap(r.meta, r.gz);
+    const res = await sync.shareLap(r.meta, r.gz, setup === true);
     if (res.ok) {
       engine.training.setShared(id, true);
       for (const old of res.replaced || []) engine.training.setShared(old, false);
@@ -291,7 +291,8 @@ const commands = {
     for (const k of ['t', 'bias', 'absSet', 'tcSet', 'tcSlip', 'tcCut', ...['press', 'wear', 'tempM', 'brakeTemp'].flatMap(n => ['FL', 'FR', 'RL', 'RR'].map(w => n + w))]) if (Array.isArray(sc[k])) slow[k] = sc[k];
     const env = {};
     for (const k of ['ambient', 'trackTemp', 'rain', 'wetness', 'cloud', 'wind', 'compoundF', 'compoundR']) env[k] = j[k] ?? null;
-    return { ok: true, time: j.time, trackLen: j.trackLen || null, channels: out, slow, env };
+    const setup = j.setup && typeof j.setup === 'object' ? Object.fromEntries(Object.entries(j.setup).filter(([, v]) => typeof v === 'string').slice(0, 250)) : null;
+    return { ok: true, time: j.time, trackLen: j.trackLen || null, channels: out, slow, env, setup };
   },
   // Kurvennummern aus der Datenbank; letzte Antwort bleibt für offline gespeichert.
   turns: async () => {

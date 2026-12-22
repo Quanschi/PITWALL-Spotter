@@ -10,7 +10,7 @@
   const save = () => { try { localStorage.setItem(STORE, JSON.stringify({ opts, filt: { ...filt, q: '' } })); } catch {} };
 
   let S = null, root = null, view = 'home', sel = { a: null, b: null };
-  let turnRows = [];
+  let turnRows = [], shareArm = null, shareSetup = false;
   let team = null, teamLoading = false, delArm = null, msg = '', sig = '';
   const cache = {};
   let V = null; // laufende Vergleichsansicht
@@ -23,7 +23,7 @@
   function laps() {
     const T = S.training || { laps: [] };
     const me = (S.user && S.user.name) || 'Ich';
-    const mine = (T.laps || []).map(l => ({ key: 'L:' + l.id, id: l.id, own: true, local: true, name: me, track: l.track, car: l.vehicle, time: l.time, s1: l.s1, s2: l.s2, s3: l.s3, tank: l.tank, tankPct: l.tankPct, valid: l.valid, reason: l.reason, lap: l.lap, at: l.at, shared: l.shared, keep: l.keep, session: l.session, sessionKeep: l.sessionKeep }));
+    const mine = (T.laps || []).map(l => ({ key: 'L:' + l.id, id: l.id, own: true, local: true, name: me, track: l.track, car: l.vehicle, time: l.time, s1: l.s1, s2: l.s2, s3: l.s3, tank: l.tank, tankPct: l.tankPct, valid: l.valid, reason: l.reason, lap: l.lap, at: l.at, shared: l.shared, keep: l.keep, session: l.session, sessionKeep: l.sessionKeep, hasSetup: l.hasSetup }));
     const others = (team || []).filter(l => !(S.user && l.user_id === S.user.id && mine.some(m => String(l.file_path).endsWith('/' + m.id + '.json.gz'))))
       .map(l => ({ key: 'T:' + l.file_path, path: l.file_path, own: !!(S.user && l.user_id === S.user.id), local: false, name: l.driver_name || '–', track: l.track, car: l.vehicle, time: Number(l.lap_time), s1: Number(l.s1) || null, s2: Number(l.s2) || null, tank: l.tank, tankPct: l.tank_pct, valid: true, lap: l.lap, at: Date.parse(l.driven_at), shared: true }));
     return [...mine, ...others];
@@ -103,9 +103,9 @@
       <span class="trwho"><span class="t">${esc(l.name)}</span><span class="s">${esc(l.car || '–')} · ${esc(l.track || '–')} · ${new Date(l.at).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}</span></span>
       <span class="s">${esc(l.tank || '–')}${l.tankPct != null ? ' ' + l.tankPct + ' %' : ''}</span>
       <span class="s" style="color:${l.valid ? 'var(--green)' : 'var(--amber)'}">${l.valid ? 'gültig' : esc(l.reason || 'ungültig')}</span>
-      <span class="tract">${l.local ? `<button type="button" class="ibtn ${l.keep ? 'on' : ''}" data-tr="keep" data-id="${esc(l.id)}" aria-pressed="${!!l.keep}" aria-label="Behalten" title="Behalten">★</button>` : ''}
+      <span class="tract">${shareArm === l.id && l.local ? `<label class="switch"><input type="checkbox" data-tr="shsetup" ${shareSetup ? 'checked' : ''}>Setup mitteilen</label><button type="button" class="btn primary" data-tr="sharego" data-id="${esc(l.id)}">Runde teilen</button><button type="button" class="ibtn" data-tr="shareoff" aria-label="Abbrechen">✕</button>` : `${l.local ? `<button type="button" class="ibtn ${l.keep ? 'on' : ''}" data-tr="keep" data-id="${esc(l.id)}" aria-pressed="${!!l.keep}" aria-label="Behalten" title="Behalten">★</button>` : ''}
         ${l.local && l.valid ? `<button type="button" class="btn" data-tr="${l.shared ? 'unshare' : 'share'}" data-id="${esc(l.id)}">${l.shared ? 'Zurückziehen' : 'Teilen'}</button>` : ''}
-        ${l.local ? `<button type="button" class="btn ${delArm === l.id ? 'danger' : ''}" data-tr="del" data-id="${esc(l.id)}">${delArm === l.id ? 'Wirklich löschen' : 'Löschen'}</button>` : ''}</span>
+        ${l.local ? `<button type="button" class="btn ${delArm === l.id ? 'danger' : ''}" data-tr="del" data-id="${esc(l.id)}">${delArm === l.id ? 'Wirklich löschen' : 'Löschen'}</button>` : ''}`}</span>
     </div>`).join('');
   }
 
@@ -137,7 +137,7 @@
     if (cache[l.key]) return cache[l.key];
     const r = await cmd('lapData', l.local ? { local: l.id } : { path: l.path });
     if (!r || !r.ok) throw new Error('Runde konnte nicht geladen werden');
-    return (cache[l.key] = A.prepare({ time: r.time || l.time, s1: l.s1, s2: l.s2, name: l.name, car: l.car, track: l.track, trackLen: r.trackLen, slow: r.slow || {}, env: r.env || {} }, r.channels));
+    return (cache[l.key] = A.prepare({ time: r.time || l.time, s1: l.s1, s2: l.s2, name: l.name, car: l.car, track: l.track, trackLen: r.trackLen, slow: r.slow || {}, env: r.env || {}, setup: r.setup || null }, r.channels));
   }
 
   async function open() {
@@ -238,6 +238,16 @@
   const table = (head, rows) => `<table class="trt"><thead><tr><th>${head}</th>${COLS()}</tr></thead><tbody>${rows.map(([l, f]) => `<tr><td>${l}</td>${V.runs.map((r, i) => `<td class="mono">${f(r, i)}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
   const unit = (v, u, n = 0) => v == null ? '–' : v.toFixed(n).replace('.', ',') + u;
 
+  // Zeilen des Setup-Vergleichs: [Name, Schlüssel aus der LMU-Garage]. „F*“/„R*“ = linkes und rechtes Rad der Achse.
+  const axle = (name, key) => [[name + ' vorn', key + '-W_F*'], [name + ' hinten', key + '-W_R*']];
+  const SETUP = [
+    ['Aerodynamik', [['Heckflügel', 'VM_REAR_WING'], ['Frontflügel', 'VM_FRONT_WING'], ...axle('Bodenfreiheit', 'WM_RIDEHEIGHT'), ['Kühler Wasser', 'VM_WATER_RADIATOR'], ['Kühler Öl', 'VM_OIL_RADIATOR'], ['Belüftung vorn', 'VM_BRAKE_DUCTS'], ['Belüftung hinten', 'VM_BRAKE_DUCTS_REAR']]],
+    ['Reifen', [['Mischung vorn', 'VM_FRONT_TIRE_COMPOUND'], ['Mischung hinten', 'VM_REAR_TIRE_COMPOUND'], ...axle('Druck', 'WM_PRESSURE'), ...axle('Sturz', 'WM_CAMBER'), ['Spur vorn', 'VM_FRONT_TOEIN'], ['Spur hinten', 'VM_REAR_TOEIN']]],
+    ['Fahrwerk', [...axle('Feder', 'WM_SPRING'), ['Stabi vorn', 'VM_FRONT_ANTISWAY'], ['Stabi hinten', 'VM_REAR_ANTISWAY'], ...axle('Packer', 'WM_PACKERS'), ...axle('Druckstufe langsam', 'WM_SLOWBUMP'), ...axle('Druckstufe schnell', 'WM_FASTBUMP'), ...axle('Zugstufe langsam', 'WM_SLOWREBOUND'), ...axle('Zugstufe schnell', 'WM_FASTREBOUND')]],
+    ['Bremse und Elektronik', [['Bias', 'VM_BRAKE_BALANCE'], ['Bremsdruck', 'VM_BRAKE_PRESSURE'], ['Migration', 'VM_BRAKE_MIGRATION'], ['TC', 'VM_TRACTIONCONTROLMAP'], ['TC-Cut', 'VM_TRACTIONCONTROLPOWERCUTMAP'], ['TC-Slip', 'VM_TRACTIONCONTROLSLIPANGLEMAP'], ['ABS', 'VM_ANTILOCKBRAKESYSTEMMAP'], ['Rekuperation', 'VM_REGEN_LEVEL'], ['E-Motor', 'VM_ELECTRIC_MOTOR_MAP']]],
+    ['Antrieb und Sprit', [['Diff-Vorspannung', 'VM_DIFF_PRELOAD'], ['Übersetzung', 'VM_RATIO_SET'], ['Drehzahlgrenze', 'VM_REV_LIMITER'], ['Gemisch', 'VM_ENGINE_MIXTURE'], ['Lenkwinkel', 'VM_STEER_LOCK'], ['Sprit', 'VM_FUEL_CAPACITY'], ['Virtuelle Energie', 'VM_VIRTUAL_ENERGY']]],
+  ];
+
   const PANELS = {
     corners: ['Kurven', () => {
       if (!V.corners.length) return '<div class="s">Kurven für diese Strecke noch nicht festgelegt.</div>';
@@ -253,6 +263,19 @@
       const sec = r => r.s1 > 0 && r.s2 > 0 ? [r.s1, r.s2, r.time - r.s1 - r.s2] : null;
       return table('Zeit', [0, 1, 2].map(n => ['S' + (n + 1), r => { const s = sec(r); return s ? num(s[n]) : '–'; }]).concat([['Runde', r => lapTime(r.time)]]))
         + (V.b && sec(V.a) && sec(V.b) ? `<div class="s">Abstand A zu B: ${[0, 1, 2].map(n => `S${n + 1} <b style="color:${sec(V.a)[n] > sec(V.b)[n] ? 'var(--red)' : 'var(--green)'}">${gap(sec(V.a)[n] - sec(V.b)[n])}</b>`).join(' · ')}</div>` : '');
+    }],
+    setup: ['Setup', () => {
+      if (!V.runs.some(r => r.setup)) return '<div class="s">Für diese Runden gibt es kein Setup. Es wird bei neuen Trainingsrunden mit aufgezeichnet; bei Team-Runden nur, wenn der Fahrer es mitteilt.</div>';
+      const val = (r, key) => !r.setup ? '–' : key.includes('*') ? (() => { const [a, b] = ['L', 'R'].map(side => r.setup[key.replace('*', key.at(-2) + side)] ?? '–'); return a === b ? a : a + ' | ' + b; })() : r.setup[key] ?? '–';
+      const html = SETUP.map(([group, rows]) => {
+        const lines = rows.map(([label, key]) => ({ label, vals: V.runs.map(r => val(r, key)) })).filter(x => x.vals.some(v => v !== '–'))
+          .map(x => ({ ...x, diff: V.runs.length > 1 && V.runs.every(r => r.setup) && x.vals[0] !== x.vals[1] }))
+          .filter(x => opts.setupAll || x.diff || !V.runs.every(r => r.setup) || V.runs.length < 2);
+        return lines.length ? `<tr class="grp"><td colspan="3">${group}</td></tr>` + lines.map(x => `<tr class="${x.diff ? 'diff' : ''}"><td>${x.label}</td>${x.vals.map(v => `<td class="mono">${esc(v)}</td>`).join('')}</tr>`).join('') : '';
+      }).join('');
+      const both = V.runs.length > 1 && V.runs.every(r => r.setup);
+      return (both ? `<div class="trseg">${[[false, 'Unterschiede'], [true, 'Alle']].map(([v, t]) => `<button type="button" class="${!!opts.setupAll === v ? 'on' : ''}" data-tr="setupall" data-k="${v ? 1 : ''}" aria-pressed="${!!opts.setupAll === v}">${t}</button>`).join('')}</div>` : '')
+        + `<table class="trt"><thead><tr><th></th>${COLS()}</tr></thead><tbody>${html || '<tr><td colspan="3">Keine Unterschiede.</td></tr>'}</tbody></table>`;
     }],
     car: ['Auto', () => '<div id="trcar"></div>'],
     track: ['Strecke', () => table('Bedingungen', [
@@ -379,15 +402,20 @@
       case 'back': stop(); view = 'home'; return home();
       case 'list': opts.list = t.dataset.k; save(); return home();
       case 'keepses': { const on = t.getAttribute('aria-pressed') !== 'true'; await cmd('keepSession', { session: id, keep: on }); return; }
+      case 'setupall': opts.setupAll = !!t.dataset.k; save(); return panels();
       case 'panel': {
         const k = t.dataset.k;
         opts.panels = opts.panels.includes(k) ? opts.panels.filter(x => x !== k) : [...opts.panels, k];
         save(); t.classList.toggle('on'); t.setAttribute('aria-pressed', opts.panels.includes(k)); panels(); return draw();
       }
       case 'keep': { const l = laps().find(x => x.id === id); await cmd('keepLap', { id, keep: !(l && l.keep) }); return; }
-      case 'share': case 'unshare': {
+      case 'shareoff': shareArm = null; return home();
+      case 'share': case 'sharego': case 'unshare': {
+        const l = laps().find(x => x.id === id);
+        if (act === 'share' && l && l.hasSetup) { shareArm = id; shareSetup = false; return home(); }
         t.disabled = true;
-        const r = await cmd(act === 'share' ? 'shareLap' : 'unshareLap', { id });
+        const r = await cmd(act === 'unshare' ? 'unshareLap' : 'shareLap', { id, setup: act === 'sharego' && shareSetup });
+        shareArm = null;
         msg = r && r.ok ? '' : (r && r.error) || 'Hat nicht geklappt';
         team = null; loadTeam(); return home();
       }
@@ -431,6 +459,7 @@
       const t = e.target, k = t.dataset.tr;
       if (!k) return;
       if (k === 'record') return set('trainingRecord', t.checked);
+      if (k === 'shsetup') { shareSetup = t.checked; return; }
       if (k === 'speed') { opts.speed = Number(t.value); return save(); }
       filt[k] = t.value; save(); home();
     });

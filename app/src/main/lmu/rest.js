@@ -1,8 +1,17 @@
-// Lokale LMU-Seite auf diesem PC. Nur lesend, nur diese drei Adressen (alle aus LMUs Swagger),
+// Lokale LMU-Seite auf diesem PC. Nur lesend, nur die Adressen in ALLOWED (alle aus LMUs Swagger),
 // Wertung/Sitzung alle 5 s, Wettervorhersage alle 30 s.
 // Keine Verbindung zu LMU-Servern, kein Login, kein Token.
 const BASE = 'http://127.0.0.1:6397';
-const ALLOWED = new Set(['/rest/watch/sessionInfo', '/rest/watch/standings', '/rest/sessions/weather']);
+const ALLOWED = new Set(['/rest/watch/sessionInfo', '/rest/watch/standings', '/rest/sessions/weather', '/rest/garage/getPlayerGarageData']);
+
+// Aktuelle Setup-Werte aus der Garage, so wie LMU sie anzeigt: { Schlüssel: Text }. null = nicht abrufbar.
+async function setup() {
+  const data = await get('/rest/garage/getPlayerGarageData');
+  if (!data) return null;
+  const out = {};
+  for (const [k, v] of Object.entries(data)) if (v?.available && typeof v.stringValue === 'string' && !/^(N\/A|Non-adjustable|Fixed|Available)$/.test(v.stringValue)) out[k] = v.stringValue.trim();
+  return Object.keys(out).length ? out : null;
+}
 
 async function get(path) {
   if (!ALLOWED.has(path)) throw new Error('nicht erlaubt: ' + path);
@@ -56,4 +65,4 @@ async function forecast() {
   return Object.keys(out).length ? out : null;
 }
 
-module.exports = { poll, forecast };
+module.exports = { setup, poll, forecast };

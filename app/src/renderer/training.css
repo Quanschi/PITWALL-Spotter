@@ -80,3 +80,6 @@
 .trbars i.best{background:var(--amber)}
 .trbars i.off{background:var(--red);opacity:.5}
 .trnote{position:absolute;left:8px;bottom:6px;font-size:12px;color:var(--muted)}
+.trt .grp td{color:var(--muted);font-weight:700;padding-top:10px;border-top:0}
+.trt .diff td{color:var(--amber)}
+.trrow .tract .switch{font-size:12px;white-space:nowrap}

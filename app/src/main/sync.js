@@ -492,8 +492,15 @@ class Sync {
   }
 
   // Geteilte Trainingsrunden: Datei im privaten Bucket, Zeile in training_laps.
-  async shareLap(meta, gz) {
+  // Das Setup geht nur mit, wenn man es für diese Runde ausdrücklich angehakt hat.
+  async shareLap(meta, gz, withSetup = false) {
     if (!this.user) return { ok: false, error: 'nicht angemeldet' };
+    if (!withSetup) {
+      try {
+        const j = JSON.parse(zlib.gunzipSync(gz));
+        if (j.setup) { delete j.setup; j.hasSetup = false; gz = zlib.gzipSync(JSON.stringify(j)); }
+      } catch { return { ok: false, error: 'Lap-Datei ist beschädigt' }; }
+    }
     const file_path = `${this.user.id}/${meta.id}.json.gz`;
     const up = await this.db.storage.from('training-laps').upload(file_path, gz, { contentType: 'application/gzip', upsert: false });
     if (up.error && !/exist|duplicate/i.test(up.error.message)) return { ok: false, error: up.error.message };

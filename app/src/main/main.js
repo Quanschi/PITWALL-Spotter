@@ -5,6 +5,7 @@ const { Sync } = require('./sync');
 const { Engine } = require('./engine');
 const visible = require('./visible');
 const { CoachLive } = require('./coachlive');
+const { TeamBest } = require('./teambest');
 const trackdata = require('./trackdata');
 const trackshare = require('./trackshare');
 const lapview = require('./lapview');
@@ -32,6 +33,8 @@ const DEFAULTS = {
   shortcuts: { toggle: 'Ctrl+Shift+P', mouse: 'Ctrl+Shift+M', tab1: 'Ctrl+Shift+1', tab2: 'Ctrl+Shift+2', tab3: 'Ctrl+Shift+3', tab4: 'Ctrl+Shift+4', tab5: '', incident: 'Ctrl+Shift+V', driverChange: 'Ctrl+Shift+F' },
   autostart: false, tray: true, autoUpdate: true, useRest: true,
   trainingRecord: true, keepLaps: 20, // gespeicherte Laps je Strecke und Auto
+  shareBest: 'ask', shareBestSetup: false, // neue Bestzeit teilen: off | ask | always, Setup nur auf Wunsch
+  teamHint: 'game', // Hinweis bei neuer Team-Bestzeit: off | app | game (App und Spiel)
   trainRef: 'best', trainRefLap: null, // Vergleichsrunde im Trainings-Overlay: best | team | last | pick
   overlayOn: true, raceOverlay: true, trainOverlay: true, // alle Overlays | Renn-Overlay | Trainings-Overlay
   pillPos: null, coachOpen: true,     // Trainings-Overlay: { cx, y } (Mitte oben), aufgeklappt
@@ -68,6 +71,8 @@ const secureStorage = {
 };
 
 let pillWin = null, pillStatus = null, pillSize = { w: 130, h: 40 }, pillPos = null, pillData = null, coachLive = null;
+let teamBest = null, pillTip = null; // pillTip: Hinweis unter dem Trainings-Overlay, TIP_MS lang
+const TIP_MS = 8000;
 let settingsWin = null, overlayWin = null, tray = null, sync = null, engine = null;
 let overlayOn = true, overlayInteractive = true, settingsSection = 'start', lastState = null, lmuFront = false;
 let updater = null, updateReady = null; // heruntergeladenes Update (Version), wartet auf Neustart
@@ -156,7 +161,7 @@ const overlayPreview = () => !!(settings.get('preview') && settingsWin && settin
 function sendPill() {
   if (!pillWin || pillWin.isDestroyed()) return;
   const demo = overlayPreview() && (pillStatus !== 'rec' || !pillData?.view);
-  pillWin.webContents.send('state', { status: demo ? 'rec' : pillStatus, demo, data: demo || pillStatus !== 'rec' ? null : pillData, open: settings.get('coachOpen') !== false, locked: !!settings.get('lockPos'), opts: settings.get('coach') });
+  pillWin.webContents.send('state', { status: demo ? 'rec' : pillStatus, demo, data: demo || pillStatus !== 'rec' ? null : pillData, tip: pillStatus === 'pause' ? pillTip : null, open: settings.get('coachOpen') !== false, locked: !!settings.get('lockPos'), opts: settings.get('coach') });
 }
 
 function updatePill(st) {
@@ -167,6 +172,11 @@ function updatePill(st) {
   sendPill();
   if (show && !pillWin.isVisible()) pillWin.showInactive();
   if (!show && pillWin.isVisible()) pillWin.hide();
+  // Neue Team-Bestzeit: nur in der Box und erst, wenn das Overlay wirklich zu sehen ist.
+  if (show && !preview && pillStatus === 'pause' && !pillTip && teamBest) {
+    pillTip = teamBest.takeGame(engine.training.track, engine.training.car);
+    if (pillTip) { sendPill(); setTimeout(() => { pillTip = null; sendPill(); }, TIP_MS); }
+  }
 }
 
 function applyClickThrough() {
@@ -227,7 +237,7 @@ function setOverlaySize(h) {
 
 function send(state) {
   lastState = state;
-  const payload = { ...state, settings: settings.data, overlayOn, interactive: overlayInteractive, rects: overlayRects(), displays: screen.getAllDisplays().map((d, i) => ({ label: (i === 0 ? 'Hauptbildschirm' : 'Bildschirm ' + (i + 1)) + ' · ' + d.size.width + '×' + d.size.height })), previewActive: shouldShowOverlay() && settingsSection === 'overlay' && settings.get('preview') && settingsWin?.isVisible(), version: app.getVersion(), update: updateReady };
+  const payload = { ...state, best: teamBest?.state(), settings: settings.data, overlayOn, interactive: overlayInteractive, rects: overlayRects(), displays: screen.getAllDisplays().map((d, i) => ({ label: (i === 0 ? 'Hauptbildschirm' : 'Bildschirm ' + (i + 1)) + ' · ' + d.size.width + '×' + d.size.height })), previewActive: shouldShowOverlay() && settingsSection === 'overlay' && settings.get('preview') && settingsWin?.isVisible(), version: app.getVersion(), update: updateReady };
   for (const w of [settingsWin, overlayWin]) if (w && !w.isDestroyed()) w.webContents.send('state', payload);
   updateOverlayVisibility();
   updatePill(state);
@@ -317,7 +327,7 @@ const commands = {
     if (!r) return { ok: false, error: 'Lap fehlt' };
     const res = await sync.shareLap(r.meta, r.gz, setup === true);
     if (res.ok) {
-      engine.training.setShared(id, true);
+      engine.training.setShared(id, true, setup === true);
       for (const old of res.replaced || []) engine.training.setShared(old, false);
       send(engine.state());
     }
@@ -328,6 +338,12 @@ const commands = {
     if (res.ok) { engine.training.setShared(id, false); send(engine.state()); }
     return res;
   },
+  // Neue Bestzeit (teambest.js)
+  bestShare: async ({ id, setup }) => teamBest.shareNow(id, setup === true),
+  bestSkip: async ({ id }) => { teamBest.decline(id); return { ok: true }; },
+  bestUndo: async () => teamBest.undo(),
+  bestDone: async () => { teamBest.closeDone(); return { ok: true }; },
+  hintClose: async ({ path: p }) => { teamBest.closeHint(p); return { ok: true }; },
   teamLaps: async ({ track }) => { const laps = await sync.teamLaps(track); return { ok: !!laps, laps: laps || [] }; },
   lapData: async a => { const v = await readLap(a); return v ? { ok: true, ...v, svm: !!v.svm } : { ok: false }; },
   // Setup-Datei einer Runde speichern. Vorschlag: der Ordner dieser Strecke in LMU, sonst „Downloads“.
@@ -390,6 +406,10 @@ app.whenReady().then(async () => {
   const sendTracks = () => { if (engine.sessionKind !== 'race') share.flush().catch(e => log('strecke', e.message)); };
   setTimeout(sendTracks, 2 * 60000); setInterval(sendTracks, 30 * 60000);
   coachLive = new CoachLive({ training: engine.training, sync, settings, turns: turnRows, log, send: d => { pillData = d; if (pillWin?.isVisible()) sendPill(); } });
+  teamBest = new TeamBest({ training: engine.training, sync, settings, file: path.join(DATA, 'teambest.json'), log, share: (id, setup) => commands.shareLap({ id, setup }), unshare: id => commands.unshareLap({ id }), onChange: () => send(engine.state()) });
+  const coachLap = engine.training.onLap;
+  engine.training.onLap = (meta, channels) => { coachLap(meta, channels); teamBest.onLap(meta); };
+  setInterval(() => teamBest.tick({ status: engine.training.status, kind: engine.sessionKind }), 5000);
   overlayOn = settings.get('overlayOn') !== false; pillPos = settings.get('rememberPos') ? settings.get('pillPos') : null;
   createOverlay();
   createSettings();

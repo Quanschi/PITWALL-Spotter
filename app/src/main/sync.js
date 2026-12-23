@@ -513,14 +513,15 @@ class Sync {
   }
 
   // Die neue Runde ersetzt eigene, langsamere geteilte Runden auf derselben Strecke im selben Auto.
+  // Nass und trocken bleiben getrennt, ohne Angabe gilt trocken.
   // Gefragt wird der Server: er kennt auch Laps, die lokal schon aufgeräumt sind.
   async dropSlower(meta, keepId) {
-    const { data, error } = await this.db.from('training_laps').select('id')
+    const { data, error } = await this.db.from('training_laps').select('id, wetness')
       .eq('user_id', this.user.id).eq('track', meta.track).in('vehicle', [...new Set([meta.model, meta.vehicle].filter(Boolean))]).gt('lap_time', meta.time);
     if (error) throw new Error(error.message);
-    const gone = [];
-    for (const { id } of data || []) {
-      if (id === keepId) continue;
+    const gone = [], wet = l => Number(l.wetness) > 0.1;
+    for (const { id, wetness } of data || []) {
+      if (id === keepId || wet({ wetness }) !== wet(meta)) continue;
       const lapId = id.slice(id.indexOf('/') + 1).replace('.json.gz', '');
       if ((await this.unshareLap(lapId)).ok) gone.push(lapId);
     }
@@ -583,6 +584,30 @@ class Sync {
     if (track) q = q.eq('track', track);
     const { data, error } = await q;
     if (error) { this.log('teamLaps', error.message); return null; }
+    return data || [];
+  }
+
+  // Für teambest.js; null = nicht abrufbar. Geteilte Runden dieser Strecke und dieses Autos, schnellste zuerst.
+  async sharedLaps(track, car, own) {
+    if (!this.user) return null;
+    let q = this.db.from('training_laps').select('id, driver_name, lap_time, wetness, file_path, driven_at').eq('track', track).eq('vehicle', car);
+    if (own) q = q.eq('user_id', this.user.id);
+    const { data, error } = await q.order('lap_time').limit(100);
+    if (error) { this.log('sharedLaps', error.message); return null; }
+    return data || [];
+  }
+
+  // Zeitpunkt der zuletzt geteilten Runde, '' = noch keine
+  async lastShared() {
+    if (!this.user) return null;
+    const { data, error } = await this.db.from('training_laps').select('created_at').order('created_at', { ascending: false }).limit(1);
+    return error ? null : data?.[0]?.created_at || '';
+  }
+
+  async teamLapsSince(at) {
+    if (!this.user) return null;
+    const { data, error } = await this.db.from('training_laps').select('id, track, vehicle, lap_time, wetness, created_at').neq('user_id', this.user.id).gt('created_at', at).order('created_at').limit(200);
+    if (error) { this.log('teamLapsSince', error.message); return null; }
     return data || [];
   }
 

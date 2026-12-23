@@ -164,9 +164,9 @@ class Training {
     return { meta: l, gz: fs.readFileSync(path.join(this.dir, l.file)) };
   }
 
-  setShared(id, shared) {
+  setShared(id, shared, setup = false) {
     const l = this.laps.find(x => x.id === id);
-    if (l) { l.shared = shared; this.saveIndex(); }
+    if (l) { l.shared = shared; l.sharedSetup = shared && setup; this.saveIndex(); }
   }
 
   remove(id) {
@@ -249,7 +249,7 @@ class Training {
     const fresh = now - this.lastETAt < STALE_MS;
     const inPits = car.mInPits || car.mInGarageStall;
     this.status = !fresh ? 'wait' : (!info.mInRealtime || inPits) ? 'pause' : 'rec';
-    this.track = info.mTrackName; this.vehicle = car.mVehicleName || t.mVehicleName;
+    this.track = info.mTrackName; this.vehicle = car.mVehicleName || t.mVehicleName; this.car = t.mVehicleModel || this.vehicle;
 
     const prevSeen = this.lastSeenLast; this.lastSeenLast = car.mLastLapTime;
     if (this.pending && (car.mLastLapTime !== this.pending.prevLast || now - this.pending.at > 3000)) this.finish(car, now);

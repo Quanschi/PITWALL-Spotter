@@ -9,7 +9,7 @@ const cmd = window.spotter.cmd;
 const lapTime = s => { const ms = Math.round(s * 1000); return Math.floor(ms / 60000) + ':' + String(Math.floor(ms / 1000) % 60).padStart(2, '0') + ',' + String(ms % 1000).padStart(3, '0'); };
 const gap = d => (d < 0 ? '−' : '+') + Math.abs(d).toFixed(3).replace('.', ',');
 const text = (id, v) => { const e = el(id); if (e.textContent !== v) e.textContent = v; };
-let S = null, size = '', curve = null, lapShown = null, drag = null;
+let S = null, size = '', curve = null, lapShown = null, tipShown = '', drag = null;
 
 window.spotter.onState(s => { S = s; draw(); });
 
@@ -34,6 +34,8 @@ function draw() {
     v.foot.forEach((t, i) => { const e = el('foot').children[i]; if (e.textContent !== t) e.textContent = t; });
   }
   drawLap(coach ? data.lap : null);
+  const t = S.tip, tip = t ? `<span><small>Neue Team-Bestzeit</small>${esc(t.name)}</span><span class="mono">${lapTime(t.time)}</span><span class="mono gap">${gap(t.gap)}</span>` : '';
+  if (tip !== tipShown) { tipShown = tip; el('tip').innerHTML = tip; el('tip').hidden = !t; }
   const b = el('box').getBoundingClientRect(), k = Math.ceil(b.width) + 'x' + Math.ceil(b.height);
   if (k !== size) { size = k; cmd('pillSize', { w: b.width, h: b.height }); }
 }

@@ -131,3 +131,4 @@ kbd.rec{border-color:var(--amber);color:var(--amber)}
 .ovfold>button{all:unset;box-sizing:border-box;cursor:pointer;display:flex;justify-content:space-between;align-items:center;width:100%;min-height:38px;font-size:13px;font-weight:600}
 .ovfold>button span{color:var(--muted)}
 .ovfold>div{border-top:1px solid var(--line);padding:10px 0 14px}
+.navnum{min-width:20px;height:20px;border-radius:10px;background:var(--violet);color:var(--carbon);font-size:12px;font-weight:700;display:flex;align-items:center;justify-content:center}

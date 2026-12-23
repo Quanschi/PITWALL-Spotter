@@ -924,7 +924,7 @@
     loadTeam();
     if (view === 'lap') { if (V) quickbar(); return; }
     const T = S.training || {};
-    const next = JSON.stringify([T.status, T.kind, T.track, T.vehicle, S.settings.trainingRecord, S.settings.trainRef, S.settings.trainRefLap, (T.laps || []).map(l => [l.id, l.shared, l.keep, l.sessionKeep])]);
+    const next = JSON.stringify([T.status, T.kind, T.track, T.vehicle, S.settings.trainingRecord, S.settings.trainRef, S.settings.trainRefLap, S.best, (T.laps || []).map(l => [l.id, l.shared, l.keep, l.sessionKeep])]);
     if (next !== sig) {
       sig = next; home.draw();
       const last = laps().sort((p, q) => q.at - p.at)[0];

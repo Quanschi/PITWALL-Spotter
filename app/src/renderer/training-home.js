@@ -45,7 +45,9 @@
 
   function create(ctx) {
     const { opts, filt, save } = ctx;
-    let shareArm = null, shareSetup = false, delArm = null, msg = '', sid = null;
+    const svm = new Map(); // Team-Runde -> hat eine Setup-Datei zum Laden
+    const askSetup = {};   // Runde -> Haken „Setup mitteilen“
+    let teamAsked = '', shareArm = null, shareSetup = false, delArm = null, msg = '', sid = null;
     const losses = new Map(); // Session -> { sig, rows | 'load' | 'none' }
 
     // ---------- Kopf ----------
@@ -56,6 +58,30 @@
       const chip = (k, v) => `<span class="trchip"><b style="color:${v ? 'var(--green)' : 'var(--muted)'}">${v ? '✓' : '–'}</b><span class="s">${k}</span><b>${esc(v || 'nicht erkannt')}</b></span>`;
       return `<div class="trq trtop"><label class="switch"><input type="checkbox" data-tr="record" ${rec ? 'checked' : ''}>Training automatisch aufnehmen</label>
         <span class="trstat" role="status" style="color:${c[0]}"><span class="dot ${c[2] ? 'pulse' : ''}" style="width:9px;height:9px;background:${c[0]}"></span>${c[1]}</span><span class="grow"></span>${chip('Strecke', T.track)}${chip('Auto', T.vehicle)}</div>`;
+    }
+
+    // ---------- Neue Bestzeiten ----------
+    // Kam ein neuer Hinweis, kennt die Teamliste die Runde noch nicht: einmal neu laden.
+    function hintLap(h, all) {
+      const l = all.find(x => x.path === h.path);
+      if (!l && teamAsked !== h.path) { teamAsked = h.path; setTimeout(ctx.reload, 0); }
+      if (l && !svm.has(h.path)) { svm.set(h.path, false); ctx.load(l).then(r => { if (r.svm) { svm.set(h.path, true); ctx.redraw(); } }).catch(() => {}); }
+      return l;
+    }
+    function news(all) {
+      const B = ctx.S.best;
+      if (!B) return '';
+      const what = x => `${esc(x.track)} · ${esc(x.car)} · ${x.wet ? 'Nass' : 'Trocken'}`;
+      const h = B.hints[0], d = B.done;
+      const hint = h ? `<div class="trnews team" role="status"><span class="trwho grow"><span class="t">Neue Team-Bestzeit von ${esc(h.name)}</span><span class="s">${what(h)} · ${when(h.at)}${B.hints.length > 1 ? ` · noch ${B.hints.length - 1} weitere` : ''}</span></span>
+          <span class="trnewt"><b class="mono">${lapTime(h.time)}</b><span class="s"><span class="mono" style="color:var(--red)">${num(h.mine - h.time)} s</span> schneller als du</span></span>
+          <button type="button" class="btn primary" data-tr="bestgo" data-id="${esc(h.path)}" ${hintLap(h, all) ? '' : 'disabled'}>Mit meiner vergleichen</button>${svm.get(h.path) ? `<button type="button" class="btn" data-tr="bestsvm" data-id="${esc(h.path)}">Setup laden</button>` : ''}
+          <button type="button" class="ibtn" data-tr="bestclose" data-id="${esc(h.path)}" aria-label="Hinweis schließen">✕</button></div>` : '';
+      const asks = B.asks.map(a => `<div class="trnews ask" role="status"><span class="trwho grow"><span class="t">Neue Bestzeit mit dem Team teilen?</span><span class="s">${what(a)}${a.old ? ' · ersetzt deine geteilte Runde mit ' + lapTime(a.old) : ''}</span></span>
+          <span class="trnewt"><b class="mono">${lapTime(a.time)}</b></span>${a.hasSetup ? `<label class="switch"><input type="checkbox" data-tr="asksetup" data-id="${esc(a.id)}" ${askSetup[a.id] ?? ctx.S.settings.shareBestSetup ? 'checked' : ''}>Setup mitteilen</label>` : ''}
+          <button type="button" class="btn primary" data-tr="bestshare" data-id="${esc(a.id)}">Teilen</button><button type="button" class="btn" data-tr="bestskip" data-id="${esc(a.id)}">Nicht teilen</button></div>`).join('');
+      const done = d ? `<div class="trnews done" role="status"><b style="color:var(--green)">✓</b><span class="t grow">Bestzeit ${lapTime(d.time)} geteilt, ${d.setup ? 'mit' : 'ohne'} Setup.</span><button type="button" class="btn" data-tr="bestundo">Rückgängig</button><button type="button" class="ibtn" data-tr="bestdone" aria-label="Schließen">✕</button></div>` : '';
+      return hint + asks + done;
     }
 
     function first(all) {
@@ -92,7 +118,7 @@
       if (!rows.length) return head + `<div class="trempty">${all.length ? 'Keine Runde passt zu deiner Suche.' : 'Noch keine Runde.'}</div>` + foot;
       return head + rows.map(l => {
         const s3 = l.s3 || (l.s1 && l.s2 ? l.time - l.s1 - l.s2 : null), id = esc(l.id || ''), key = esc(l.key);
-        const armed = shareArm === l.id && l.local, slower = armed && all.find(x => x.own && x.shared && x.id !== l.id && x.track === l.track && x.car === l.car && x.time > l.time);
+        const armed = shareArm === l.id && l.local, slower = armed && all.find(x => x.own && x.shared && x.id !== l.id && x.track === l.track && x.car === l.car && (x.wetness > 0.1) === (l.wetness > 0.1) && x.time > l.time);
         return `<div class="trrow ${l.valid ? '' : 'off'}">
           <span class="trwho"><span class="t">${esc(l.name)}</span><span class="s" ${l.valid ? '' : 'style="color:var(--amber)"'}>${when(l.at)}${l.valid ? '' : ' · ' + esc(l.reason || 'ungültig')}</span></span>
           <span class="trwho"><span>${esc(l.track || '–')}</span><span class="s">${esc(l.car || '–')}${l.wetness == null ? '' : l.wetness > 0.1 ? ' · <b class="trwet">Nass</b>' : ' · Trocken'}</span></span>
@@ -176,7 +202,7 @@
           <span class="trseg" role="group" aria-label="Herkunft">${[['', 'Alle'], ['mine', 'Meine'], ['team', 'Team']].map(([v, t]) => `<button type="button" class="${filt.who === v ? 'on' : ''}" data-tr="who" data-k="${v}" aria-pressed="${filt.who === v}">${t}</button>`).join('')}</span>`}</div>
         ${msg ? `<div class="err" role="status">${esc(msg)}</div>` : ''}
         ${ses ? `<div class="trses">${session(cur)}</div>` : `<div class="trlist" id="trlist">${list()}</div>`}`;
-      ctx.root.innerHTML = `<div class="tr trbody"><h1>Training</h1>${top()}${body}</div>`;
+      ctx.root.innerHTML = `<div class="tr trbody"><h1>Training</h1>${news(all)}${top()}${body}</div>`;
       ctx.root.querySelector('.trbody').scrollTop = scroll;
       if (typing != null) { const q = document.getElementById('trq'); if (q) { q.focus(); q.setSelectionRange(typing, typing); } }
     }
@@ -199,6 +225,22 @@
           const s = current(sessionList()), have = losses.get(s.key), x = Array.isArray(have?.rows) && have.rows.find(r => r.n === t.dataset.n);
           return x && ctx.open(x.slowest.key, x.best.key, { turn: x.n });
         }
+        case 'bestgo': {
+          const h = ctx.S.best.hints.find(x => x.path === id), l = all.find(x => x.path === id);
+          if (!h || !l) return;
+          await ctx.open('L:' + h.mineId, l.key);
+          return void cmd('hintClose', { path: id });
+        }
+        case 'bestsvm': { const l = all.find(x => x.path === id), r = await cmd('saveSetup', { path: id, name: l && l.name }); if (!r || !r.canceled) msg = r && r.ok ? 'Setup gespeichert.' : 'Setup konnte nicht gespeichert werden.'; return ctx.redraw(); }
+        case 'bestclose': return void cmd('hintClose', { path: id });
+        case 'bestskip': return void cmd('bestSkip', { id });
+        case 'bestdone': return void cmd('bestDone');
+        case 'bestshare': case 'bestundo': {
+          t.disabled = true;
+          const r = await cmd(act === 'bestundo' ? 'bestUndo' : 'bestShare', { id, setup: askSetup[id] ?? !!ctx.S.settings.shareBestSetup });
+          msg = r && r.ok ? '' : (r && r.error) || 'Hat nicht geklappt';
+          return ctx.reload();
+        }
         case 'share': shareArm = id; shareSetup = false; return draw();
         case 'shareoff': shareArm = null; return draw();
         case 'sharego': case 'unshare': {
@@ -214,6 +256,7 @@
     }
     function change(k, t) {
       if (k === 'record') return set('trainingRecord', t.checked);
+      if (k === 'asksetup') { askSetup[t.dataset.id] = t.checked; return; }
       if (k === 'shsetup') { shareSetup = t.checked; return; }
       if (k === 'ref') return set('trainRef', t.value);
       if (k === 'sid') { sid = t.value; return draw(); }

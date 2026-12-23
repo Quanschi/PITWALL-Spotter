@@ -1,4 +1,4 @@
-// Einstellungsfenster: Status, Training, Einstellungen (Overlay, Tastenkürzel, Fahrer-Modus, Allgemein).
+// Einstellungsfenster: Status, Training, Einstellungen (Overlay, Training, Tastenkürzel, Fahrer-Modus, Allgemein).
 const cmd = (name, args) => window.spotter.cmd(name, args);
 let S = null;
 const ui = { section: 'status', sTab: 'overlay', check: null, conflict: null, keyErr: null, checkKey: 0, loginErr: '', busy: false, rec: null, fold: {}, hold: false };
@@ -10,8 +10,8 @@ window.spotter.onAction(a => { if (a.type === 'section') go(a.section === 'start
 
 function busyTyping() { const a = document.activeElement; return a && (a.tagName === 'SELECT' || (a.tagName === 'INPUT' && a.type !== 'checkbox' && a.type !== 'radio' && a.type !== 'range')); }
 function set(key, value) { cmd('setSetting', { key, value }); }
-// Einstellungen hat Reiter; die alten Bereichsnamen (overlay, keys, driver, general) öffnen den passenden Reiter.
-const STABS = [['overlay', 'Overlay'], ['keys', 'Tastenkürzel'], ['driver', 'Fahrer-Modus'], ['general', 'Allgemein']];
+// Einstellungen hat Reiter; die alten Bereichsnamen (overlay, laps, keys, driver, general) öffnen den passenden Reiter.
+const STABS = [['overlay', 'Overlay'], ['laps', 'Training'], ['keys', 'Tastenkürzel'], ['driver', 'Fahrer-Modus'], ['general', 'Allgemein']];
 function go(section) {
   if (STABS.some(([id]) => id === section)) { ui.sTab = section; section = 'settings'; }
   if (ui.rec) stopRec();
@@ -33,7 +33,7 @@ function render() {
   const tst = S.training && S.training.status;
   const dot = { status: st === 'ok' ? 'var(--green)' : S.team ? 'var(--amber)' : 'var(--muted)', training: tst ? { rec: 'var(--green)', pause: 'var(--muted)', wait: 'var(--amber)' }[tst] : null };
   $nav.innerHTML = `<div class="brand">PIT<b>WALL</b> <small>SPOTTER</small></div>
-    ${SECTIONS.map(([id, l]) => `<button type="button" class="nav ${ui.section === id ? 'on' : ''}" data-go="${id}" ${ui.section === id ? 'aria-current="page"' : ''}><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${NAV_ICON[id]}</svg><span style="flex:1">${l}</span><span class="dot" style="width:8px;height:8px;background:${dot[id] || 'transparent'}"></span></button>`).join('')}
+    ${SECTIONS.map(([id, l]) => `<button type="button" class="nav ${ui.section === id ? 'on' : ''}" data-go="${id}" ${ui.section === id ? 'aria-current="page"' : ''}><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${NAV_ICON[id]}</svg><span style="flex:1">${l}</span>${id === 'training' && S.best?.hints.length ? `<span class="navnum" aria-label="${S.best.hints.length} ${S.best.hints.length === 1 ? 'neue Team-Bestzeit' : 'neue Team-Bestzeiten'}">${S.best.hints.length}</span>` : `<span class="dot" style="width:8px;height:8px;background:${dot[id] || 'transparent'}"></span>`}</button>`).join('')}
     ${S.user ? `<div class="me"><div class="avatar">${esc((S.user.name || S.user.email || '?')[0].toUpperCase())}</div><div style="min-width:0"><div style="font-size:13px;font-weight:600" class="ell">${esc(S.user.name || S.user.email)}</div><div style="font-size:12px;color:var(--muted)">${S.team ? esc(S.team.name || '') : 'angemeldet'}</div></div></div>` : ''}`;
   if (!S.user) { $main.innerHTML = renderLogin(); return; }
   // Die Prüfliste bleibt beim Neuzeichnen bestehen, damit ihre Animation nicht neu startet.
@@ -197,24 +197,37 @@ function renderKeys() {
   return KEY_GROUPS.map(([title, ids]) => `<div class="card kcard"><div class="lbl" style="padding:10px 0 2px">${title}</div>${ids.map(row).join('')}</div>`).join('');
 }
 
+// ---------- Training ----------
+function renderLaps() {
+  const s = S.settings, share = s.shareBest || 'ask', keep = s.keepLaps || 20;
+  if (!ui.store) { ui.store = {}; cmd('lapStore').then(r => { if (r?.ok) { ui.store = r; render(); } }); }
+  const st = ui.store, mb = n => (n / 1048576).toFixed(n < 10485760 ? 1 : 0).replace('.', ',') + ' MB';
+  const seg = (key, cur, opts, label, num) => `<div class="trseg ovseg" role="group" aria-label="${label}" style="flex:none">${opts.map(([v, t]) => `<button type="button" class="${cur === v ? 'on' : ''}" aria-pressed="${cur === v}" data-pick="${key}" data-v="${v}" ${num ? 'data-num="1"' : ''}>${t}</button>`).join('')}</div>`;
+  const text = { off: 'Du teilst Runden nur von Hand.', ask: 'Nach einer neuen Bestzeit fragt die App, wenn du in der Box stehst.', always: 'Jede neue gültige Bestzeit ersetzt deine alte geteilte Runde.' }[share];
+  const setup = share === 'off' ? 'Nur zusammen mit dem automatischen Teilen.' : s.shareBestSetup ? 'Das Team kann dein Setup zu dieser Runde herunterladen.' : 'Dein Setup bleibt bei dir.';
+  return `
+    <div class="card"><div class="lbl" style="margin-bottom:4px">Mit dem Team</div>
+      <div class="set"><div><div class="t">Neue Bestzeit mit dem Team teilen</div><div class="s">${text}</div></div>${seg('shareBest', share, [['off', 'Aus'], ['ask', 'Nachfragen'], ['always', 'Immer']], 'Neue Bestzeit mit dem Team teilen')}</div>
+      <div class="set" style="padding-left:18px;${share === 'off' ? 'opacity:.45' : ''}"><div><div class="t">Setup mitteilen</div><div class="s">${setup}</div></div><label class="switch"><input type="checkbox" data-key="shareBestSetup" aria-label="Setup mitteilen" ${s.shareBestSetup ? 'checked' : ''} ${share === 'off' ? 'disabled' : ''}></label></div>
+      <div class="set"><div><div class="t">Hinweis bei neuer Team-Bestzeit</div><div class="s">Nur für Strecken und Autos, die du selbst gefahren bist.</div></div>${seg('teamHint', s.teamHint || 'game', [['off', 'Aus'], ['app', 'Nur App'], ['game', 'App und Spiel']], 'Hinweis bei neuer Team-Bestzeit')}</div>
+    </div>
+    <div class="card"><div class="lbl" style="margin-bottom:4px">Speicher</div>
+      <div class="set"><div><div class="t">Gespeicherte Runden je Strecke und Auto</div><div class="s">Bestzeiten, die letzte Session und Runden mit ★ bleiben immer.</div></div>${seg('keepLaps', keep, [20, 50, 100, 200].map(n => [n, n]), 'Gespeicherte Runden je Strecke und Auto', true)}</div>
+      <div style="padding-top:10px;min-height:18px;font-size:12px;color:var(--muted)" role="status">${st.ok ? `Belegt: ${st.laps} ${st.laps === 1 ? 'Runde' : 'Runden'}, ${mb(st.bytes)}.${st.drop ? ` <span style="color:var(--amber)">Nach der nächsten Runde ${st.drop === 1 ? 'wird 1 alte Runde' : `werden ${st.drop} alte Runden`} gelöscht.</span>` : ''}` : ''}</div>
+    </div>`;
+}
+
 // ---------- Allgemein ----------
 function renderGeneral() {
   const s = S.settings;
   const chk = (key, val) => `<label class="switch"><input type="checkbox" data-key="${key}" ${val ? 'checked' : ''}></label>`;
   const name = S.user ? (S.user.name || S.user.email || '') : '';
-  if (!ui.store) { ui.store = {}; cmd('lapStore').then(r => { if (r?.ok) { ui.store = r; render(); } }); }
-  const st = ui.store, mb = n => (n / 1048576).toFixed(n < 10485760 ? 1 : 0).replace('.', ',') + ' MB', keep = s.keepLaps || 20;
   return `
     <div class="card"><div class="lbl" style="margin-bottom:4px">App</div>
       <div class="set"><div class="t">Mit Windows starten</div>${chk('autostart', s.autostart)}</div>
       <div class="set"><div class="t">Beim Schließen im Infobereich bleiben</div>${chk('tray', s.tray)}</div>
       <div class="set"><div class="t">Updates automatisch laden</div>${chk('autoUpdate', s.autoUpdate)}</div>
       <div class="set"><div class="t">Version <span class="mono" style="color:var(--muted);font-weight:400;margin-left:6px">${esc(S.version || '')}</span></div>${S.update ? `<button type="button" class="btn upd" data-act="update">${ICON.update}Update ${esc(S.update)} · Neu starten</button>` : ''}</div>
-    </div>
-    <div class="card"><div class="lbl" style="margin-bottom:4px">Training</div>
-      <div class="set"><div><div class="t">Gespeicherte Runden je Strecke und Auto</div><div class="s">Bestzeiten, die letzte Session und Runden mit ★ bleiben immer.</div></div>
-        <div class="trseg ovseg" role="group" aria-label="Gespeicherte Runden je Strecke und Auto" style="flex:none">${[20, 50, 100, 200].map(n => `<button type="button" class="${keep === n ? 'on' : ''}" aria-pressed="${keep === n}" data-pick="keepLaps" data-v="${n}" data-num="1">${n}</button>`).join('')}</div></div>
-      <div style="padding-top:10px;min-height:18px;font-size:12px;color:var(--muted)" role="status">${st.ok ? `Belegt: ${st.laps} ${st.laps === 1 ? 'Runde' : 'Runden'}, ${mb(st.bytes)}.${st.drop ? ` <span style="color:var(--amber)">Nach der nächsten Runde ${st.drop === 1 ? 'wird 1 alte Runde' : `werden ${st.drop} alte Runden`} gelöscht.</span>` : ''}` : ''}</div>
     </div>
     <div class="card"><div class="lbl" style="margin-bottom:4px">Konto</div>
       <div class="set"><div style="display:flex;align-items:center;gap:12px;min-width:0"><div class="avatar">${esc((name || '?')[0].toUpperCase())}</div><div style="min-width:0"><div class="t ell">${esc(name)}</div><div class="s">${S.team ? esc(S.team.name || '') : 'angemeldet'}</div></div></div>
@@ -230,7 +243,7 @@ function renderSettings() {
     : t === 'keys' ? '<button type="button" class="btn" data-act="keyresetall">Alle zurücksetzen</button>' : '';
   const tabs = `<div class="stabs" role="tablist" aria-label="Einstellungen">${STABS.map(([id, l]) => `<button type="button" role="tab" class="stab ${t === id ? 'on' : ''}" aria-selected="${t === id}" data-go="${id}">${l}</button>`).join('')}</div>`;
   return `<div style="display:flex;align-items:center;gap:14px"><h1>Einstellungen</h1><div style="flex:1"></div>${right}</div>${tabs}
-    ${{ overlay: renderOverlay, keys: renderKeys, driver: renderDriver, general: renderGeneral }[t]()}`;
+    ${{ overlay: renderOverlay, laps: renderLaps, keys: renderKeys, driver: renderDriver, general: renderGeneral }[t]()}`;
 }
 
 // ---------- Ereignisse ----------

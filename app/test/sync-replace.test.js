@@ -3,7 +3,8 @@ const assert = require('assert');
 const { Sync } = require('../src/main/sync');
 
 const rows = [
-  { id: 'me/alt.json.gz', user_id: 'me', track: 'T', vehicle: 'C', lap_time: 110 },
+  { id: 'me/alt.json.gz', user_id: 'me', track: 'T', vehicle: 'C', lap_time: 110, wetness: 0.5 },
+  { id: 'me/trocken.json.gz', user_id: 'me', track: 'T', vehicle: 'C', lap_time: 111, wetness: null }, // die neue ist nass
   { id: 'me/schneller.json.gz', user_id: 'me', track: 'T', vehicle: 'C', lap_time: 100 },
   { id: 'me/anderes-auto.json.gz', user_id: 'me', track: 'T', vehicle: 'D', lap_time: 120 },
   { id: 'du/fremd.json.gz', user_id: 'du', track: 'T', vehicle: 'C', lap_time: 130 },
@@ -40,8 +41,8 @@ const self = Object.assign(Object.create(Sync.prototype), {
   assert.deepStrictEqual(m.replaced, ['lack']);
   assert.strictEqual(rows.find(r => r.id === 'me/modell.json.gz').vehicle, 'BMW M4 LMGT3');
   rows.splice(rows.findIndex(r => r.id === 'me/modell.json.gz'), 1); removed.length = 1;
-  assert.deepStrictEqual(res.replaced, ['alt'], 'nur die eigene langsamere im selben Auto');
+  assert.deepStrictEqual(res.replaced, ['alt'], 'nur die eigene langsamere im selben Auto bei gleichem Wetter');
   assert.deepStrictEqual(removed, ['me/alt.json.gz']);
-  assert.deepStrictEqual(rows.map(r => r.id).sort(), ['du/fremd.json.gz', 'me/anderes-auto.json.gz', 'me/neu.json.gz', 'me/schneller.json.gz']);
+  assert.deepStrictEqual(rows.map(r => r.id).sort(), ['du/fremd.json.gz', 'me/anderes-auto.json.gz', 'me/neu.json.gz', 'me/schneller.json.gz', 'me/trocken.json.gz']);
   console.log('sync-replace ok');
 })().catch(e => { console.error(e); process.exit(1); });

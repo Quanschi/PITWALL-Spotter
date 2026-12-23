@@ -250,8 +250,9 @@
   }
 
   // Wo stand ein Rad auf einem Curb? Je 5-m-Abschnitt der kleinste und größte Abstand zur Streckenmitte:
+  // LMU meldet hohe Curbs als Untergrund 5 (RMBLRAZOR), flache als 6 (RMBLFLAT, geprüft in Monza und Indianapolis).
   // { Abschnitt: [l von, l bis, r von, r bis] } (l/r wie die Ränder). mid(k) liefert [x, z] der Mitte bei 5 · k m.
-  const CURB = 5, BIN = 5, WHEEL_AT = { FL: [1.35, -0.82], FR: [1.35, 0.82], RL: [-1.45, -0.82], RR: [-1.45, 0.82] };
+  const CURBS = [5, 6], BIN = 5, WHEEL_AT = { FL: [1.35, -0.82], FR: [1.35, 0.82], RL: [-1.45, -0.82], RR: [-1.45, 0.82] };
   function curbHits(c, mid) {
     const out = {}, n = c.d ? c.d.length : 0;
     const beside = (k, s) => mid(k + s) || mid(k + 2 * s) || mid(k + 3 * s); // einzelne Abschnitte können fehlen
@@ -259,7 +260,7 @@
       const s = c['surf' + w], [ahead, right] = WHEEL_AT[w];
       if (!s || s.length !== n) continue;
       for (let i = 1; i < n - 1; i++) {
-        if (s[i] !== CURB) continue;
+        if (!CURBS.includes(s[i])) continue;
         let a = i, b = i;
         while (a > 0 && i - a < 40 && Math.hypot(c.x[i] - c.x[a], c.z[i] - c.z[a]) < 1) a--;
         while (b < n - 1 && b - i < 40 && Math.hypot(c.x[i] - c.x[b], c.z[i] - c.z[b]) < 1) b++;

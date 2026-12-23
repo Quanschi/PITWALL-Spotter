@@ -53,6 +53,8 @@ for (const [m, off] of [[inner, 5.7], [outer, -5.7]]) {
   const want = [Math.abs(off + 0.82), Math.abs(off - 0.82)], got = outline(m).filter(p => p.c).map(p => p.c[1] ?? p.c[3]);
   assert.ok(got.every(v => want.some(w => Math.abs(w - v) < 0.3)), 'Abstand zur Mitte ' + got);
 }
+// Flache Curbs meldet LMU als Untergrund 6.
+{ const c = drive(5.7, 200, 230); c.surfFR = c.surfFR.map(v => v && 6); c.surfRR = c.surfRR.map(v => v && 6); assert.deepStrictEqual(outline(addCurbs(JSON.parse(JSON.stringify(model)), c)), outline(inner), 'flacher Curb zählt wie ein hoher'); }
 const gap2 = addCurbs(addCurbs(JSON.parse(JSON.stringify(model)), drive(5.7, 200, 210)), drive(5.7, 220, 230));
 const shapes = A.curbShapes(outline(gap2));
 assert.strictEqual(shapes.length, 1, 'kleine Lücke wird geschlossen');

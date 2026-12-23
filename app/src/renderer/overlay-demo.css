@@ -1,0 +1,10 @@
+/* Vorschau in den Einstellungen: das echte Overlay, Teile lassen sich anklicken und ausblenden. */
+.head{-webkit-app-region:no-drag;cursor:default}
+[data-el],[data-el] *{cursor:pointer!important}
+[data-el]:focus-visible{outline:2px solid var(--amber);outline-offset:1px}
+.elhot,.erow.elhot>*{outline:2px solid var(--amber);outline-offset:1px;border-radius:6px;background-color:rgba(255,176,32,.14)!important}
+.erow.elhot{outline:0}
+.erow.elhot>*{outline:0;border-radius:0;box-shadow:0 -2px 0 rgba(255,176,32,.14),0 2px 0 rgba(255,176,32,.14)}
+.elgroup.elhot>*{outline:2px solid var(--amber);outline-offset:1px}
+input{pointer-events:none}
+#eltip{position:fixed;z-index:9;pointer-events:none;background:var(--amber);color:var(--carbon);font:700 11px Inter,sans-serif;border-radius:6px;padding:4px 8px;white-space:nowrap}

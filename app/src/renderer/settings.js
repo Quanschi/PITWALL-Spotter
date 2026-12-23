@@ -5,7 +5,7 @@ const ui = { section: 'status', sTab: 'overlay', check: null, conflict: null, ke
 const $nav = document.getElementById('nav');
 const $main = document.getElementById('main');
 
-window.spotter.onState(s => { S = s; if (!busyTyping() && !ui.hold) render(); });
+window.spotter.onState(s => { S = s; ovSync(); if (!busyTyping() && !ui.hold) render(); });
 window.spotter.onAction(a => { if (a.type === 'section') go(a.section === 'start' ? 'status' : a.section); });
 
 function busyTyping() { const a = document.activeElement; return a && (a.tagName === 'SELECT' || (a.tagName === 'INPUT' && a.type !== 'checkbox' && a.type !== 'radio' && a.type !== 'range')); }
@@ -35,13 +35,18 @@ function render() {
   $nav.innerHTML = `<div class="brand">PIT<b>WALL</b> <small>SPOTTER</small></div>
     ${SECTIONS.map(([id, l]) => `<button type="button" class="nav ${ui.section === id ? 'on' : ''}" data-go="${id}" ${ui.section === id ? 'aria-current="page"' : ''}><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${NAV_ICON[id]}</svg><span style="flex:1">${l}</span>${id === 'training' && S.best?.hints.length ? `<span class="navnum" aria-label="${S.best.hints.length} ${S.best.hints.length === 1 ? 'neue Team-Bestzeit' : 'neue Team-Bestzeiten'}">${S.best.hints.length}</span>` : `<span class="dot" style="width:8px;height:8px;background:${dot[id] || 'transparent'}"></span>`}</button>`).join('')}
     ${S.user ? `<div class="me"><div class="avatar">${esc((S.user.name || S.user.email || '?')[0].toUpperCase())}</div><div style="min-width:0"><div style="font-size:13px;font-weight:600" class="ell">${esc(S.user.name || S.user.email)}</div><div style="font-size:12px;color:var(--muted)">${S.team ? esc(S.team.name || '') : 'angemeldet'}</div></div></div>` : ''}`;
-  if (!S.user) { $main.innerHTML = renderLogin(); return; }
+  if (!S.user) { ovFrame.remove(); $main.innerHTML = renderLogin(); return; }
   // Die Prüfliste bleibt beim Neuzeichnen bestehen, damit ihre Animation nicht neu startet.
+  if (ui.section === 'training' && ovFrame.isConnected) document.body.moveBefore(ovFrame, null);
   if (ui.section === 'training') return TrainingView.update($main, S);
   const panel = $main.querySelector('.checkpanel');
+  // Der Vorschau-Rahmen zieht um, statt neu zu laden (moveBefore behält seinen Zustand).
+  if (ovFrame.isConnected) document.body.moveBefore(ovFrame, null);
   $main.innerHTML = `<div class="stack">${{ status: renderStatus, settings: renderSettings }[ui.section]()}</div>`;
   const slot = $main.querySelector('.checkpanel');
   if (panel && slot && panel.dataset.k === slot.dataset.k) slot.replaceWith(panel);
+  const pre = document.getElementById('ovdemo');
+  if (pre) { if (ovFrame.isConnected) pre.moveBefore(ovFrame, null); else pre.append(ovFrame); }
 }
 
 // ---------- Anmelden ----------
@@ -125,7 +130,20 @@ function renderCheck() {
 
 // ---------- Overlay ----------
 // Links Vorschau zum An- und Abwählen, rechts Platz zum Ziehen, Aussehen und Seltenes zum Aufklappen.
-const OV_BLOCKS = [['live', 'Live-Leiste', 'Fahrer und Spotter', 'Fahrer · Jonas', 'sendet', 'var(--green)'], ['driver', 'Fahrer und Stint', 'Platz in der Klasse', 'Jonas · Stint 2', 'P3', ''], ['laps', 'Laps', 'Stint · Rennen', '12 / 34', '46 / 190', ''], ['tank', 'VE, Tank, Schaden', 'Box in', 'VE 42 % · 38 l', '9,4 L', 'var(--amber)'], ['tyres', 'Reifen', 'Medium', '96 · 95 · 98 · 97 %', '', ''], ['hint', 'Hinweis', 'Plan anpassen', '1,2 s langsamer als Plan', 'Ansehen', 'var(--amber)'], ['feed', 'Erkannt', 'Lap 46', 'Boxenstopp 42 s', '', ''], ['next', 'Als Nächstes', 'ab 21:40', 'Stint 3 · Arved', '34 L', 'var(--muted)']];
+// Echtes Overlay mit Beispieldaten in einem eigenen Rahmen, damit sich overlay.js und dieses Fenster nicht stören.
+const ovFrame = Object.assign(document.createElement('iframe'), { id: 'ovframe', src: 'overlay-demo.html', title: 'Vorschau des Overlays' });
+function ovSync() {
+  if (!S?.settings || !ovFrame.contentWindow) return;
+  const { blocks, opacity, startTab, lockPos } = S.settings, h = S.settings.overlayHeight, msg = { blocks, opacity, startTab, lockPos, overlayHeight: h === 'full' ? '800' : h }, key = JSON.stringify(msg);
+  if (key !== ovFrame.sent) { ovFrame.sent = key; ovFrame.contentWindow.postMessage({ settings: msg }, '*'); }
+}
+window.addEventListener('message', e => {
+  if (e.source !== ovFrame.contentWindow || !e.data?.ovdemo) return;
+  if (e.data.ready) { ovFrame.sent = null; ovSync(); }
+  if (e.data.height) ovFrame.style.height = Math.min(1200, Number(e.data.height) || 0) + 'px';
+  if (Object.hasOwn(OV_EL, e.data.hide)) setEl(e.data.hide, false);
+});
+function setEl(id, on) { set('blocks', { ...S.settings.blocks, [id]: on }); }
 const OV_TABS = [['jetzt', 'Jetzt'], ['box', 'Box'], ['plan', 'Stintplan'], ['vorfaelle', 'Vorfälle'], ['toolbox', 'Toolbox']];
 const COACH = [['curve', 'Telemetriekurve'], ['meters', 'Meter bis zum Bremspunkt'], ['gas', 'Lösen und Gas'], ['tempo', 'Kurventempo und Gang'], ['feedback', 'Rückmeldung nach der Kurve'], ['lap', 'Auswertung nach der Runde']];
 const PLACE_W = 390;
@@ -136,19 +154,16 @@ function renderOverlay() {
   const slider = (key, label, lo, hi, step) => `<div class="ovrow"><span class="t">${label}</span><input type="range" min="${lo}" max="${hi}" step="${step}" value="${s[key]}" data-key="${key}" data-num="1" aria-label="${label}"><span class="mono">${s[key]} %</span></div>`;
   const row = (label, body) => `<div class="ovline"><span>${label}</span>${body}</div>`;
   const fold = (id, title, body) => `<section class="card ovfold"><button type="button" data-fold="${id}" aria-expanded="${!!ui.fold[id]}">${title}<span aria-hidden="true">${ui.fold[id] ? '▴' : '▾'}</span></button>${ui.fold[id] ? `<div>${body()}</div>` : ''}</section>`;
-  const R = S.rects || { ratio: 16 / 9 }, H = Math.round(PLACE_W / R.ratio), shown = OV_BLOCKS.filter(([k]) => (s.blocks || {})[k] !== false);
+  const R = S.rects || { ratio: 16 / 9 }, H = Math.round(PLACE_W / R.ratio), off = Object.keys(OV_EL).filter(k => !ovShown(s.blocks, k)), lines = Object.keys(OV_EL).filter(k => OV_EL[k][1] === 'jetzt' && !off.includes(k)).slice(0, 8);
+  const tabName = t => (OV_TABS.find(([k]) => k === t) || [0, 'Alle Reiter'])[1];
   const place = (win, r, cls, inner, min) => { if (!r) return ''; const w = Math.max(min[0], r.w * PLACE_W), h = Math.max(min[1], r.h * H); return `<div class="ovwin ${cls}" data-win="${win}" title="${s.lockPos ? 'Position gesperrt' : 'Ziehen'}" style="left:${Math.max(0, Math.min(PLACE_W - w, r.x * PLACE_W + (r.w * PLACE_W - w) / 2))}px;top:${Math.max(0, Math.min(H - h, r.y * H))}px;width:${w}px;height:${h}px;cursor:${s.lockPos ? 'not-allowed' : 'move'}">${inner}</div>`; };
-  const start = OV_TABS.find(([k]) => k === s.startTab) || OV_TABS[0];
   return `<div class="ovgrid"><section class="card ovpre" aria-label="Vorschau und Inhalt">
-      <div class="ovhead"><span class="lbl">So sieht es aus</span><span class="s">Teil anklicken: ein/aus</span></div>
-      <div class="ovdemo" style="opacity:${on && s.raceOverlay !== false ? s.opacity / 100 : 0.3}">
-        <div class="ovhead"><b class="ovbrand">PIT<b>WALL</b></b><span style="color:var(--green);font-size:11px">● live</span></div>
-        <div class="ovtabs"><span class="on">${start[1]}</span>${OV_TABS.filter(t => t !== start).map(([, t]) => `<span>${t}</span>`).join('')}</div>
-        ${OV_BLOCKS.map(([k, head, side, v, w, c]) => { const b = (s.blocks || {})[k] !== false; return `<button type="button" class="ovb ${b ? 'on' : ''}" data-blockbtn="${k}" aria-pressed="${b}" aria-label="${head} ${b ? 'ausblenden' : 'einblenden'}"><span class="s"><span>${head}</span><span>${b ? side : 'ausgeblendet'}</span></span>${b ? `<span class="v"><b>${v}</b><b class="mono" ${c ? `style="color:${c}"` : ''}>${w}</b></span>` : ''}</button>`; }).join('')}
-      </div></section>
+      <div class="ovhead"><span class="lbl">So sieht es aus</span><span class="s">Teil anklicken zum Ausblenden</span></div>
+      <div id="ovdemo" style="opacity:${on && s.raceOverlay !== false ? 1 : 0.3}"></div></section>
     <div class="ovcol">
+      ${off.length ? `<section class="card" aria-label="Ausgeblendet"><div class="ovhead"><span class="lbl">Ausgeblendet</span><button type="button" class="ovall" data-act="showall">Alle zeigen</button></div><div class="ovchips">${off.map(k => `<button type="button" data-showel="${k}" title="${tabName(OV_EL[k][1])}" aria-label="${OV_EL[k][0]} wieder zeigen"><span aria-hidden="true">+</span>${OV_EL[k][0]}</button>`).join('')}</div></section>` : ''}
       <section class="card" aria-label="Platz"><div class="ovhead"><span class="lbl">Platz</span><span class="s">${s.lockPos ? 'Position gesperrt' : 'Hier ziehen oder direkt auf dem Bildschirm'}</span></div>
-        <div class="ovplace" id="ovplace" style="width:${PLACE_W}px;height:${H}px">${on && s.raceOverlay !== false ? place('race', R.race, 'race', shown.map((b, i) => `<i style="width:${[90, 70, 80, 95, 85, 60, 75, 65][i]}%"></i>`).join(''), [40, 40]) : ''}${on && s.trainOverlay !== false ? place('pill', R.pill, 'pillw', '<u></u>PIT<b>WALL</b>', [74, 18]) : ''}</div>
+        <div class="ovplace" id="ovplace" style="width:${PLACE_W}px;height:${H}px">${on && s.raceOverlay !== false ? place('race', R.race, 'race', lines.map((b, i) => `<i style="width:${[90, 70, 80, 95, 85, 60, 75, 65][i]}%"></i>`).join(''), [40, 40]) : ''}${on && s.trainOverlay !== false ? place('pill', R.pill, 'pillw', '<u></u>PIT<b>WALL</b>', [74, 18]) : ''}</div>
         <div class="ovhead" style="margin-top:10px">${(S.displays || []).length > 1 ? seg('display', S.displays.map((d, i) => [i, 'Bildschirm ' + (i + 1)]), 'Bildschirm', true) : '<span></span>'}<span class="ovright">${chk('data-key="lockPos"', 'Sperren', s.lockPos)}<button type="button" class="btn" data-act="resetpos">Zurücksetzen</button></span></div>
         <div class="ovtwo">${chk('data-key="raceOverlay"', 'Renn-Overlay', s.raceOverlay !== false)}${chk('data-key="trainOverlay"', 'Trainings-Overlay', s.trainOverlay !== false)}</div></section>
       <section class="card" aria-label="Aussehen"><div class="lbl">Aussehen</div>${slider('scale', 'Größe', 70, 150, 5)}${slider('opacity', 'Deckkraft', 60, 100, 2)}<div class="ovrow"><span class="t">Höhe</span>${seg('overlayHeight', [['jetzt', 'Auto'], ['500', 'Kompakt'], ['620', 'Mittel'], ['800', 'Groß'], ['full', 'Voll']], 'Höhe')}</div></section>
@@ -257,13 +272,14 @@ document.addEventListener('click', async e => {
   if (p) return set(p.dataset.pick, p.dataset.num ? Number(p.dataset.v) : p.dataset.v);
   const f = e.target.closest('[data-fold]');
   if (f) { ui.fold[f.dataset.fold] = !ui.fold[f.dataset.fold]; return render(); }
-  const b = e.target.closest('[data-blockbtn]');
-  if (b) return set('blocks', { ...S.settings.blocks, [b.dataset.blockbtn]: (S.settings.blocks || {})[b.dataset.blockbtn] === false });
+  const b = e.target.closest('[data-showel]');
+  if (b) return setEl(b.dataset.showel, true);
   const t = e.target.closest('[data-act]');
   if (!t) return;
   switch (t.dataset.act) {
     case 'check': ui.check = await cmd('checks'); ui.checkKey++; render(); break;
     case 'closecheck': ui.check = null; render(); break;
+    case 'showall': set('blocks', {}); break;
     case 'resetpos': cmd('resetPos'); break;
     case 'rejectcar': cmd('rejectCar'); break;
     case 'keyreset': ui.conflict = null; ui.keyErr = null; setKey(t.dataset.id, KEY_DEFAULT[t.dataset.id]); break;

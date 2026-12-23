@@ -49,7 +49,7 @@ function finishAt() {
 // Kachel ohne weiteren Stint: Ziel in Sicht.
 function finishRow(label) {
   const at = finishAt();
-  return `<div style="border-top:1px solid var(--line);padding-top:9px;display:flex;align-items:center;gap:10px">
+  return `<div data-el="next" style="border-top:1px solid var(--line);padding-top:9px;display:flex;align-items:center;gap:10px">
       <div style="width:4px;height:28px;border-radius:2px;background:var(--green)"></div>
       <div style="flex:1"><div class="lbl">${label}</div><div style="font-size:14px;font-weight:600">Ziel in Sicht</div></div>
       ${at ? `<div style="text-align:right"><div class="lbl">Ziel</div><div class="mono" style="font-size:14px;font-weight:700">~${hhmm(at)}</div></div>` : ''}
@@ -120,7 +120,7 @@ function render() {
   else if (special) inner = special;
   else {
     const offline = !S.online ? `<div class="offline">${ICON.warn}<span style="flex:1">Pitwall nicht erreichbar${S.pending ? ' · ' + S.pending + ' Änderungen warten' : ''}</span><button class="btn" data-act="reconnect" style="min-height:26px">Neu verbinden</button></div>` : '';
-    const livebar = `<div class="livebar" style="padding-top:2px">${presenceList().map(p => `<span class="p"><span class="dot" style="background:${p.on ? 'var(--green)' : 'var(--red)'}"></span><span>${esc(p.name)}</span>${p.old ? `<span class="mono" style="color:var(--amber);font-size:10px">${esc(p.ver || 'alt')}</span>` : ''}<span class="sr">${p.role} ${p.on ? 'live' : 'aus'}${p.old ? ', alte App-Version' : ''}</span></span>`).join('') || '<span class="p" style="color:var(--muted)">–</span>'}</div>`;
+    const livebar = `<div class="livebar" data-el="live" style="padding-top:2px">${presenceList().map(p => `<span class="p"><span class="dot" style="background:${p.on ? 'var(--green)' : 'var(--red)'}"></span><span>${esc(p.name)}</span>${p.old ? `<span class="mono" style="color:var(--amber);font-size:10px">${esc(p.ver || 'alt')}</span>` : ''}<span class="sr">${p.role} ${p.on ? 'live' : 'aus'}${p.old ? ', alte App-Version' : ''}</span></span>`).join('') || '<span class="p" style="color:var(--muted)">–</span>'}</div>`;
     const incCount = (S.incidents || []).filter(i => curStint() && i.stint_id === curStint().id).length;
     const tabs = [['jetzt', 'Jetzt'], ['box', 'Box'], ['plan', 'Stintplan'], ['vorfaelle', 'Vorfälle' + (incCount ? ' ' + incCount : '')], ['toolbox', 'Toolbox']];
     const tabbar = `<div class="tabs" role="tablist">${tabs.map(([id, l]) => `<button type="button" role="tab" aria-selected="${ui.tab === id && !ui.fix}" class="tab ${ui.tab === id && !ui.fix ? 'on' : ''}" data-tab="${id}">${l}</button>`).join('')}</div>`;
@@ -132,6 +132,8 @@ function render() {
     inner = offline + livebar + tabbar + body;
   }
   $root.innerHTML = `<section aria-label="Pitwall Spotter Overlay" class="panel ${S.previewActive ? 'preview' : ''} ${ui.collapsed ? 'collapsed' : ''} ${fixedH ? 'fixed' : ''}" style="--alpha:${(st.opacity || 94) / 100};${fixedH ? 'height:' + h + 'px' : ''}">${head}${inner}</section>`;
+  // Ausgeblendete Teile (Einstellungen, Overlay) weglassen.
+  $root.querySelectorAll('[data-el]').forEach(e => { if (!ovShown(st.blocks, e.dataset.el)) e.remove(); });
   restoreInputs(keep);
   reportSize();
 }
@@ -240,85 +242,83 @@ function renderJetzt() {
   // Cuts im Rennen; mit bekannter Grenze gelb ab 2 vor dem Limit, rot am Limit.
   const cuts = S.cuts || null;
   const cutVal = cutValue(cuts);
-  const b = S.settings.blocks || {};
   let html = '';
-  if (b.driver !== false) html += `
-    <div style="display:flex;gap:10px;align-items:stretch">
+  html += `
+    <div data-el="driver" style="display:flex;gap:10px;align-items:stretch">
       <div style="width:4px;border-radius:2px;background:${cur ? colorFor(S, cur.user_id, cur.driver_name) : 'var(--muted)'}"></div>
       <div style="flex:1;min-width:0">
         <div class="lbl">${i != null ? `Stint ${i + 1} von ${list.length} · läuft` : 'Stint'}</div>
         <div style="font-size:16px;font-weight:600;margin-top:1px" class="ell">${esc(L.driver || (cur ? driverName(S, cur) : '–'))}</div>
-        <div style="font-size:12px;color:var(--muted)" class="ell">Spotter ${esc(cur ? spotterName(S, cur) : '–')} · Stopps ${L.stops ?? 0}</div>
+        <div data-el="spotter" style="font-size:12px;color:var(--muted)" class="ell">Spotter ${esc(cur ? spotterName(S, cur) : '–')} · Stopps ${L.stops ?? 0}</div>
       </div>
-      <div style="text-align:right"><div class="lbl">Klasse</div><div class="mono" style="font-size:16px;font-weight:700">P${L.classPosition ?? '–'}</div>${posDelta(L)}</div>
+      <div data-el="position" style="text-align:right"><div class="lbl">Klasse</div><div class="mono" style="font-size:16px;font-weight:700">P${L.classPosition ?? '–'}</div>${posDelta(L)}</div>
     </div>`;
-  if (b.laps !== false) html += `
-    <div>
-      <div style="display:flex;justify-content:space-between;font-size:12px;color:var(--muted)"><span>L ${lapsTxt(lapsIn)} von ~${plannedLaps || '–'}</span><span class="mono">letzte ${lapT(L.lastLap)}</span></div>
-      <div class="bar"><i style="width:${pct}%"></i></div>
-      <div style="display:flex;justify-content:space-between;font-size:12px;color:var(--muted);margin-top:6px"><span class="mono">Ø ${L.avgLap ? lapT(L.avgLap).slice(0, -2) : '–'}</span><span class="mono">beste ${lapT(L.bestLap)}</span></div>
+  html += `
+    <div class="elbox">
+      <div data-el="progress"><div style="display:flex;justify-content:space-between;font-size:12px;color:var(--muted)"><span>L ${lapsTxt(lapsIn)} von ~${plannedLaps || '–'}</span><span class="mono">letzte ${lapT(L.lastLap)}</span></div>
+      <div class="bar"><i style="width:${pct}%"></i></div></div>
+      <div data-el="avgbest" style="display:flex;justify-content:space-between;font-size:12px;color:var(--muted);margin-top:6px"><span class="mono">Ø ${L.avgLap ? lapT(L.avgLap).slice(0, -2) : '–'}</span><span class="mono">beste ${lapT(L.bestLap)}</span></div>
     </div>`;
-  if (b.laps !== false) html += `
-    <div class="grid2" style="gap:6px">
-      <div class="tile lcrow"><span class="lbl">Laps</span><span class="mono lcval">${lapNow ?? '–'}<small> / ${raceEst != null ? '~' + raceEst : '–'}</small></span></div>
-      <button type="button" class="tile tilebtn lcrow" data-act="cuts" aria-label="Cuts anzeigen"><span class="lbl">Cuts</span><span class="mono lcval" style="color:${cutVal.ink}">${cutVal.text}${cutVal.of != null ? `<small> / ${cutVal.of}</small>` : ''}</span><span class="tilego" aria-hidden="true"><svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 2.5L8 6l-3.5 3.5"/></svg></span></button>
+  html += `
+    <div class="grid2 elbox" style="gap:6px">
+      <div class="tile lcrow" data-el="laptile"><span class="lbl">Laps</span><span class="mono lcval">${lapNow ?? '–'}<small> / ${raceEst != null ? '~' + raceEst : '–'}</small></span></div>
+      <button type="button" class="tile tilebtn lcrow" data-el="cuts" data-act="cuts" aria-label="Cuts anzeigen"><span class="lbl">Cuts</span><span class="mono lcval" style="color:${cutVal.ink}">${cutVal.text}${cutVal.of != null ? `<small> / ${cutVal.of}</small>` : ''}</span><span class="tilego" aria-hidden="true"><svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 2.5L8 6l-3.5 3.5"/></svg></span></button>
     </div>`;
-  if (b.tank !== false) {
+  {
     // Eine Tabelle: Stand, reicht, Verbrauch Ø 5 L und letzte Lap – für VE und Sprit.
     const C = S.consumption || {};
     const unit = C.fuelUnit || '%';
     const n2 = (x, u) => (x != null ? x.toFixed(2).replace('.', ',') + ' ' + u : '–');
     const lastInk = c => (!c || c.last == null || c.avg == null ? 'var(--text)' : c.last > c.avg * 1.01 ? 'var(--amber)' : c.last < c.avg * 0.99 ? 'var(--green)' : 'var(--text)');
     const reach = x => (x != null ? '~' + Math.floor(x) + ' L' : '–');
-    const row = (name, val, ink, left, c, u) => `<span style="font-size:12.5px;font-weight:600">${name}</span><span class="mono num" style="color:${ink}">${val}</span><span class="mono num" style="color:var(--muted);font-weight:500">${left}</span><span class="mono num">${n2(c && c.avg, u)}</span><span class="mono num" style="color:${lastInk(c)}">${n2(c && c.last, u)}</span>`;
-    html += `<div class="tile energy"><div class="etab"><span></span><span class="lbl r">Stand</span><span class="lbl r">reicht</span><span class="lbl r">Ø 5 L</span><span class="lbl r">Letzte</span>
-      ${row('VE', ve != null ? Math.round(ve) + ' %' : '–', 'var(--blue)', reach(L.veLapsLeft), C.ve, '%')}
-      ${row('Sprit', fuel != null ? Math.round(fuel) + ' %' : '–', fuel != null && fuel < 15 ? 'var(--red)' : 'var(--text)', reach(L.fuelLapsLeft), C.fuel, unit)}</div></div>`;
+    const row = (id, name, val, ink, left, c, u) => `<div data-el="${id}" class="erow"><span style="font-size:12.5px;font-weight:600">${name}</span><span class="mono num" style="color:${ink}">${val}</span><span class="mono num" style="color:var(--muted);font-weight:500">${left}</span><span class="mono num">${n2(c && c.avg, u)}</span><span class="mono num" style="color:${lastInk(c)}">${n2(c && c.last, u)}</span></div>`;
+    html += `<div class="tile energy elbox"><div class="etab"><span></span><span class="lbl r">Stand</span><span class="lbl r">reicht</span><span class="lbl r">Ø 5 L</span><span class="lbl r">Letzte</span>
+      ${row('ve', 'VE', ve != null ? Math.round(ve) + ' %' : '–', 'var(--blue)', reach(L.veLapsLeft), C.ve, '%')}
+      ${row('fuel', 'Sprit', fuel != null ? Math.round(fuel) + ' %' : '–', fuel != null && fuel < 15 ? 'var(--red)' : 'var(--text)', reach(L.fuelLapsLeft), C.fuel, unit)}</div></div>`;
   }
-  const showTyres = b.tyres !== false, showSide = b.tank !== false;
-  if (showTyres || showSide) {
+  {
     const C19 = 2 * Math.PI * 19;
-    const tyres = showTyres ? `<div class="tyrecol"><div class="lbl">Reifen${d.tyres && d.tyres[0].compound ? ' · ' + esc(d.tyres[0].compound) : ''}</div>${d.tyres ? `<div class="rings">${d.tyres.map((w, k) => {
+    const tyres = `<div class="tyrecol" data-el="tyres"><div class="lbl">Reifen${d.tyres && d.tyres[0].compound ? ' · ' + esc(d.tyres[0].compound) : ''}</div>${d.tyres ? `<div class="rings">${d.tyres.map((w, k) => {
         const wc = w.wear < 50 ? '#E85C4A' : w.wear < 70 ? '#FFB020' : '#22c55e';
         return `<div style="position:relative;width:50px;height:50px" role="img" aria-label="${CORNERS[k][2]}: ${w.wear} %"><svg aria-hidden="true" width="50" height="50" viewBox="4 4 50 50" style="position:absolute;inset:0"><circle cx="29" cy="29" r="19" fill="#111317" stroke="#2E333C" stroke-width="5"/><circle cx="29" cy="29" r="19" fill="none" stroke="${wc}" stroke-width="5" stroke-linecap="round" stroke-dasharray="${(C19 * w.wear / 100).toFixed(1)} ${C19.toFixed(1)}" transform="rotate(-90 29 29)"/></svg>
           <div class="mono" style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:700;color:${wc};flex-direction:column;line-height:1">${w.wear}%<span style="font-size:8px;font-weight:600;color:var(--muted);margin-top:2px">${CORNERS[k][1]}</span></div></div>`;
-      }).join('')}</div>` : '<div class="mono" style="font-size:14px;font-weight:700;margin-top:4px">–</div>'}</div>` : '';
-    const side = showSide ? `<div class="sidecol${showTyres ? '' : ' solo'}">
-      <div><div class="lbl">Schaden</div><div class="mono" style="font-size:14px;font-weight:700;color:${dmg == null ? 'var(--text)' : dmg >= 40 ? 'var(--red)' : dmg > 0 ? 'var(--amber)' : 'var(--green)'}">${dmg != null ? dmg + ' %' : '–'}</div></div>
-      <div><div class="lbl">Box in</div><div class="mono" style="font-size:14px;font-weight:700;color:${boxForced ? 'var(--red)' : 'var(--amber)'}">${boxIn != null ? (boxForced ? f1(boxIn) : '~' + (S.lapsGuess ? Math.round(boxIn) : f1(boxIn))) + ' L' : '–'}</div></div></div>` : '';
-    html += `<div class="tile tyrebox">${tyres}${side}</div>`;
+      }).join('')}</div>` : '<div class="mono" style="font-size:14px;font-weight:700;margin-top:4px">–</div>'}</div>`;
+    const side = `<div class="sidecol elbox">
+      <div data-el="damage"><div class="lbl">Schaden</div><div class="mono" style="font-size:14px;font-weight:700;color:${dmg == null ? 'var(--text)' : dmg >= 40 ? 'var(--red)' : dmg > 0 ? 'var(--amber)' : 'var(--green)'}">${dmg != null ? dmg + ' %' : '–'}</div></div>
+      <div data-el="boxin"><div class="lbl">Box in</div><div class="mono" style="font-size:14px;font-weight:700;color:${boxForced ? 'var(--red)' : 'var(--amber)'}">${boxIn != null ? (boxForced ? f1(boxIn) : '~' + (S.lapsGuess ? Math.round(boxIn) : f1(boxIn))) + ' L' : '–'}</div></div></div>`;
+    html += `<div class="tile tyrebox elbox">${tyres}${side}</div>`;
   }
-  if (b.hint !== false && S.hint) {
+  if (S.hint) {
     const h = S.hint;
     const pace = h.kind === 'pace';
-    if (h.kind === 'box') html += `<div class="hint incident"><div style="display:flex;gap:8px;align-items:flex-start"><span style="color:var(--red);margin-top:2px">${ICON.warn}</span>
+    if (h.kind === 'box') html += `<div class="hint incident" data-el="hint"><div style="display:flex;gap:8px;align-items:flex-start"><span style="color:var(--red);margin-top:2px">${ICON.warn}</span>
       <div style="flex:1;font-size:12px;line-height:1.45"><b>Box spätestens Lap ${h.lap}</b><br><span style="color:var(--muted)">${h.left < 1 ? 'Energie reicht nicht für eine weitere Lap' : `Energie reicht noch ${f1(h.left)} Laps`}</span></div></div>
       <div style="margin-top:8px"><button class="btn" style="width:100%" data-act="ignore">OK</button></div></div>`;
-    else if (h.kind === 'stint') html += `<div class="hint pace"><div style="display:flex;gap:8px;align-items:flex-start"><span style="color:var(--amber);margin-top:2px">${ICON.warn}</span>
+    else if (h.kind === 'stint') html += `<div class="hint pace" data-el="hint"><div style="display:flex;gap:8px;align-items:flex-start"><span style="color:var(--amber);margin-top:2px">${ICON.warn}</span>
       <div style="flex:1;font-size:12px;line-height:1.45"><b>Box ${h.actual < h.planned ? 'früher' : 'später'} als geplant</b><br><span style="color:var(--muted)">Stint ${h.idx + 1}: ${h.actual} statt ${h.planned} L. Folgende Stints neu rechnen?</span></div></div>
       <div class="grid2" style="margin-top:8px;gap:6px"><button class="btn primary" data-act="fix">Ansehen</button><button class="btn" data-act="ignore">Ignorieren</button></div></div>`;
-    else html += `<div class="hint ${h.kind}"><div style="display:flex;gap:8px;align-items:flex-start"><span style="color:${pace ? 'var(--amber)' : 'var(--red)'};margin-top:2px">${ICON.warn}</span>
+    else html += `<div class="hint ${h.kind}" data-el="hint"><div style="display:flex;gap:8px;align-items:flex-start"><span style="color:${pace ? 'var(--amber)' : 'var(--red)'};margin-top:2px">${ICON.warn}</span>
       <div style="flex:1;font-size:12px;line-height:1.45"><b>${pace ? (h.delta < 0 ? 'Schneller als geplant' : 'Langsamer als geplant') : 'Vorfall?'}</b><br><span style="color:var(--muted)">${pace ? `Ø ${lapT(h.avgLap).slice(0, -2)} statt ${lapT(h.planned).slice(0, -2)} (${h.delta < 0 ? '−' : '+'}${String(Math.abs(h.delta)).replace('.', ',')} s). Plan anpassen?` : esc(h.text)}</span></div></div>
       <div class="grid2" style="margin-top:8px;gap:6px"><button class="btn primary" data-act="fix">Ansehen</button><button class="btn" data-act="ignore">Ignorieren</button></div></div>`;
   }
-  if (b.feed !== false) {
+  {
     const dot = { pit_stop: '#FFB020', driver_change: '#A78BFA', pit_out: '#22c55e', pit_in: '#FFB020', pit_request: '#FFB020', slow_lap: '#E85C4A', impact: '#E85C4A' };
-    html += `<div class="feed"><div class="lbl" style="margin-bottom:6px;padding:0">Erkannt</div>${(S.feed || []).length ? '' : '<div style="color:var(--muted)">–</div>'}${(S.feed || []).slice(0, 2).map(f => `<div><span class="mono" style="color:var(--muted);width:40px">${hhmm(f.at)}</span><span class="dot" style="width:8px;height:8px;background:${dot[f.type] || '#8B9099'};margin-top:4px"></span><span>${esc(f.text)}</span></div>`).join('')}</div>`;
+    html += `<div class="feed" data-el="feed"><div class="lbl" style="margin-bottom:6px;padding:0">Erkannt</div>${(S.feed || []).length ? '' : '<div style="color:var(--muted)">–</div>'}${(S.feed || []).slice(0, 2).map(f => `<div><span class="mono" style="color:var(--muted);width:40px">${hhmm(f.at)}</span><span class="dot" style="width:8px;height:8px;background:${dot[f.type] || '#8B9099'};margin-top:4px"></span><span>${esc(f.text)}</span></div>`).join('')}</div>`;
   }
-  if (b.next !== false && !next) html += finishRow(i != null ? 'Kein Stint mehr geplant' : 'Als Nächstes');
-  if (b.next !== false && next) html += `
-    <div style="border-top:1px solid var(--line);padding-top:9px;display:flex;align-items:center;gap:10px">
+  if (!next) html += finishRow(i != null ? 'Kein Stint mehr geplant' : 'Als Nächstes');
+  if (next) html += `
+    <div data-el="next" style="border-top:1px solid var(--line);padding-top:9px;display:flex;align-items:center;gap:10px">
       <div style="width:4px;height:28px;border-radius:2px;background:${colorFor(S, next.user_id, next.driver_name)}"></div>
       <div style="flex:1"><div class="lbl">Als Nächstes · ~${hhmm(startOf(next))}</div><div style="font-size:14px;font-weight:600">Stint ${i + 2} · ${esc(driverName(S, next))}</div></div>
     </div>`;
   const incs = (S.incidents || []).slice(-3).reverse();
-  html += `<div style="position:relative">${ui.incMenu ? `<div class="menu" role="menu" aria-label="Vorfall">
+  html += `<div class="elbox" style="position:relative">${ui.incMenu ? `<div class="menu" role="menu" aria-label="Vorfall">
       <button type="button" role="menuitem" class="mi" style="color:var(--red)" data-act="newinc">${ICON.warn}<span style="flex:1">Neuen Vorfall anlegen</span><span class="mono" style="color:var(--muted);font-size:10px">jetzt · L ${(L.laps ?? 0) + 1}</span></button>
       ${incs.length ? '<div class="lbl" style="padding:6px 8px 2px">Kommentar zu …</div>' : ''}
       ${incs.map(v => `<button type="button" role="menuitem" class="mi" data-act="pickinc" data-id="${v.id}"><span class="dot" style="background:${v.source === 'app' ? 'var(--red)' : 'var(--amber)'}"></span><span class="mono" style="font-weight:700">${hhmm(new Date(v.occurred_at).getTime())}</span><span class="ell" style="flex:1;min-width:0;color:#C9CDD4">L ${v.lap ?? '–'} · ${esc(v.kind || v.body || '')}</span></button>`).join('')}
     </div>` : ''}
-    <div class="grid2"><button type="button" class="btn" data-act="driverchange">${ICON.swap}Fahrerwechsel</button>
-    <button type="button" class="btn danger" aria-haspopup="menu" aria-expanded="${ui.incMenu}" data-act="incmenu" style="${ui.incMenu ? 'background:rgba(232,92,74,.12)' : ''}">${ICON.warn}Vorfall${ICON.up}</button></div></div>`;
+    <div class="grid2"><button type="button" class="btn" data-el="btnswap" data-act="driverchange">${ICON.swap}Fahrerwechsel</button>
+    <button type="button" class="btn danger" data-el="btninc" aria-haspopup="menu" aria-expanded="${ui.incMenu}" data-act="incmenu" style="${ui.incMenu ? 'background:rgba(232,92,74,.12)' : ''}">${ICON.warn}Vorfall${ICON.up}</button></div></div>`;
   return html;
 }
 
@@ -347,25 +347,25 @@ function renderBox() {
     per = Number(per) || null;
     if (!next || !per || !next.laps) return '';
     const n = Math.ceil(next.laps * per), short = n > 100;
-    return `<div style="display:flex;justify-content:space-between;gap:10px;font-size:13px"><span style="color:var(--muted)">${label}</span><span style="font-weight:600;${short ? 'color:var(--red)' : ''}"><span class="mono">${short ? 100 : n} %</span> <span style="color:var(--muted);font-weight:400">· ${short ? 'reicht ' + Math.floor(100 / per) + ' von ' + next.laps + ' L' : next.laps + ' L × ' + per.toFixed(2).replace('.', ',') + ' %'}</span></span></div>`;
+    return `<div data-el="${label === 'VE' ? 'nextve' : 'nextfuel'}" style="display:flex;justify-content:space-between;gap:10px;font-size:13px"><span style="color:var(--muted)">${label}</span><span style="font-weight:600;${short ? 'color:var(--red)' : ''}"><span class="mono">${short ? 100 : n} %</span> <span style="color:var(--muted);font-weight:400">· ${short ? 'reicht ' + Math.floor(100 / per) + ' von ' + next.laps + ' L' : next.laps + ' L × ' + per.toFixed(2).replace('.', ',') + ' %'}</span></span></div>`;
   };
   return `<div class="layer">
-    <div><div class="lbl" style="margin-bottom:8px">Boxenstatus · live</div><div class="steps">${steps.map(([k, l]) => `<div class="${L.pitState === k ? 'on' : ''}">${l}</div>`).join('')}</div>
+    <div data-el="boxstatus"><div class="lbl" style="margin-bottom:8px">Boxenstatus · live</div><div class="steps">${steps.map(([k, l]) => `<div class="${L.pitState === k ? 'on' : ''}">${l}</div>`).join('')}</div>
       ${L.standingFor != null ? `<div style="display:flex;align-items:baseline;gap:8px;margin-top:8px"><span class="lbl" style="flex:1">Steht</span><span class="mono" style="font-size:22px;font-weight:700;color:var(--amber)">${f1(L.standingFor)} s</span></div>` : ''}</div>
-    ${next && !pitting ? `<div class="tile" style="padding:12px;display:flex;flex-direction:column;gap:8px">
+    ${next && !pitting ? `<div class="tile" data-el="boxnext" style="padding:12px;display:flex;flex-direction:column;gap:8px">
       <div style="display:flex;justify-content:space-between;align-items:baseline"><div class="lbl">Nächster Stopp · Stopp ${(L.stops ?? 0) + 1}</div><div class="mono" style="font-size:13px;font-weight:700">~${hhmm(startOf(next))}</div></div>
       <div style="display:flex;align-items:baseline;gap:8px"><span class="mono" style="font-size:22px;font-weight:700;color:${forced ? 'var(--red)' : 'var(--amber)'};line-height:1">in ${forced ? f1(boxIn) : lapsTxt(boxIn)} L</span><span style="flex:1"></span><span class="mono" style="font-size:12px;color:var(--muted)">L ${lapsTxt(lapsIn)} / ${planned}</span></div>
       ${forced && L.boxByLap != null ? `<div style="font-size:12px;color:var(--red)">spätestens Lap ${L.boxByLap}</div>` : ''}
       <div role="progressbar" aria-label="Stint bis zum nächsten Stopp" aria-valuemin="0" aria-valuemax="${planned}" aria-valuenow="${lapsIn}" style="height:6px;border-radius:3px;background:var(--line);overflow:hidden"><div style="width:${planned ? Math.min(100, lapsIn / planned * 100) : 0}%;height:100%;border-radius:3px;background:var(--amber)"></div></div>
       <div style="height:1px;background:var(--line);margin:2px 0"></div>
-      <div style="display:flex;justify-content:space-between;gap:10px;font-size:13px"><span style="color:var(--muted)">Fahrer</span><span style="font-weight:600">${esc(driverName(S, next))}</span></div>
-      <div style="display:flex;justify-content:space-between;gap:10px;font-size:13px"><span style="color:var(--muted)">Reifen</span><span style="font-weight:600">${(() => { const n = CORNERS.filter(([k]) => next['tire_' + k]).length; return n ? n + '× ' + (next.tire_fl || next.tire_rl || next.tire_fr || next.tire_rr) : 'kein Wechsel'; })()}</span></div>
+      <div data-el="nextdriver" style="display:flex;justify-content:space-between;gap:10px;font-size:13px"><span style="color:var(--muted)">Fahrer</span><span style="font-weight:600">${esc(driverName(S, next))}</span></div>
+      <div data-el="nexttyres" style="display:flex;justify-content:space-between;gap:10px;font-size:13px"><span style="color:var(--muted)">Reifen</span><span style="font-weight:600">${(() => { const n = CORNERS.filter(([k]) => next['tire_' + k]).length; return n ? n + '× ' + (next.tire_fl || next.tire_rl || next.tire_fr || next.tire_rr) : 'kein Wechsel'; })()}</span></div>
       ${need('VE', L.vePerLap)}${need('Sprit', L.fuelPerLap)}
     </div>` : ''}
-    ${!next && !pitting ? `<div class="tile" style="padding:12px;display:flex;align-items:center;gap:10px"><div style="flex:1"><div class="lbl">Nächster Stopp</div><div style="font-size:15px;font-weight:600;margin-top:3px">Kein Stopp mehr geplant</div></div>${finishAt() ? `<div style="text-align:right"><div class="lbl">Ziel</div><div class="mono" style="font-size:13px;font-weight:700;margin-top:3px">~${hhmm(finishAt())}</div></div>` : ''}</div>` : ''}
-    <div><div class="lbl" style="margin-bottom:6px">Letzte Stopps</div>
+    ${!next && !pitting ? `<div class="tile" data-el="boxnext" style="padding:12px;display:flex;align-items:center;gap:10px"><div style="flex:1"><div class="lbl">Nächster Stopp</div><div style="font-size:15px;font-weight:600;margin-top:3px">Kein Stopp mehr geplant</div></div>${finishAt() ? `<div style="text-align:right"><div class="lbl">Ziel</div><div class="mono" style="font-size:13px;font-weight:700;margin-top:3px">~${hhmm(finishAt())}</div></div>` : ''}</div>` : ''}
+    <div data-el="boxstops"><div class="lbl" style="margin-bottom:6px">Letzte Stopps</div>
       ${stops.length ? stops.map(x => `<div style="display:grid;grid-template-columns:24px 1fr auto;gap:8px;font-size:12px;padding:6px 0;border-bottom:1px solid var(--panel2)"><span class="mono" style="color:var(--muted)">${x.k}</span><span class="ell">${esc([hhmm(startOf(x.s)), tires(x.s), driverName(S, list[x.k - 1]) !== driverName(S, x.s) ? driverName(S, list[x.k - 1]) + ' → ' + driverName(S, x.s) : ''].filter(Boolean).join(' · '))}</span><span class="mono">${x.s.pit_seconds != null ? secs(x.s.pit_seconds) : '–'}</span></div>`).join('') : '<div style="font-size:12px;color:var(--muted)">–</div>'}
-      ${timed.length ? `<div style="font-size:12px;color:var(--muted);margin-top:6px">Boxenzeit gesamt ${mmss(total)} · Ø ${secs(total / timed.length)}${S.team && S.team.pit_delta_seconds ? ' · Plan ' + Math.round(S.team.pit_delta_seconds) + ' s' : ''}</div>` : ''}
+      ${timed.length ? `<div data-el="boxtotal" style="font-size:12px;color:var(--muted);margin-top:6px">Boxenzeit gesamt ${mmss(total)} · Ø ${secs(total / timed.length)}${S.team && S.team.pit_delta_seconds ? ' · Plan ' + Math.round(S.team.pit_delta_seconds) + ' s' : ''}</div>` : ''}
     </div></div>`;
 }
 
@@ -389,7 +389,7 @@ function replanLine(canEdit, rest) {
   const undo = S.lastReplan;
   if (!canEdit || !(rest || undo)) return '';
   const line = '<span class="rl"></span>';
-  return `<div class="replan">${line}${rest ? `<button type="button" data-act="replan" title="Startzeiten und Laps der folgenden Stints neu rechnen. Vor dem Übernehmen siehst du die Änderungen."><svg aria-hidden="true" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M13.5 8a5.5 5.5 0 1 1-1.6-3.9M13.5 2.5v3h-3"/></svg>Folgende neu rechnen</button>` : ''}${rest && undo ? '<span aria-hidden="true" style="color:#3A404B">·</span>' : ''}${undo ? `<button type="button" class="u" data-act="undoreplan" ${ui.undoing ? 'disabled' : ''} title="Holt den Plan von vor dem letzten Neurechnen zurück. Gefahrene Laps, Standzeiten und Reifen bleiben.">Rückgängig</button>` : ''}${line}</div>`;
+  return `<div class="replan" data-el="replan">${line}${rest ? `<button type="button" data-act="replan" title="Startzeiten und Laps der folgenden Stints neu rechnen. Vor dem Übernehmen siehst du die Änderungen."><svg aria-hidden="true" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M13.5 8a5.5 5.5 0 1 1-1.6-3.9M13.5 2.5v3h-3"/></svg>Folgende neu rechnen</button>` : ''}${rest && undo ? '<span aria-hidden="true" style="color:#3A404B">·</span>' : ''}${undo ? `<button type="button" class="u" data-act="undoreplan" ${ui.undoing ? 'disabled' : ''} title="Holt den Plan von vor dem letzten Neurechnen zurück. Gefahrene Laps, Standzeiten und Reifen bleiben.">Rückgängig</button>` : ''}${line}</div>`;
 }
 
 function renderPlan() {
@@ -410,10 +410,10 @@ function renderPlan() {
       <button type="button" class="row ${st} ${open ? 'open' : ''}" data-act="openstint" data-id="${s.id}" aria-expanded="${open}">
         <span class="mono" style="color:var(--muted)">${k + 1}</span>
         <span style="height:26px;border-radius:2px;background:${colorFor(S, s.user_id, s.driver_name)}"></span>
-        <span style="min-width:0"><span class="ell">${esc(driverName(S, s))} <span style="color:${st === 'live' ? '#86efac' : 'var(--muted)'};font-size:12px">${st === 'live' ? '· läuft' : st === 'done' ? '· ist' : ''}</span>${locked[s.id] ? `<span class="lockname">${esc(locked[s.id])}</span>` : ''}</span><span class="ell" style="font-size:11px;color:var(--muted)">Spotter ${esc(spotterName(S, s))}</span></span>
+        <span style="min-width:0"><span class="ell">${esc(driverName(S, s))} <span style="color:${st === 'live' ? '#86efac' : 'var(--muted)'};font-size:12px">${st === 'live' ? '· läuft' : st === 'done' ? '· ist' : ''}</span>${locked[s.id] ? `<span class="lockname">${esc(locked[s.id])}</span>` : ''}</span><span class="ell" data-el="planspotter" style="font-size:11px;color:var(--muted)">Spotter ${esc(spotterName(S, s))}</span></span>
         <span class="mono" style="font-size:12px">${hhmm(S.starts[k])}</span>
         <span class="mono" style="font-size:12px;color:var(--muted);text-align:right;white-space:nowrap">${laps}</span>
-        <span class="tdots" role="img" aria-label="${esc(CORNERS.map(([c, , nm]) => nm + ': ' + (s['tire_' + c] || 'kein Wechsel')).join(', '))}">${dots}</span>
+        <span><span class="tdots" data-el="plantyres" role="img" aria-label="${esc(CORNERS.map(([c, , nm]) => nm + ': ' + (s['tire_' + c] || 'kein Wechsel')).join(', '))}">${dots}</span></span>
         <span class="grip" aria-hidden="true" style="opacity:${canDrag ? 1 : 0}">${'<i></i>'.repeat(6)}</span>
       </button>${open ? renderStintEdit(s, canEdit && !locked[s.id], canEdit && k > curPos && !locked[s.id]) : ''}</div>${k === curPos ? replanLine(canEdit, k < list.length - 1) : ''}`;
   }).join('');
@@ -458,7 +458,7 @@ function lossRow(L, lap) {
   if (!L) return '';
   const sec = x => (x > 0 ? '+' : x < 0 ? '−' : '±') + Math.abs(x).toFixed(1).replace('.', ',') + ' s';
   const ink = x => (x >= 1 ? 'var(--red)' : x >= 0.3 ? 'var(--amber)' : 'var(--green, #22C55E)');
-  return `<div class="lossrow"><span class="lbl">Zeitverlust</span><span class="mono" style="color:${ink(L.lost)}">${sec(L.lost)}</span>${L.after != null ? `<span class="lsub" style="margin-left:auto">danach</span><span class="mono" style="color:${ink(L.after)}">${sec(L.after)}</span><span class="lsub">/ Lap</span>` : ''}</div>`;
+  return `<div class="lossrow" data-el="incloss"><span class="lbl">Zeitverlust</span><span class="mono" style="color:${ink(L.lost)}">${sec(L.lost)}</span>${L.after != null ? `<span class="lsub" style="margin-left:auto">danach</span><span class="mono" style="color:${ink(L.after)}">${sec(L.after)}</span><span class="lsub">/ Lap</span>` : ''}</div>`;
 }
 
 function renderIncidents() {
@@ -483,20 +483,20 @@ function renderIncidents() {
       <div style="display:flex;align-items:center;gap:6px;font-size:11px;color:var(--muted)"><span class="dot" style="background:${v.source === 'app' ? 'var(--red)' : 'var(--amber)'}"></span><span class="mono" style="color:var(--text);font-weight:700">${hhmm(at)}</span><span>· L ${v.lap ?? '–'} · ${esc(v.driver_name || '')}</span><span style="margin-left:auto;color:${isNew ? 'var(--red)' : 'var(--muted)'}">${esc(v.kind || '')}</span></div>
       ${v.body ? `<div style="font-size:13px;font-weight:600">${esc(v.body)}</div>` : ''}
       ${lossRow((S.incidentLoss || {})[v.id], v.lap)}
-      ${dmg ? `<div style="display:flex;gap:5px;flex-wrap:wrap">${parts.length ? parts.map(([k, x]) => `<span class="pill" style="${x === 'leicht' ? 'background:rgba(255,176,32,.15);color:#FFB020' : 'background:rgba(232,92,74,.15);color:#fca5a5'}">${esc(DN[k] || k)} ${typeof x === 'number' ? x + ' %' : esc(x)}</span>`).join('') : '<span class="pill" style="background:rgba(34,197,94,.12);color:#86efac">kein Schaden</span>'}</div>` : ''}
-      ${canEdit ? `<div style="display:flex;gap:4px;flex-wrap:wrap">${kinds.map(k => `<button type="button" class="chip ${v.kind === k ? 'on' : ''}" style="padding:4px 8px;font-size:11px" data-act="inckind" data-id="${v.id}" data-k="${k}">${k}</button>`).join('')}</div>` : ''}
-      ${cmts.map(c => `<div style="font-size:12px;line-height:1.4"><span style="color:${colorFor(S, c.user_id)};font-weight:600">${esc(nameOf(S, c.user_id, ''))}:</span> ${esc(c.body)}</div>`).join('')}
-      ${canEdit ? `<input type="text" data-key="inc-${v.id}" data-act="inccomment" data-id="${v.id}" data-stint="${v.stint_id || (cur && cur.id) || ''}" aria-label="Kommentar zum Vorfall" placeholder="Kommentar zum Vorfall…">` : ''}
+      ${dmg ? `<div data-el="incdamage" style="display:flex;gap:5px;flex-wrap:wrap">${parts.length ? parts.map(([k, x]) => `<span class="pill" style="${x === 'leicht' ? 'background:rgba(255,176,32,.15);color:#FFB020' : 'background:rgba(232,92,74,.15);color:#fca5a5'}">${esc(DN[k] || k)} ${typeof x === 'number' ? x + ' %' : esc(x)}</span>`).join('') : '<span class="pill" style="background:rgba(34,197,94,.12);color:#86efac">kein Schaden</span>'}</div>` : ''}
+      ${canEdit ? `<div data-el="inckinds" style="display:flex;gap:4px;flex-wrap:wrap">${kinds.map(k => `<button type="button" class="chip ${v.kind === k ? 'on' : ''}" style="padding:4px 8px;font-size:11px" data-act="inckind" data-id="${v.id}" data-k="${k}">${k}</button>`).join('')}</div>` : ''}
+      ${cmts.map(c => `<div data-el="inccomments" style="font-size:12px;line-height:1.4"><span style="color:${colorFor(S, c.user_id)};font-weight:600">${esc(nameOf(S, c.user_id, ''))}:</span> ${esc(c.body)}</div>`).join('')}
+      ${canEdit ? `<input type="text" data-el="inccomments" data-key="inc-${v.id}" data-act="inccomment" data-id="${v.id}" data-stint="${v.stint_id || (cur && cur.id) || ''}" aria-label="Kommentar zum Vorfall" placeholder="Kommentar zum Vorfall…">` : ''}
     </div>`;
   };
   return `<div class="layer">
-    <div style="display:flex;align-items:center;gap:8px"><div class="lbl" style="flex:1">${cur ? 'Stint ' + ((curIdx() ?? 0) + 1) + ' · ' : ''}${mine.length} Vorfälle</div>${canEdit ? `<button type="button" class="btn danger" data-act="newinc">+ Vorfall melden</button>` : ''}</div>
+    <div style="display:flex;align-items:center;gap:8px"><div class="lbl" style="flex:1">${cur ? 'Stint ' + ((curIdx() ?? 0) + 1) + ' · ' : ''}${mine.length} Vorfälle</div>${canEdit ? `<button type="button" class="btn danger" data-el="increport" data-act="newinc">+ Vorfall melden</button>` : ''}</div>
     ${mine.map((v, k) => card(v, k === 0 && Date.now() - new Date(v.occurred_at).getTime() < 10 * 60000)).join('')}
-    <div class="lbl" style="margin-top:2px">Kommentare</div>
+    <div data-el="stintcomments" class="elgroup"><div class="lbl" style="margin-top:2px">Kommentare</div>
     ${comments.map(c => `<div class="card" style="gap:3px;padding:8px 10px"><div style="display:flex;align-items:center;gap:8px;font-size:11px"><span class="dot" style="background:${colorFor(S, c.user_id)}"></span><span style="font-weight:600">${esc(nameOf(S, c.user_id, ''))}</span><span class="mono" style="color:var(--muted);margin-left:auto">${hhmm(new Date(c.created_at).getTime())}</span></div><div style="font-size:12px;line-height:1.4">${esc(c.body)}</div></div>`).join('')}
-    ${canEdit && cur ? `<input type="text" data-key="note" data-act="stintcomment" data-stint="${cur.id}" aria-label="Kommentar zum Stint" placeholder="Kommentar zu Stint ${(curIdx() ?? 0) + 1}…">` : ''}
-    ${groups.map(g => `<div class="lbl" style="margin-top:4px">Stint ${g.k + 1} · ${esc(driverName(S, g.s))} · ${g.items.length}</div>${g.items.map(v => card(v, false)).join('')}`).join('')}
-    ${loose.length ? `<div class="lbl" style="margin-top:4px">Ohne Stint · ${loose.length}</div>${loose.map(v => card(v, false)).join('')}` : ''}
+    ${canEdit && cur ? `<input type="text" data-key="note" data-act="stintcomment" data-stint="${cur.id}" aria-label="Kommentar zum Stint" placeholder="Kommentar zu Stint ${(curIdx() ?? 0) + 1}…">` : ''}</div>
+    <div data-el="incold" class="elgroup">${groups.map(g => `<div class="lbl" style="margin-top:4px">Stint ${g.k + 1} · ${esc(driverName(S, g.s))} · ${g.items.length}</div>${g.items.map(v => card(v, false)).join('')}`).join('')}
+    ${loose.length ? `<div class="lbl" style="margin-top:4px">Ohne Stint · ${loose.length}</div>${loose.map(v => card(v, false)).join('')}` : ''}</div>
   </div>`;
 }
 
@@ -558,7 +558,7 @@ function renderToolbox() {
       stopVal = n ? `${n} ${n === 1 ? 'Auto' : 'Autos'} +1` : 'keins mit +1'; stopInk = n ? 'var(--amber)' : 'var(--muted)';
     }
   }
-  const tile = (id, icon, name, val, ink) => `<button type="button" class="tbtool" data-act="tool" data-tool="${id}">${icon}<span style="font-size:13px;font-weight:600">${name}</span><span class="mono" style="font-size:11px;color:${ink}">${esc(val)}</span></button>`;
+  const tile = (id, icon, name, val, ink) => `<button type="button" class="tbtool" data-el="tb${id}" data-act="tool" data-tool="${id}">${icon}<span style="font-size:13px;font-weight:600">${name}</span><span class="mono" style="font-size:11px;color:${ink}">${esc(val)}</span></button>`;
   return `<div class="tbgrid">${tile('gap', TB_ICON.gap, 'Aufholen', gapVal, gapInk)}${tile('stops', TB_ICON.stops, 'Stopps offen', stopVal, stopInk)}${tile('wx', TB_ICON.wx, 'Wetter', S.weather ? `${deg(S.weather.air)} · ${deg(S.weather.track)} · ${S.weather.rain >= 5 ? 'Regen' : (S.weather.wetAvg ?? 0) >= 10 ? 'feucht' : 'trocken'}` : '–', S.weather ? 'var(--text)' : 'var(--muted)')}<div class="tbslot"></div></div>`;
 }
 // Cuts-Wert für Kachel und Seite: Cut-Punkte von erlaubt (LMU), sonst Anzahl ungültiger Laps.

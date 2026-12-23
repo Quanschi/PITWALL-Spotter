@@ -57,6 +57,9 @@
 .trwet{color:#4FA8E8;font-weight:700}
 .trrow.off .trtime{color:var(--muted)}
 .trtime{font-size:15px}
+/* Eigene schnellste Runde je Strecke und Auto */
+.trrow.best{background:rgba(167,139,250,.1)}
+.trrow.best .trtime{color:#B9A3FB}
 .trwho{display:flex;flex-direction:column;min-width:0}
 .trwho span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .tract{display:flex;gap:4px;justify-content:flex-end;align-items:center}

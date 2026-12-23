@@ -23,6 +23,12 @@
     if (/499p|gr010|\b963\b|9x8|v-series|valkyrie|m hybrid|a424|sc63|isotta|tipo ?6|vanwall|vandervell|glickenhaus|scg/i.test(s)) return 'Hypercar';
     return null;
   }
+  // Eigene schnellste gültige Runde je Strecke und Auto (Schlüssel der Runden).
+  function ownBest(all) {
+    const best = new Map();
+    for (const l of all) { if (!l.own || !l.valid || !(l.time > 0)) continue; const k = l.track + '|' + l.car, b = best.get(k); if (!b || l.time < b.time) best.set(k, l); }
+    return new Set([...best.values()].map(l => l.key));
+  }
   const carMatch = (f, l) => !f || (f.startsWith('cls:') ? classOf(l) === f.slice(4) : l.car === f.slice(4));
   function carOptions(all, cur) {
     const opt = (v, t, off) => `<option value="${esc(v)}" ${v === cur ? 'selected' : ''} ${off ? 'disabled' : ''}>${esc(t)}</option>`;
@@ -112,17 +118,17 @@
     }
 
     function list() {
-      const all = ctx.laps(), rows = filtered();
+      const all = ctx.laps(), rows = filtered(), mine = ownBest(all);
       const foot = ctx.offline ? '<div class="trempty">Ohne Internet: nur deine Runden auf diesem PC. <button type="button" class="btn" data-tr="reload">Neu laden</button></div>' : '';
       const head = `<div class="trrow trhd"><span>Fahrer</span><span>Strecke · Auto</span><span>Zeit</span><span class="w">S1</span><span class="w">S2</span><span class="w">S3</span><span class="w">Tank</span><span class="r">${rows.length} ${rows.length === 1 ? 'Runde' : 'Runden'}</span></div>`;
       if (!rows.length) return head + `<div class="trempty">${all.length ? 'Keine Runde passt zu deiner Suche.' : 'Noch keine Runde.'}</div>` + foot;
       return head + rows.map(l => {
         const s3 = l.s3 || (l.s1 && l.s2 ? l.time - l.s1 - l.s2 : null), id = esc(l.id || ''), key = esc(l.key);
         const armed = shareArm === l.id && l.local, slower = armed && all.find(x => x.own && x.shared && x.id !== l.id && x.track === l.track && x.car === l.car && (x.wetness > 0.1) === (l.wetness > 0.1) && x.time > l.time);
-        return `<div class="trrow ${l.valid ? '' : 'off'}">
+        return `<div class="trrow ${l.valid ? '' : 'off'} ${mine.has(l.key) ? 'best' : ''}">
           <span class="trwho"><span class="t">${esc(l.name)}</span><span class="s" ${l.valid ? '' : 'style="color:var(--amber)"'}>${when(l.at)}${l.valid ? '' : ' · ' + esc(l.reason || 'ungültig')}</span></span>
           <span class="trwho"><span>${esc(l.track || '–')}</span><span class="s">${esc(l.car || '–')}${l.wetness == null ? '' : l.wetness > 0.1 ? ' · <b class="trwet">Nass</b>' : ' · Trocken'}</span></span>
-          <b class="mono trtime">${lapTime(l.time)}</b><span class="mono w">${num(l.s1)}</span><span class="mono w">${num(l.s2)}</span><span class="mono w">${num(s3)}</span><span class="s w">${esc(l.tank || '–')}${l.tankPct != null ? ' ' + l.tankPct + ' %' : ''}</span>
+          <b class="mono trtime" ${mine.has(l.key) ? 'title="Deine schnellste Runde mit diesem Auto"' : ''}>${lapTime(l.time)}</b><span class="mono w">${num(l.s1)}</span><span class="mono w">${num(l.s2)}</span><span class="mono w">${num(s3)}</span><span class="s w">${esc(l.tank || '–')}${l.tankPct != null ? ' ' + l.tankPct + ' %' : ''}</span>
           <span class="tract"><button type="button" class="btn" data-tr="view" data-key="${key}">Ansehen</button>
             ${l.own ? '' : `<button type="button" class="btn" data-tr="versus" data-key="${key}">Vergleich</button>`}
             ${l.local ? `<button type="button" class="ibtn ${l.keep ? 'on' : ''}" data-tr="keep" data-id="${id}" aria-pressed="${!!l.keep}" aria-label="Behalten" title="${l.keep ? 'Wird behalten' : 'Behalten'}">${l.keep ? '★' : '☆'}</button>
@@ -266,5 +272,5 @@
     return { draw, click, change, search, say: m => { msg = m; } };
   }
 
-  window.TrainingHome = { create, quickPair, classOf, carMatch, carOptions, lapTime, num, gap, when };
+  window.TrainingHome = { create, quickPair, classOf, carMatch, carOptions, ownBest, lapTime, num, gap, when };
 })();

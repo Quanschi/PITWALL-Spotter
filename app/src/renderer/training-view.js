@@ -215,7 +215,8 @@
   // Alles, was die 3D-Ansicht außer der Zeit braucht
   function state3() {
     const R = V.rp, kind = opts.color[mode()], sky = [0.49, 0.827, 0.988], white = [0.91, 0.9, 0.88], paint = ['speed', 'pedal', 'gear'].includes(kind) && inkOf(kind);
-    const select = [...(R.on && R.hov ? [[...R.hov, white]] : []), ...(R.on && R.sel ? [[...R.sel, sky]] : !R.on && (V.focus >= 0 || V.sector >= 0) ? [[...(V.focus >= 0 ? V.ranges[V.focus].near : range()), sky]] : [])];
+    // Der gewählte Replay-Bereich steht nur in der Zeitleiste, nicht auf der Strecke
+    const select = [...(R.on && R.hov ? [[...R.hov, white]] : []), ...(!R.on && (V.focus >= 0 || V.sector >= 0) ? [[...(V.focus >= 0 ? V.ranges[V.focus].near : range()), sky]] : [])];
     const apex = !opts.apex ? [] : V.runs.flatMap((r, i) => i && !opts.lineB ? [] : V.stats[i].filter(Boolean).map(s => [s.apex, A.at(r.c, 'x', s.apex), -A.at(r.c, 'z', s.apex), i]));
     // „Wie in der Runde“ rechnet draw() je Bild aus dem Verlauf der verfolgten Runde. Fehlt die Uhrzeit (ältere Runden), ist es Tag.
     const dry = { tod: null, rain: 0, wet: 0, cloud: 0 };

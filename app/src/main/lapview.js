@@ -29,6 +29,10 @@ function lateral(score) {
   };
 }
 
+// Fremde Runden: nur Zahlen durchlassen. Text darin landete sonst ungeprüft in der Oberfläche.
+const nums = a => a.map(v => typeof v === 'number' || v === null ? v : typeof v === 'boolean' ? +v : null);
+const plain = v => typeof v === 'number' || typeof v === 'boolean' ? v : typeof v === 'string' ? v.slice(0, 80).replace(/[<>&"']/g, '') : null;
+
 function view(gz) {
   // Fremde Runden: Größenlimit, damit eine manipulierte Datei die App nicht lahmlegt.
   const j = JSON.parse(zlib.gunzipSync(gz, { maxOutputLength: 64 * 1024 * 1024 }));
@@ -36,19 +40,19 @@ function view(gz) {
   const c = j.channels, n = c.t.length, step = Math.max(1, Math.round(n / ((j.time || 100) * 50)));
   const full = k => Array.isArray(c[k]) && c[k].length === n;
   const channels = {}, thin = f => { const o = []; for (let i = 0; i < n; i += step) o.push(f(i)); return o; };
-  for (const k of FAST) if (full(k)) channels[k] = thin(i => c[k][i]);
+  for (const k of FAST) if (full(k)) channels[k] = nums(thin(i => c[k][i]));
   if (full('ax') && full('az')) { channels.gq = thin(i => c.ax[i] / G); channels.gl = thin(i => -c.az[i] / G); } // vorwärts positiv
   // Lage quer zur Strecke (pl: links minus, rechts plus) und Abstand der Automitte zum Rand
   const across = full('d') && lateral(j.score);
   if (across) { const o = thin(i => across(c.d[i])); channels.pl = o.map(p => p && p[0]); channels.edge = o.map(p => p && p[1] - Math.abs(p[0])); }
   else if (full('te') && full('pl')) channels.edge = thin(i => c.te[i] == null || c.pl[i] == null ? null : Math.abs(c.te[i]) - Math.abs(c.pl[i]));
   const slow = {}, sc = j.slow || {};
-  for (const k of SLOW) if (Array.isArray(sc[k])) slow[k] = sc[k];
+  for (const k of SLOW) if (Array.isArray(sc[k])) slow[k] = nums(sc[k]);
   const wt = j.weather, weather = wt && ['t', 'rain', 'wet', 'cloud', 'tod'].every(k => Array.isArray(wt[k]) && wt[k].length === wt.t?.length && wt[k].every(v => v === null || Number.isFinite(v))) && wt.t.length ? { t: wt.t, rain: wt.rain, wet: wt.wet, cloud: wt.cloud, tod: wt.tod } : null;
-  const env = Object.fromEntries(ENV.map(k => [k, j[k] ?? null]));
+  const env = Object.fromEntries(ENV.map(k => [k, plain(j[k])]));
   const setup = j.setup && typeof j.setup === 'object' ? Object.fromEntries(Object.entries(j.setup).filter(([, v]) => typeof v === 'string').slice(0, 250)) : null;
   const svm = valid(j.svm?.text) ? { text: j.svm.text, name: typeof j.svm.name === 'string' ? j.svm.name : '', folder: typeof j.svm.folder === 'string' ? j.svm.folder : '' } : null;
-  return { time: j.time, trackLen: j.trackLen || null, channels, slow, env, weather, setup, svm };
+  return { time: Number(j.time) || 0, trackLen: Number(j.trackLen) || null, channels, slow, env, weather, setup, svm };
 }
 
 module.exports = { view };

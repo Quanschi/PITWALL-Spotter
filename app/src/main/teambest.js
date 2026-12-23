@@ -4,7 +4,7 @@
 // Datenbank: eine kleine Abfrage alle POLL_MS, geteilt wird erst, wenn man nicht mehr fährt (nur die beste Runde).
 const fs = require('fs');
 
-const POLL_MS = 5 * 60000, RETRY_MS = 60000, MAX_HINTS = 20, WET = 0.1;
+const POLL_MS = 5 * 60000, RETRY_MS = 60000, MAX_HINTS = 20, MAX_TRIES = 5, WET = 0.1;
 const carOf = l => l.model || l.vehicle;
 const wet = l => Number(l.wetness) > WET; // unbekannt zählt als trocken
 const keyOf = l => [l.track, carOf(l), wet(l) ? 'nass' : 'trocken'].join('|');
@@ -13,19 +13,20 @@ class TeamBest {
   constructor({ training, sync, settings, file, share, unshare, onChange = () => {}, log = () => {} }) {
     Object.assign(this, { training, sync, settings, file, share, unshare, onChange, log });
     this.pending = new Map(); this.asks = new Map(); this.done = null;
+    this.tries = new Map(); // Runde -> Fehlversuche beim Teilen
     this.busy = false; this.retryAt = 0; this.polledAt = 0;
     this.seen = null; this.hints = [];
-    try { const d = JSON.parse(fs.readFileSync(file, 'utf8')); this.seen = d.seen || null; this.hints = d.hints || []; } catch {}
+    try { const d = JSON.parse(fs.readFileSync(file, 'utf8')); this.seen = d.seen || null; this.hints = d.hints || []; this.pending = new Map(d.pending || []); } catch {} // offene Bestzeiten überstehen einen Neustart
   }
 
-  save() { try { fs.writeFileSync(this.file, JSON.stringify({ seen: this.seen, hints: this.hints })); } catch (e) { this.log('teambest', e.message); } }
+  save() { try { fs.writeFileSync(this.file, JSON.stringify({ seen: this.seen, hints: this.hints, pending: [...this.pending] })); } catch (e) { this.log('teambest', e.message); } }
   mine(key) { return this.training.laps.filter(l => l.valid && keyOf(l) === key).sort((a, b) => a.time - b.time)[0] || null; }
 
   // Runde fertig: nur vormerken, eine noch schnellere ersetzt sie.
   onLap(meta) {
     if (!meta.valid || (this.settings.get('shareBest') || 'off') === 'off') return;
     const key = keyOf(meta);
-    if (this.mine(key)?.id === meta.id) this.pending.set(key, meta.id);
+    if (this.mine(key)?.id === meta.id) { this.pending.set(key, meta.id); this.save(); }
   }
 
   // Regelmäßig gerufen. status 'rec' = fährt gerade.
@@ -42,7 +43,7 @@ class TeamBest {
   async flush(now) {
     for (const [key, id] of [...this.pending]) {
       const how = this.settings.get('shareBest'), lap = this.training.laps.find(l => l.id === id);
-      const drop = () => { if (this.pending.get(key) === id) this.pending.delete(key); };
+      const drop = () => { if (this.pending.get(key) === id) { this.pending.delete(key); this.save(); } };
       if (!lap || lap.shared || how === 'off') { drop(); continue; }
       const own = await this.sync.sharedLaps(lap.track, carOf(lap), true);
       if (!own) { this.retryAt = now + RETRY_MS; return; } // offline
@@ -50,7 +51,12 @@ class TeamBest {
       if (old && old <= lap.time) { drop(); continue; }
       if (how === 'always') {
         const r = await this.shareNow(id, !!this.settings.get('shareBestSetup'));
-        if (!r.ok) { this.retryAt = now + RETRY_MS; return; }
+        // Eine Runde, die sich nicht teilen lässt (z. B. Datei weg), darf die anderen nicht aufhalten.
+        if (!r.ok) {
+          const n = (this.tries.get(id) || 0) + 1; this.tries.set(id, n); this.retryAt = now + RETRY_MS;
+          this.log('teambest', `Teilen, Versuch ${n}: ${r.error}`);
+          if (n < MAX_TRIES) continue;
+        }
       } else { this.asks.set(key, { id, old }); this.onChange(); }
       drop();
     }
@@ -60,7 +66,7 @@ class TeamBest {
     const lap = this.training.laps.find(l => l.id === id);
     if (!lap) return { ok: false, error: 'Runde fehlt' };
     const before = new Map(this.training.laps.filter(l => l.shared).map(l => [l.id, !!l.sharedSetup]));
-    const r = await this.share(id, setup && !!lap.hasSetup);
+    const r = await this.share(id, setup && !!lap.hasSetup).catch(e => ({ ok: false, error: e.message }));
     if (r.ok) {
       this.asks.delete(keyOf(lap));
       this.done = { id, time: lap.time, setup: setup && !!lap.hasSetup, replaced: (r.replaced || []).map(x => ({ id: x, setup: before.get(x) || false })) };
@@ -84,6 +90,9 @@ class TeamBest {
   decline(id) { for (const [k, a] of this.asks) if (a.id === id) this.asks.delete(k); this.onChange(); }
   closeDone() { this.done = null; this.onChange(); }
   closeHint(path) { this.hints = this.hints.filter(h => h.path !== path); this.save(); this.onChange(); }
+
+  // Vom Fahrer zurückgezogene Runden: Hinweis weg. paths = alle geteilten Runden.
+  keepHints(paths) { const n = this.hints.length; this.hints = this.hints.filter(h => paths.has(h.path)); if (this.hints.length !== n) { this.save(); this.onChange(); } }
 
   again() { this.polledAt -= POLL_MS - RETRY_MS; }
 
@@ -116,7 +125,7 @@ class TeamBest {
     const lap = id => this.training.laps.find(l => l.id === id);
     return {
       hints: this.open(), done: this.done,
-      asks: [...this.asks.values()].filter(a => lap(a.id) && !lap(a.id).shared).map(a => { const l = lap(a.id); return { id: a.id, old: a.old, time: l.time, track: l.track, car: carOf(l), wet: wet(l), hasSetup: !!l.hasSetup }; }),
+      asks: this.settings.get('shareBest') === 'off' ? [] : [...this.asks.values()].filter(a => lap(a.id) && !lap(a.id).shared).map(a => { const l = lap(a.id); return { id: a.id, old: a.old, time: l.time, track: l.track, car: carOf(l), wet: wet(l), hasSetup: !!l.hasSetup }; }),
     };
   }
 

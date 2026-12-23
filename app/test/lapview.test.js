@@ -20,3 +20,10 @@ assert.strictEqual(v.weather, null, 'ältere Runden ohne Verlauf');
 assert.strictEqual(view(gz({ channels: {} })), null);
 assert.throws(() => view(Buffer.from('kein gzip')));
 console.log('lapview ok');
+
+// Fremde Runde mit Text statt Zahlen: nichts davon kommt in der Oberfläche an.
+{
+  const evil = '<img src=x onerror=alert(1)>', n = 50, t = Array.from({ length: n }, (_, i) => i / 10);
+  const v = require('../src/main/lapview').view(require('zlib').gzipSync(JSON.stringify({ time: evil, trackLen: evil, model: evil, compoundF: evil, channels: { t, v: t.map(() => evil), n: t.map(() => ({ toString: evil })) }, slow: { t: [0], tcSet: [evil], absSet: [evil] } })));
+  require('assert').ok(!JSON.stringify(v).includes('<') && v.time === 0 && v.slow.tcSet[0] === null, 'Text in fremden Runden wird verworfen');
+}

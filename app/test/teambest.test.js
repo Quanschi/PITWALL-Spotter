@@ -50,6 +50,14 @@ const box = { status: 'pause', kind: 'training' }, shares = c => c.filter(x => x
   m.net(true); await m.tb.tick(box, 100); assert.strictEqual(shares(m.calls).length, 0, 'wartet');
   await m.tb.tick(box, 70000); assert.deepStrictEqual(shares(m.calls), [['share', o.id, false]]);
   m.cfg.shareBestSetup = true; const p = m.drive({ time: 99 }); await m.tb.tick(box, 80000); assert.deepStrictEqual(shares(m.calls)[1], ['share', p.id, true]);
+  // Eine kaputte Runde hält die nächste nicht auf und wird nicht ewig versucht; ein Neustart vergisst nichts
+  m = make({ shareBest: 'always' }); const bad = m.drive({ time: 100, track: 'X' }), good = m.drive({ time: 100 }), real = m.tb.share;
+  let failed = 0; m.tb.share = async (id, s) => { if (id === bad.id) { failed++; throw new Error('Datei fehlt'); } return real(id, s); };
+  const fresh = new TeamBest({ training: { laps: m.laps }, sync: m.tb.sync, settings: m.tb.settings, file: m.tb.file });
+  assert.strictEqual(fresh.pending.size, 2);
+  await m.tb.tick(box, 1); assert.deepStrictEqual(shares(m.calls), [['share', good.id, false]]);
+  for (let i = 1; i < 10; i++) await m.tb.tick(box, i * 61000);
+  assert.strictEqual(failed, 5); assert.strictEqual(m.tb.pending.size, 0);
   // Von einem anderen PC schon schneller geteilt
   m = make({ shareBest: 'always' }); m.team({ user_id: 'me', lap_time: 90 }); m.drive({ time: 100 }); await m.tb.tick(box, 1); assert.strictEqual(shares(m.calls).length, 0);
   // Nasse Bestzeit zählt getrennt
@@ -74,6 +82,7 @@ const box = { status: 'pause', kind: 'training' }, shares = c => c.filter(x => x
   m.drive({ time: 93 }); assert.strictEqual(m.tb.state().hints.length, 0);
   // Offline geht nichts verloren
   m.net(false); m.team({ lap_time: 92 }); await poll(); m.net(true); await m.tb.tick(box, t + 61000); assert.strictEqual(m.tb.state().hints.length, 1);
+  m.tb.keepHints(new Set(m.db.map(r => r.file_path))); assert.strictEqual(m.tb.state().hints.length, 1);
   m.tb.closeHint(m.tb.state().hints[0].path); assert.strictEqual(m.tb.state().hints.length, 0);
   fs.rmSync(dir, { recursive: true });
   console.log('teambest ok');

@@ -344,7 +344,7 @@ const commands = {
   bestUndo: async () => teamBest.undo(),
   bestDone: async () => { teamBest.closeDone(); return { ok: true }; },
   hintClose: async ({ path: p }) => { teamBest.closeHint(p); return { ok: true }; },
-  teamLaps: async ({ track }) => { const laps = await sync.teamLaps(track); return { ok: !!laps, laps: laps || [] }; },
+  teamLaps: async ({ track }) => { const laps = await sync.teamLaps(track); if (laps && !track && laps.length < 300) teamBest?.keepHints(new Set(laps.map(l => l.file_path))); return { ok: !!laps, laps: laps || [] }; },
   lapData: async a => { const v = await readLap(a); return v ? { ok: true, ...v, svm: !!v.svm } : { ok: false }; },
   // Setup-Datei einer Runde speichern. Vorschlag: der Ordner dieser Strecke in LMU, sonst „Downloads“.
   saveSetup: async ({ local, path: filePath, name }) => {

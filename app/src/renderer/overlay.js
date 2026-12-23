@@ -413,7 +413,7 @@ function renderPlan() {
         <span style="min-width:0"><span class="ell">${esc(driverName(S, s))} <span style="color:${st === 'live' ? '#86efac' : 'var(--muted)'};font-size:12px">${st === 'live' ? '· läuft' : st === 'done' ? '· ist' : ''}</span>${locked[s.id] ? `<span class="lockname">${esc(locked[s.id])}</span>` : ''}</span><span class="ell" style="font-size:11px;color:var(--muted)">Spotter ${esc(spotterName(S, s))}</span></span>
         <span class="mono" style="font-size:12px">${hhmm(S.starts[k])}</span>
         <span class="mono" style="font-size:12px;color:var(--muted);text-align:right;white-space:nowrap">${laps}</span>
-        <span class="tdots" role="img" aria-label="${CORNERS.map(([c, , nm]) => nm + ': ' + (s['tire_' + c] || 'kein Wechsel')).join(', ')}">${dots}</span>
+        <span class="tdots" role="img" aria-label="${esc(CORNERS.map(([c, , nm]) => nm + ': ' + (s['tire_' + c] || 'kein Wechsel')).join(', '))}">${dots}</span>
         <span class="grip" aria-hidden="true" style="opacity:${canDrag ? 1 : 0}">${'<i></i>'.repeat(6)}</span>
       </button>${open ? renderStintEdit(s, canEdit && !locked[s.id], canEdit && k > curPos && !locked[s.id]) : ''}</div>${k === curPos ? replanLine(canEdit, k < list.length - 1) : ''}`;
   }).join('');

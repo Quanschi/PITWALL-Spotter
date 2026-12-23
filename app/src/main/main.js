@@ -31,7 +31,7 @@ const DEFAULTS = {
   replanThreshold: 1.0, replanCleanLaps: 5, replanAgain: 1.0,
   shortcuts: { toggle: 'Ctrl+Shift+P', mouse: 'Ctrl+Shift+M', tab1: 'Ctrl+Shift+1', tab2: 'Ctrl+Shift+2', tab3: 'Ctrl+Shift+3', tab4: 'Ctrl+Shift+4', tab5: '', incident: 'Ctrl+Shift+V', driverChange: 'Ctrl+Shift+F' },
   autostart: false, tray: true, autoUpdate: true, useRest: true,
-  trainingRecord: true,
+  trainingRecord: true, keepLaps: 20, // gespeicherte Laps je Strecke und Auto
   trainRef: 'best', trainRefLap: null, // Vergleichsrunde im Trainings-Overlay: best | team | last | pick
   overlayOn: true, raceOverlay: true, trainOverlay: true, // alle Overlays | Renn-Overlay | Trainings-Overlay
   pillPos: null, coachOpen: true,     // Trainings-Overlay: { cx, y } (Mitte oben), aufgeklappt
@@ -311,6 +311,7 @@ const commands = {
   pillOpen: async ({ open }) => { settings.set('coachOpen', !!open); send(engine.state()); return { ok: true }; },
   setSection: async ({ section }) => { settingsSection = section; send(engine.state()); return { ok: true }; },
   checks: async () => engine.checks(),
+  lapStore: async () => ({ ok: true, ...engine.training.store() }),
   shareLap: async ({ id, setup }) => {
     const r = engine.training.read(id);
     if (!r) return { ok: false, error: 'Lap fehlt' };

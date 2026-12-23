@@ -15,7 +15,7 @@ const STABS = [['overlay', 'Overlay'], ['keys', 'Tastenkürzel'], ['driver', 'Fa
 function go(section) {
   if (STABS.some(([id]) => id === section)) { ui.sTab = section; section = 'settings'; }
   if (ui.rec) stopRec();
-  ui.section = section; ui.check = null; ui.conflict = null; ui.keyErr = null;
+  ui.section = section; ui.check = null; ui.conflict = null; ui.keyErr = null; ui.store = null;
   // Die App zeigt die Overlay-Vorschau nur, solange der Reiter Overlay offen ist.
   cmd('setSection', { section: section === 'settings' ? ui.sTab : section }); render();
 }
@@ -202,12 +202,19 @@ function renderGeneral() {
   const s = S.settings;
   const chk = (key, val) => `<label class="switch"><input type="checkbox" data-key="${key}" ${val ? 'checked' : ''}></label>`;
   const name = S.user ? (S.user.name || S.user.email || '') : '';
+  if (!ui.store) { ui.store = {}; cmd('lapStore').then(r => { if (r?.ok) { ui.store = r; render(); } }); }
+  const st = ui.store, mb = n => (n / 1048576).toFixed(n < 10485760 ? 1 : 0).replace('.', ',') + ' MB', keep = s.keepLaps || 20;
   return `
     <div class="card"><div class="lbl" style="margin-bottom:4px">App</div>
       <div class="set"><div class="t">Mit Windows starten</div>${chk('autostart', s.autostart)}</div>
       <div class="set"><div class="t">Beim Schließen im Infobereich bleiben</div>${chk('tray', s.tray)}</div>
       <div class="set"><div class="t">Updates automatisch laden</div>${chk('autoUpdate', s.autoUpdate)}</div>
       <div class="set"><div class="t">Version <span class="mono" style="color:var(--muted);font-weight:400;margin-left:6px">${esc(S.version || '')}</span></div>${S.update ? `<button type="button" class="btn upd" data-act="update">${ICON.update}Update ${esc(S.update)} · Neu starten</button>` : ''}</div>
+    </div>
+    <div class="card"><div class="lbl" style="margin-bottom:4px">Training</div>
+      <div class="set"><div><div class="t">Gespeicherte Runden je Strecke und Auto</div><div class="s">Bestzeiten, die letzte Session und Runden mit ★ bleiben immer.</div></div>
+        <div class="trseg ovseg" role="group" aria-label="Gespeicherte Runden je Strecke und Auto" style="flex:none">${[20, 50, 100, 200].map(n => `<button type="button" class="${keep === n ? 'on' : ''}" aria-pressed="${keep === n}" data-pick="keepLaps" data-v="${n}" data-num="1">${n}</button>`).join('')}</div></div>
+      <div style="padding-top:10px;min-height:18px;font-size:12px;color:var(--muted)" role="status">${st.ok ? `Belegt: ${st.laps} ${st.laps === 1 ? 'Runde' : 'Runden'}, ${mb(st.bytes)}.${st.drop ? ` <span style="color:var(--amber)">Nach der nächsten Runde ${st.drop === 1 ? 'wird 1 alte Runde' : `werden ${st.drop} alte Runden`} gelöscht.</span>` : ''}` : ''}</div>
     </div>
     <div class="card"><div class="lbl" style="margin-bottom:4px">Konto</div>
       <div class="set"><div style="display:flex;align-items:center;gap:12px;min-width:0"><div class="avatar">${esc((name || '?')[0].toUpperCase())}</div><div style="min-width:0"><div class="t ell">${esc(name)}</div><div class="s">${S.team ? esc(S.team.name || '') : 'angemeldet'}</div></div></div>
@@ -233,6 +240,7 @@ document.addEventListener('click', async e => {
   const r = e.target.closest('[data-rec]');
   if (r) { if (ui.rec === r.dataset.rec) { stopRec(); render(); } else startRec(r.dataset.rec); return; }
   const p = e.target.closest('[data-pick]');
+  if (p?.dataset.pick === 'keepLaps') ui.store = null;
   if (p) return set(p.dataset.pick, p.dataset.num ? Number(p.dataset.v) : p.dataset.v);
   const f = e.target.closest('[data-fold]');
   if (f) { ui.fold[f.dataset.fold] = !ui.fold[f.dataset.fold]; return render(); }

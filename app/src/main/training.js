@@ -19,9 +19,9 @@ const CHANNELS = [
   ['pos', 'Position'], ['ve', 'VE'], ['fuel', 'Sprit'], ['tyres', 'Reifen'], ['damage', 'Schaden'],
 ];
 const STALE_MS = 3000;
-// Speicherregel: je Strecke und Auto beste gültige Lap (trocken und nass) plus die letzten KEEP_LAPS,
+// Speicherregel: je Strecke und Auto beste gültige Lap (trocken und nass) plus die letzten (Einstellung keepLaps, Standard 20 mit der besten),
 // dazu die letzte Sitzung komplett und alles mit „Behalten“.
-const KEEP_LAPS = 19, WET = 0.1;
+const KEEP_LAPS = 20, WET = 0.1;
 // Gefahrener Weg unter diesem Anteil der Streckenlänge = abgebrochen (Box/Menü mitten in der Runde).
 const FULL_LAP = 0.9;
 
@@ -117,6 +117,7 @@ class Training {
   // survey: Quali und Rennen – nur die Strecke vermessen, keine Laps speichern
   constructor({ dir, log = () => {}, survey = false }) {
     this.dir = dir; this.log = log; this.survey = survey;
+    this.keepLaps = () => KEEP_LAPS;
     this.indexFile = path.join(dir, 'index.json');
     this.laps = survey ? [] : this.loadIndex();
     if (!survey) this.repair();
@@ -194,7 +195,8 @@ class Training {
 
   // Löscht, was die Speicherregel nicht mehr hält. Die letzte Sitzung ist die der
   // neuesten gültigen Lap: eine neue verdrängt die alte also erst mit ihrer ersten vollen Runde.
-  prune() {
+  excess() {
+    const max = Number(this.keepLaps()), keep = (max >= 1 ? max : KEEP_LAPS) - 1;
     const latest = [...this.laps].reverse().find(l => l.valid)?.session;
     const groups = new Map();
     for (const l of this.laps) {
@@ -205,14 +207,26 @@ class Training {
     const drop = new Set();
     for (const list of groups.values()) {
       const best = new Set([false, true].map(wet => list.filter(l => l.valid && (l.wetness > WET) === wet).sort((a, b) => a.time - b.time)[0]));
-      list.filter(l => !best.has(l)).reverse().slice(KEEP_LAPS)
+      list.filter(l => !best.has(l)).reverse().slice(keep)
         .filter(l => !l.keep && !(latest && l.session === latest)).forEach(l => drop.add(l));
     }
+    return drop;
+  }
+
+  prune() {
+    const drop = this.excess();
     if (!drop.size) return;
     for (const l of drop) try { fs.unlinkSync(path.join(this.dir, l.file)); } catch {}
     this.laps = this.laps.filter(l => !drop.has(l));
     this.saveIndex();
     this.log('training prune', drop.size + ' Laps');
+  }
+
+  // Für die Einstellungen: was gespeichert ist und was nach der nächsten Lap gelöscht würde.
+  store() {
+    let bytes = 0;
+    for (const l of this.laps) try { bytes += fs.statSync(path.join(this.dir, l.file)).size; } catch {}
+    return { laps: this.laps.length, bytes, drop: this.excess().size };
   }
 
   // r: Ergebnis von readPlayer(); now in ms. Wird so oft wie möglich aufgerufen.

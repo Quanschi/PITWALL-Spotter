@@ -36,6 +36,7 @@ class Engine {
     this.sessionKind = null; this.scoringIdx = null; this.placeOf = new Place(); this.place = null;
     this.pendingEvents = []; this.pendingLive = null; this.handling = false;
     this.training = new Training({ dir: trainingDir || require('os').tmpdir() + '/pitwall-training', log });
+    this.training.keepLaps = () => settings.get('keepLaps');
     this.survey = new Training({ dir: this.training.dir, log, survey: true }); this.surveyAt = 0;
   }
 

@@ -36,6 +36,17 @@ add('neu-gueltig', { session: 'neu' }); tr.prune();
 assert.strictEqual(tr.laps.filter(l => !['best', 'nass', 'merken', 'anderes'].includes(l.id)).length, 19, 'danach die letzten 19');
 assert.ok(!has('a0') && has('a29') && has('neu-gueltig'));
 assert.strictEqual(files(dir), tr.laps.length, 'Dateien mitgelöscht');
+// Einstellung: mehr behalten löscht nichts, weniger zeigt erst an und löscht mit der nächsten Lap; Unsinn zählt als Standard
+let max = 50; tr.keepLaps = () => max;
+for (let i = 0; i < 20; i++) add('b' + i, { session: 'mitte' });
+add('zuletzt', { session: 'zuletzt' });
+const all = tr.laps.length;
+assert.strictEqual(tr.store().drop, 0); tr.prune(); assert.strictEqual(tr.laps.length, all);
+max = 20; const drop = tr.store().drop;
+assert.ok(drop === 21 && tr.laps.length === all, 'nur angekündigt: ' + drop);
+for (const v of [null, 0, 'x']) { max = v; assert.strictEqual(tr.store().drop, drop, 'Standard bei ' + v); }
+max = 20; tr.prune(); assert.strictEqual(tr.laps.length, all - drop);
+assert.ok(has('best') && has('nass') && has('merken') && has('zuletzt') && files(dir) === tr.laps.length);
 
 // Ganze Fahrt: abgebrochene Runde, Sitzungen, „Behalten“
 const dir2 = tmp(), t2 = new Training({ dir: dir2 });

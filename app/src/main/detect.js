@@ -2,7 +2,7 @@
 // Standzeit, Fahrerwechsel, fertige Laps und langsame Laps.
 // Reine Logik ohne Electron, damit sie mit Testdaten geprüft werden kann.
 
-const PIT = { 0: 'none', 1: 'request', 2: 'entering', 3: 'stopped', 4: 'exiting', 5: 'garage' };
+const PIT = { 0: 'none', 1: 'request', 2: 'entering', 3: 'stopped', 4: 'exiting', 5: 'exiting' };
 const FROZEN_MS = 5000;
 
 function norm(s) { return String(s || '').trim().toLowerCase().replace(/\s+/g, ' '); }
@@ -120,7 +120,7 @@ class Tracker {
 
   reset() {
     this.slot = null; this.prev = null; this.lastET = null; this.lastETChange = 0;
-    this.stopStart = null; this.lapFlags = { pit: false, yellow: false, incident: false };
+    this.stopStart = null; this.moveET = null; this.lapFlags = { pit: false, yellow: false, incident: false };
     this.laps = []; this.pitTotal = 0; this.stops = 0; this.lastStopSeconds = null;
     this.wearBeforeStop = null; this.compoundsBeforeStop = null; this.startClassPos = null;
     this.session = null; this.racing = false; this.lmuStopsBase = 0;
@@ -163,7 +163,12 @@ class Tracker {
     // deshalb zusätzlich: in der Boxengasse und schneller als 0,5 m/s nicht mehr.
     const v = car.mLocalVel;
     const speed = v ? Math.hypot(v.x, v.y, v.z) : null;
-    const standing = !car.mInGarageStall && (car.mPitState === 3 || (car.mInPits && speed != null && speed < 0.5));
+    // Beim Arbeiten am Auto wackelt es kurz (Testfahrt 23.12.: ein Stopp wurde als zwei gezählt). Losgefahren ist es erst ab 3 m/s;
+    // die Standzeit endet trotzdem beim ersten Rollen (moveET).
+    const still = car.mPitState === 3 || (car.mInPits && speed != null && speed < 0.5);
+    const rolling = !still && !!this.prev?.standing && car.mInPits && speed != null && speed < 3;
+    if (still) this.moveET = null; else if (this.moveET == null) this.moveET = et;
+    const standing = !car.mInGarageStall && (still || rolling);
     const pitState = car.mInGarageStall ? 'garage' : standing ? 'stopped' : (PIT[car.mPitState] || 'none');
     const p = this.prev;
 
@@ -179,9 +184,9 @@ class Tracker {
       }
       if (!p.standing && standing) this.stopStart = et;
       // Kurzes Anhalten in der Gasse (Stau) ist kein Stopp: erst ab 2 s.
-      if (p.standing && !standing && this.stopStart != null && et - this.stopStart < 2) this.stopStart = null;
+      if (p.standing && !standing && this.stopStart != null && (this.moveET ?? et) - this.stopStart < 2) this.stopStart = null;
       if (p.standing && !standing && this.stopStart != null) {
-        const seconds = Math.round((et - this.stopStart) * 10) / 10;
+        const seconds = Math.round(((this.moveET ?? et) - this.stopStart) * 10) / 10;
         this.stopStart = null;
         if (seconds > 0.5) {
           this.stops += 1; this.pitTotal += seconds; this.lastStopSeconds = seconds;

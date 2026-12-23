@@ -64,6 +64,21 @@ step(10, 5, veh({ ...moving, mTotalLaps: 2, mLastLapTime: 140, mNumPitstops: 5 }
 assert.equal(last.live.stops, 1, 'echter Stopp');
 assert.equal(ev.filter(e => e.type === 'pit_stop').length, 1);
 
+// Testfahrt 23.12.: Das Auto wackelt beim Arbeiten kurz (0,2 s). Das ist ein Stopp, nicht zwei.
+{
+  const n = ev.filter(e => e.type === 'pit_stop').length, box = { mInPits: true, mTotalLaps: 5, mPitState: 4 }, roll = x => ({ mLocalVel: { x, y: 0, z: 0 } });
+  step(10, 5, veh({ ...moving, mTotalLaps: 5 }));
+  step(10, 5, veh({ ...box, ...moving, mPitState: 2 }));
+  step(10, 5, veh(box));
+  step(10, 5, veh({ ...box, ...roll(0.8) }), 3);
+  step(10, 5, veh(box), 0.2);
+  step(10, 5, veh({ ...box, ...roll(2) }), 100);
+  step(10, 5, veh({ ...box, ...moving, mPitState: 5 }), 0.5);
+  const stops = ev.filter(e => e.type === 'pit_stop').slice(n);
+  assert.deepEqual(stops.map(e => e.seconds), [103.2], 'ein Stopp, Standzeit bis zum ersten Rollen');
+  step(10, 5, veh({ ...moving, mTotalLaps: 6 }));
+}
+
 // Rennen wird neu gestartet (Sitzungszeit springt zurück): wieder bei 0.
 et = 0;
 step(10, 5, veh({ ...moving, mNumPitstops: 0 }));

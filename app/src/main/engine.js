@@ -8,12 +8,13 @@ const rest = require('./lmu/rest');
 const { Tracker } = require('./detect');
 const { Toolbox } = require('./toolbox');
 const { PenaltyLog } = require('./penalties');
+const { PitMeter, fromEstimate, fromStops, reserveLaps, earliestLap } = require('./pitstop');
 const P = require('./plan');
 
 // Für jede Rechnung: Flaggen und Cuts sind normale Laps, nur Ein- und Ausfahrrunde (und Unfälle) zählen nicht (Arved, 20.12.).
 // Ältere Laps sind unter Gelb als „nicht sauber“ gespeichert – die zählen trotzdem.
 const normalLap = l => !l.pit && (l.clean || !!l.yellow) && Number(l.lap_time) > 0;
-const READ_MS = 200, REST_MS = 5000, FORECAST_MS = 30000, DRIVER_SEND_MS = 5000, DRIVER_FULL_MS = 30000, FAST_MS = 4, SURVEY_MS = 40;
+const READ_MS = 200, REST_MS = 5000, FORECAST_MS = 30000, DRIVER_SEND_MS = 5000, DRIVER_FULL_MS = 30000, FAST_MS = 4, SURVEY_MS = 40, PIT_EST_MS = 3000;
 const LAP_BACKUP_MS = 30000;   // so lange wartet eine andere App, bevor sie eine fehlende Lap nachträgt
 
 class Engine {
@@ -27,6 +28,8 @@ class Engine {
     this.feed = [];            // „Erkannt“-Liste fürs Overlay
     this.finish = null;        // Zusammenfassung nach dem Zieleinlauf
     this.toolbox = new Toolbox(); // Aufholen / Stopps offen, nur lokal
+    this.pits = new PitMeter();   // Zeitverlust in der Boxengasse, gemessen an allen Autos
+    this.pitEst = null; this.pitEstAt = 0;   // LMUs Angabe zum Boxenmenü, nur am Fahrer-PC
     this.penLog = new PenaltyLog(); // Strafen/Cut-Punkte des Teamautos aus dem LMU-Textstrom, nur im Speicher
     this.penTeam = null;
     this.lapsAtStintStart = null; this.stintIdx = null;
@@ -101,6 +104,8 @@ class Engine {
     this.scoringIdx = pi >= 0 ? pi : null;
     this.result = this.tracker.update(data, this.rest, this.cfg(), now);
     if (data) this.toolbox.update(data, this.rest);
+    try { this.pits.update(data); } catch (e) { if (!this.pitErr) { this.pitErr = true; this.log('boxengasse', e.message); } }
+    this.readPitEstimate(now);
     if (data && this.result.status === 'ok' && this.result.live) {
       const tid = this.sync.team?.id || null;
       if (tid !== this.penTeam) { if (this.penTeam !== null) this.resetRace(true); this.penLog.reset(); this.penTeam = tid; }
@@ -122,6 +127,40 @@ class Engine {
       this.checkFinish(this.result.live, now);
     }
     this.onState(this.state());
+  }
+
+  // Beim Stopp zählt LMU die Angabe herunter: in der Box den letzten Stand davor behalten.
+  readPitEstimate(now) {
+    const live = this.result.live;
+    if (this.sessionKind !== 'race' || !live?.driving) { this.pitEst = null; return; }
+    if (live.inPits || now - this.pitEstAt < PIT_EST_MS || this.settings.get('useRest') === false) return;
+    this.pitEstAt = now;
+    rest.pitEstimate().then(e => { if (!this.result.live?.inPits) this.pitEst = fromEstimate(e); }).catch(() => {});
+  }
+
+  // Boxenreiter: Boxenfenster des nächsten Stopps, Zeitverlust und Platz bei einem Stopp in dieser Lap.
+  pitView(live, cars) {
+    if (this.sessionKind !== 'race' || live.finish || live.inPits) return null;
+    const list = this.stintsPlayable(), idx = this.stintIdx, next = idx != null ? list[idx + 1] : null, team = this.sync.team;
+    const lane = this.pits.lane(live.slot), stand = this.pits.classStand(live.slot);
+    const est = live.driving ? this.pitEst : (this.sync.state().driverData || {}).pitEst;
+    const work = est || fromStops(list, next) || (stand ? { work: Math.round(stand), repair: 0 } : null);
+    const loss = lane && work ? { lane: Math.round(lane), work: work.work, repair: work.repair, total: Math.round(lane) + work.work + work.repair } : null;
+    const r = loss ? this.pits.rejoin(live.slot, loss.total) : null;
+    const car = x => { const c = x && (cars || []).find(y => y.slot === x.slot); return c ? { carNumber: c.carNumber, name: c.name, gap: x.gap, reach: c.reach, stops: c.stops } : null; };
+    // Boxenfenster: nur wenn bekannt ist, wie weit VE und Sprit reichen.
+    let window = null;
+    const per = Math.max(live.vePerLap || 0, live.fuelPerLap || 0), avg = this.stintAvg(live) || live.avgLap || this.plannedLap();
+    if (next && per > 0 && live.forcedLeft != null && live.boxByLap != null && avg) {
+      const byTime = Number(team?.max_stint_minutes) > 0 ? Math.max(1, Math.floor(team.max_stint_minutes * 60 / avg)) : Infinity;
+      const earliest = earliestLap({ laps: live.laps, lapFrac: live.lapFrac, timeRemaining: live.timeRemaining, avg, after: list.length - 1 - idx,
+        full: Math.min(Math.floor(100 / per), byTime), reserve: reserveLaps(team), loss: loss ? loss.total - loss.repair : this.pitLoss(avg) });
+      if (earliest != null) window = { earliest, latest: live.boxByLap, left: live.forcedLeft };
+    }
+    return { window, loss, rejoin: r && { from: r.from, to: r.to, lap: r.lap, ahead: car(r.ahead), behind: car(r.behind) } };
+  }
+  safePit(live, cars) {
+    try { return this.pitView(live, cars); } catch (e) { if (!this.pitErr) { this.pitErr = true; this.log('box', e.message); } return null; }
   }
 
   async drain() {
@@ -548,7 +587,7 @@ class Engine {
     // Fahrer-PC: alle 5 s Sprit, VE, Reifen, Schaden an die Spotter.
     if (live.driving && Date.now() - this.lastDriverSend > DRIVER_SEND_MS) {
       this.lastDriverSend = Date.now();
-      const payload = { slot: live.slot, fuel: live.fuel, fuelLiters: live.fuelLiters, ve: live.ve, tyres: live.tyres, damage: live.damage, damagePct: live.damagePct, cutPoints: live.cutPoints ?? null };
+      const payload = { slot: live.slot, fuel: live.fuel, fuelLiters: live.fuelLiters, ve: live.ve, tyres: live.tyres, damage: live.damage, damagePct: live.damagePct, cutPoints: live.cutPoints ?? null, pitEst: this.pitEst };
       // Nur Änderungen schicken, alle 30 s aber alles: Ein Spotter, der neu startet, kennt sonst z. B. die Cut-Punkte
       // erst beim nächsten Cut (Rennen 20.12.: 2 statt 0,75).
       const full = Date.now() - (this.lastFullSend || 0) > DRIVER_FULL_MS;
@@ -842,6 +881,10 @@ class Engine {
   // Zeitverlust pro Stopp: Einfahrrunde + Ausfahrrunde minus zwei normale Laps (aus den aufgezeichneten Laps dieses Rennens).
   // Rennen 20.12.: 105 s und 84 s. Ohne gemessenen Stopp: die gemessene Standzeit, sonst 0.
   pitLoss(avg) {
+    // Am genauesten: gemessene Boxengasse + übliche eigene Standzeit. Ganze Laps zählen einen Unfall in der Einfahrrunde mit.
+    const lane = this.pits.lane(this.result.live?.slot);
+    const own = this.stintsPlayable().map(s => Number(s.pit_seconds)).filter(x => x > 0);
+    if (lane && own.length) return Math.round(lane + median(own));
     const laps = new Map((this.sync.laps || []).filter(l => Number(l.lap_time) > 0).map(l => [l.lap, l]));
     const loss = [];
     for (const [n, l] of laps) {
@@ -931,6 +974,7 @@ class Engine {
     const s = this.sync.state();
     const res = this.result;
     const list = this.stintsPlayable();
+    const toolbox = res.status === 'ok' && res.live ? this.safeToolbox(res.live.slot) : null;
     return {
       ...s, status: res.status, live: res.live || null, candidates: res.candidates || null,
       dbLive: s.live, feed: this.feed, hint: this.hint && this.hint.kind ? this.hint : null,
@@ -946,7 +990,7 @@ class Engine {
       restOk: this.restOk, windowed: this.windowed,
       sessionKind: this.sessionKind, place: this.place, training: this.training.state(),
       finish: this.finish && this.finish.teamId === (s.team?.id || null) ? this.finish : null,
-      toolbox: res.status === 'ok' && res.live ? this.safeToolbox(res.live.slot) : null,
+      toolbox, pit: res.status === 'ok' && res.live ? this.safePit(res.live, toolbox?.cars) : null,
     };
   }
 }

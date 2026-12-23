@@ -60,7 +60,7 @@ class Sync {
       races: this.races, team: this.team, event: this.event, stints: this.stints, members: this.members,
       incidents: this.incidents, comments: this.comments, planChanges: this.planChanges, live: this.live,
       presence: Object.values(this.presence), driverData: this.driverFresh() ? this.driverData : null,
-      online: this.online, pending: this.pending.length, planRev: this.planRev || 0, isMember: this.isMember(), clockSkew: this.clockSkew || 0,
+      canReserve: !!this.teamsEdit && this.isMember(), online: this.online, pending: this.pending.length, planRev: this.planRev || 0, isMember: this.isMember(), clockSkew: this.clockSkew || 0,
     };
   }
 
@@ -162,6 +162,19 @@ class Sync {
     await this.loadComments();
     if (!current()) return;
     this.emit();
+    this.loadRight();
+  }
+
+  // Recht „Teamdaten ändern“ (Pitwall): nur damit lässt sich die Reserve umstellen. Die Datenbank prüft es noch einmal.
+  async loadRight() {
+    const id = this.user?.id;
+    if (!id || this.rightFor === id) return;
+    this.teamsEdit = false;
+    try {
+      const { data, error } = await this.db.rpc('has_right', { p_key: 'teams_edit' });
+      if (error || this.user?.id !== id) return;
+      this.rightFor = id; this.teamsEdit = data === true; this.emit();
+    } catch { /* bleibt nur zum Ansehen */ }
   }
 
   async loadComments() {
@@ -623,6 +636,16 @@ class Sync {
     const { data, error } = await this.db.storage.from('training-laps').download(filePath);
     if (error) throw new Error(error.message);
     return Buffer.from(await data.arrayBuffer());
+  }
+
+  // Reserve beim letzten Stopp (Laps), derselbe Wert wie in Pitwall. Sofort zeigen, bei Ablehnung zurück.
+  async saveReserve(v) {
+    if (!this.team || !this.teamsEdit || !this.isMember() || ![0, 1, 2].includes(v)) return false;
+    const id = this.team.id, before = this.team.refuel_reserve_laps;
+    this.team = { ...this.team, refuel_reserve_laps: v }; this.emit();
+    const ok = await this.write('Reserve', () => this.db.from('team_event_teams').update({ refuel_reserve_laps: v }).eq('id', id));
+    if (!ok && this.online && this.team?.id === id) { this.team = { ...this.team, refuel_reserve_laps: before }; this.emit(); }
+    return ok;
   }
 
   async saveCarNumber(num) {

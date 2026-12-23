@@ -6,8 +6,8 @@ const OV_EL = {
   progress: ['Laps im Stint', 'jetzt', 'laps'], avgbest: ['Ø und beste Lap', 'jetzt', 'laps'], laptile: ['Laps im Rennen', 'jetzt', 'laps'], cuts: ['Cuts', 'jetzt', 'laps'],
   ve: ['VE', 'jetzt', 'tank'], fuel: ['Sprit', 'jetzt', 'tank'], tyres: ['Reifen', 'jetzt'], damage: ['Schaden', 'jetzt', 'tank'], boxin: ['Box in', 'jetzt', 'tank'],
   hint: ['Hinweise', 'jetzt'], feed: ['Erkannt', 'jetzt'], next: ['Als Nächstes', 'jetzt'], btnswap: ['Knopf Fahrerwechsel', 'jetzt'], btninc: ['Knopf Vorfall', 'jetzt'],
-  boxstatus: ['Boxenstatus', 'box'], boxnext: ['Nächster Stopp', 'box'], nextdriver: ['Fahrer beim Stopp', 'box'], nexttyres: ['Reifen beim Stopp', 'box'], nextve: ['VE beim Stopp', 'box'], nextfuel: ['Sprit beim Stopp', 'box'], boxstops: ['Letzte Stopps', 'box'], boxtotal: ['Boxenzeit gesamt', 'box'],
-  planspotter: ['Spotter im Plan', 'plan'], plantyres: ['Reifen im Plan', 'plan'], replan: ['Folgende neu rechnen', 'plan'],
+  boxstatus: ['Boxenstatus', 'box'], boxnext: ['Nächster Stopp', 'box'], boxwindow: ['Boxenfenster', 'box'], nextdriver: ['Fahrer beim Stopp', 'box'], nexttyres: ['Reifen beim Stopp', 'box'], nextve: ['VE beim Stopp', 'box'], nextfuel: ['Sprit beim Stopp', 'box'], nextreserve: ['Reserve beim letzten Stopp', 'box'], boxrejoin: ['Stopp in dieser Lap', 'box'], boxloss: ['Zeitverlust beim Stopp', 'box'], boxstops: ['Letzte Stopps', 'box'], boxtotal: ['Boxenzeit gesamt', 'box'],
+  planspotter: ['Spotter im Plan', 'plan'], plantyres: ['Reifen im Plan', 'plan'], replan: ['Folgende neu rechnen', 'plan'], planlast: ['Letzter Stopp im Plan', 'plan'],
   increport: ['Knopf Vorfall melden', 'vorfaelle'], incloss: ['Zeitverlust', 'vorfaelle'], incdamage: ['Schaden je Vorfall', 'vorfaelle'], inckinds: ['Art des Vorfalls', 'vorfaelle'], inccomments: ['Kommentare zum Vorfall', 'vorfaelle'], stintcomments: ['Kommentare zum Stint', 'vorfaelle'], incold: ['Frühere Vorfälle', 'vorfaelle'],
   tbgap: ['Aufholen', 'toolbox'], tbstops: ['Stopps offen', 'toolbox'], tbwx: ['Wetter', 'toolbox'],
 };

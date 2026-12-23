@@ -133,3 +133,14 @@ html,body{background:transparent;overflow:hidden}
 .erow,.elgroup{display:contents}
 .elbox:not(:has([data-el])){display:none}
 .grid2:not(:has(> :nth-child(2))){grid-template-columns:1fr}
+
+.rjrow{display:grid;grid-template-columns:28px minmax(0,1fr) auto;gap:8px;align-items:center;padding:5px 8px;border-radius:6px;font-size:13px}
+.rjrow small{font-size:10px;color:var(--muted)}
+.rjrow.us{background:rgba(255,176,32,.1)}
+.seg2.res{height:26px}
+.seg2.res button{line-height:22px;font-size:11px;padding:0 8px}
+.seg2.res button.on{background:var(--amber);color:var(--carbon)}
+.seg2.res button:disabled{cursor:default}
+.seg2.res button:disabled:not(.on){opacity:.5}
+.seg2 button:focus-visible{outline:2px solid var(--amber)}
+.laststop{margin:4px 8px;padding:7px 10px;border:1px solid rgba(255,176,32,.45);background:rgba(255,176,32,.07);border-radius:8px;display:flex;align-items:center;justify-content:space-between;gap:8px}

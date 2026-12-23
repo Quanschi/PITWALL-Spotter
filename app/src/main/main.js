@@ -369,6 +369,7 @@ const commands = {
   addIncident: async (row) => ({ ok: await sync.addIncident({ ...row, occurred_at: new Date(sync.serverNow()).toISOString(), source: 'manual' }) }),   // Zeit in Serverzeit, nicht PC-Uhr
   updateIncident: async ({ id, patch }) => ({ ok: await sync.updateIncident(id, patch) }),
   addComment: async ({ stintId, body, incidentId }) => ({ ok: await sync.addComment(stintId, body, incidentId) }),
+  setReserve: async ({ laps }) => ({ ok: await sync.saveReserve(laps) }),
   updateStint: async ({ id, patch }) => ({ ok: await sync.updateStint(id, patch) }),
   reorder: async ({ fromId, toId }) => ({ ok: true, changeId: await engine.reorder(fromId, toId) }),
   deleteStint: async ({ id }) => ({ ok: true, changeId: await engine.deleteStint(id) }),

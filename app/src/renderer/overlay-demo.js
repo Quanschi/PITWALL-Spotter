@@ -12,7 +12,7 @@
   const iso = m => new Date(now - m * min).toISOString();
   const state = {
     user: { id: 'u1', name: 'Alex' }, isMember: true, online: true, pending: 0, version: '', races: [], status: 'ok', sessionKind: 'race', previewActive: false, overlayOn: true,
-    team: { id: 't1', name: 'Euer Team', car_number: '23', est_lap_time_seconds: 106.4, pit_delta_seconds: 50 }, event: { name: '6h Beispielrennen', track: 'Watkins Glen', tyre_sets: 12 },
+    team: { id: 't1', name: 'Euer Team', car_number: '23', est_lap_time_seconds: 106.4, refuel_reserve_laps: 1, resource_type: 'VE' }, event: { name: '6h Beispielrennen', track: 'Watkins Glen', tyre_sets: 12 },
     stints, members, starts, stintIdx: 3, lapsInStint: 12.4, lastReplan: null,
     consumption: { ve: { avg: 2.84, last: 2.91, n: 5 }, fuel: { avg: 2.31, last: 2.27, n: 5 }, fuelUnit: 'L' },
     weather: { air: 22, track: 31, rain: 0, cloud: 30, wetAvg: 0, wetMax: 0 },
@@ -25,6 +25,8 @@
     incidentLoss: { i1: { lost: 9.8, after: 0.2 } },
     incidents: [{ id: 'i0', stint_id: 's1', occurred_at: iso(95), lap: 41, driver_name: 'Ben', kind: 'Dreher', body: 'Dreher in Kurve 5', source: 'manual', damage: null }, { id: 'i1', stint_id: 's3', occurred_at: iso(14), lap: 88, driver_name: 'Alex', kind: 'Kontakt', body: 'Kontakt in Kurve 1', source: 'app', damage: { front: 'leicht' } }],
     comments: [{ id: 'c1', stint_id: 's3', user_id: 'u2', body: 'Gelb in Sektor 2.', created_at: iso(8) }, { id: 'c2', stint_id: 's3', user_id: 'u2', incident_id: 'i1', body: 'Wurde abgedrängt.', created_at: iso(13) }],
+    canReserve: true,
+    pit: { window: { earliest: 101, latest: 112, left: 18.3 }, loss: { lane: 32, work: 51, repair: 14, total: 97 }, rejoin: { from: 3, to: 5, lap: 107.6, ahead: { carNumber: '54', name: 'Team B', gap: -4.2, reach: 11, stops: 3 }, behind: { carNumber: '77', name: 'Team C', gap: 8.1, reach: 6, stops: 4 } } },
     toolbox: { carClass: 'LMGT3', timeLeft: 10938, fcy: false, cars, pace: { 3: pace, 5: pace, 10: pace, stint: pace } },
     settings: null,
   };

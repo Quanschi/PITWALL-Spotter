@@ -323,6 +323,37 @@ function renderJetzt() {
 }
 
 // ---------- Box ----------
+// Reserve beim letzten Stopp, derselbe Wert wie im Pitwall-Stintplan. Alle Stopps davor rechnen genau.
+function reserveOf() { const v = S.team?.refuel_reserve_laps; return v != null && [0, 1, 2].includes(Number(v)) ? Number(v) : 1; }
+function reserveSeg() {
+  const cur = reserveOf();
+  return `<div class="seg2 res" role="group" aria-label="Reserve beim letzten Stopp" ${S.canReserve ? '' : 'title="Ändern darf das, wer in Pitwall die Teamdaten ändern darf."'}>${[[0, 'keine'], [1, '1 L'], [2, '2 L']].map(([v, l]) => `<button type="button" class="${v === cur ? 'on' : ''}" aria-pressed="${v === cur}" data-act="reserve" data-v="${v}" ${S.canReserve ? '' : 'disabled'}>${l}</button>`).join('')}</div>`;
+}
+// Boxenfenster: früheste Lap ohne zusätzlichen Stopp, geplante und späteste (VE oder Sprit leer).
+function boxWindow(w, lapsIn, planIn) {
+  const L = S.live, now = L.laps + (L.lapFrac || 0), span = lapsIn + w.left;
+  const pct = x => Math.max(0, Math.min(100, span > 0 ? x / span * 100 : 0));
+  const open = L.laps + 1 >= w.earliest, never = w.earliest > w.latest;
+  const early = lapsIn + w.earliest - now;
+  const col = (l, lap, sub, al) => `<div style="text-align:${al};min-width:0"><div class="lbl">${l}</div><div class="mono" style="font-size:13px;font-weight:700">Lap ${lap}</div><div class="mono" style="font-size:10px;color:var(--muted)">${sub}</div></div>`;
+  const inL = x => 'in ' + f1(Math.max(0, x)) + ' L';
+  return `<div data-el="boxwindow" style="display:flex;flex-direction:column;gap:4px"><div style="display:flex;justify-content:space-between;align-items:baseline"><span class="lbl">Boxenfenster</span><span style="font-size:12px;font-weight:600;color:${never ? 'var(--red)' : open ? 'var(--green)' : 'var(--muted)'}">${never ? 'ein Stopp mehr nötig' : open ? 'offen' : 'noch zu früh'}</span></div>
+    <div role="img" aria-label="Boxenfenster im Stint" style="position:relative;height:16px"><div style="position:absolute;inset:5px 0;border-radius:3px;background:var(--line)"></div>${never ? '' : `<div style="position:absolute;top:5px;bottom:5px;right:0;left:${pct(early)}%;border-radius:3px;background:var(--green)"></div>`}<div style="position:absolute;top:5px;bottom:5px;left:0;width:${pct(lapsIn)}%;border-radius:3px;background:var(--amber)"></div><div style="position:absolute;top:0;bottom:0;left:calc(${pct(lapsIn + planIn)}% - 1px);width:2px;background:var(--text)"></div></div>
+    <div style="display:grid;grid-template-columns:1fr 1fr 1fr">${never ? col('Frühestens', '–', '', 'left') : col('Frühestens', w.earliest, open ? 'erreicht' : inL(w.earliest - now), 'left')}${col('Geplant', Math.round(now + planIn), inL(planIn), 'center')}${col('Spätestens', w.latest, inL(w.left), 'right')}</div></div>`;
+}
+// Stopp in dieser Lap: Platz danach, die Autos direkt davor (−) und dahinter (+), Zeitverlust.
+function boxRejoin(p) {
+  if (!p?.loss) return '';
+  const r = p.rejoin, l = p.loss;
+  const gap = g => { const n = Math.floor(Math.abs(g) / r.lap); return (g < 0 ? '−' : '+') + (n ? n + ' L' : f1(Math.abs(g)) + ' s'); };
+  const row = (pos, c) => (c ? `<div class="rjrow"><span class="mono" style="color:var(--muted)">P${pos}</span><span style="min-width:0"><span class="ell" style="display:block;font-weight:600">${c.carNumber ? '#' + esc(c.carNumber) + ' ' : ''}${esc(c.name)}</span>${c.stops === 0 ? '<small class="mono">kein Stopp mehr</small>' : c.reach != null ? `<small class="mono">Box in ~${Math.max(0, Math.floor(c.reach))} L</small>` : ''}</span><span class="mono" style="font-weight:700">${gap(c.gap)}</span></div>` : '');
+  const part = (n, v) => `<div style="display:flex;justify-content:space-between;font-size:12px;color:var(--muted)"><span>${n}</span><span class="mono">${v} s</span></div>`;
+  return `<div class="tile" data-el="boxrejoin" style="padding:12px;display:flex;flex-direction:column;gap:8px">
+    <div style="display:flex;justify-content:space-between;align-items:baseline"><span class="lbl">Stopp in dieser Lap</span>${r ? `<span class="mono" style="font-size:14px"><span style="color:var(--muted)">P${r.from} →</span> <b>P${r.to}</b></span>` : ''}</div>
+    ${r ? `<div style="display:flex;flex-direction:column;gap:2px;margin:0 -8px">${row(r.to - 1, r.ahead)}<div class="rjrow us"><span class="mono" style="color:var(--muted)">P${r.to}</span><b>${S.live.carNumber ? '#' + esc(S.live.carNumber) + ' ' : ''}Ihr</b></div>${row(r.to + 1, r.behind)}</div>` : ''}
+    <div data-el="boxloss" style="border-top:1px solid var(--line);padding-top:8px;display:flex;flex-direction:column;gap:2px"><div style="display:flex;justify-content:space-between;align-items:baseline;font-size:12px"><span style="color:var(--muted)">Zeitverlust</span><b class="mono" style="font-size:13px">${l.total} s</b></div>${part('Boxengasse', l.lane)}${part('Tanken, Reifen, Fahrer', l.work)}${l.repair ? part('Reparatur', l.repair) : ''}</div>
+  </div>`;
+}
 function renderBox() {
   const L = S.live || {};
   const steps = [['request', 'Anfrage'], ['entering', 'Rein'], ['stopped', 'Steht'], ['exiting', 'Raus']];
@@ -342,30 +373,32 @@ function renderBox() {
   const forced = L.forcedLeft != null && L.forcedLeft < planIn;
   const boxIn = forced ? L.forcedLeft : planIn;
   const pitting = L.inPits && L.pitState !== 'garage';
-  // VE und Sprit für den nächsten Stint: geplante Laps × Verbrauch pro Lap, aufgerundet, höchstens 100 %.
+  const last = !!next && i + 2 === list.length, reserve = last ? reserveOf() : 0, win = S.pit?.window;
+  // VE und Sprit für den nächsten Stint: geplante Laps (letzter Stopp: + Reserve) × Verbrauch pro Lap, aufgerundet, höchstens 100 %.
   const need = (label, per) => {
     per = Number(per) || null;
     if (!next || !per || !next.laps) return '';
-    const n = Math.ceil(next.laps * per), short = n > 100;
-    return `<div data-el="${label === 'VE' ? 'nextve' : 'nextfuel'}" style="display:flex;justify-content:space-between;gap:10px;font-size:13px"><span style="color:var(--muted)">${label}</span><span style="font-weight:600;${short ? 'color:var(--red)' : ''}"><span class="mono">${short ? 100 : n} %</span> <span style="color:var(--muted);font-weight:400">· ${short ? 'reicht ' + Math.floor(100 / per) + ' von ' + next.laps + ' L' : next.laps + ' L × ' + per.toFixed(2).replace('.', ',') + ' %'}</span></span></div>`;
+    const n = Math.ceil((next.laps + reserve) * per - 1e-9), short = Math.ceil(next.laps * per - 1e-9) > 100;
+    return `<div data-el="${label === 'VE' ? 'nextve' : 'nextfuel'}" style="display:flex;justify-content:space-between;gap:10px;font-size:13px"><span style="color:var(--muted)">${label}</span><span style="font-weight:600;${short ? 'color:var(--red)' : ''}"><span class="mono">${Math.min(100, n)} %</span> <span style="color:var(--muted);font-weight:400">· ${short ? 'reicht ' + Math.floor(100 / per) + ' von ' + next.laps + ' L' : next.laps + (reserve ? ' + ' + reserve : '') + ' L × ' + per.toFixed(2).replace('.', ',') + ' %'}</span></span></div>`;
   };
   return `<div class="layer">
     <div data-el="boxstatus"><div class="lbl" style="margin-bottom:8px">Boxenstatus · live</div><div class="steps">${steps.map(([k, l]) => `<div class="${L.pitState === k ? 'on' : ''}">${l}</div>`).join('')}</div>
       ${L.standingFor != null ? `<div style="display:flex;align-items:baseline;gap:8px;margin-top:8px"><span class="lbl" style="flex:1">Steht</span><span class="mono" style="font-size:22px;font-weight:700;color:var(--amber)">${f1(L.standingFor)} s</span></div>` : ''}</div>
     ${next && !pitting ? `<div class="tile" data-el="boxnext" style="padding:12px;display:flex;flex-direction:column;gap:8px">
-      <div style="display:flex;justify-content:space-between;align-items:baseline"><div class="lbl">Nächster Stopp · Stopp ${(L.stops ?? 0) + 1}</div><div class="mono" style="font-size:13px;font-weight:700">~${hhmm(startOf(next))}</div></div>
+      <div style="display:flex;justify-content:space-between;align-items:baseline"><div class="lbl">${last ? 'Letzter' : 'Nächster'} Stopp · Stopp ${(L.stops ?? 0) + 1}</div><div class="mono" style="font-size:13px;font-weight:700">~${hhmm(startOf(next))}</div></div>
       <div style="display:flex;align-items:baseline;gap:8px"><span class="mono" style="font-size:22px;font-weight:700;color:${forced ? 'var(--red)' : 'var(--amber)'};line-height:1">in ${forced ? f1(boxIn) : lapsTxt(boxIn)} L</span><span style="flex:1"></span><span class="mono" style="font-size:12px;color:var(--muted)">L ${lapsTxt(lapsIn)} / ${planned}</span></div>
-      ${forced && L.boxByLap != null ? `<div style="font-size:12px;color:var(--red)">spätestens Lap ${L.boxByLap}</div>` : ''}
-      <div role="progressbar" aria-label="Stint bis zum nächsten Stopp" aria-valuemin="0" aria-valuemax="${planned}" aria-valuenow="${lapsIn}" style="height:6px;border-radius:3px;background:var(--line);overflow:hidden"><div style="width:${planned ? Math.min(100, lapsIn / planned * 100) : 0}%;height:100%;border-radius:3px;background:var(--amber)"></div></div>
+      ${forced && L.boxByLap != null && !win ? `<div style="font-size:12px;color:var(--red)">spätestens Lap ${L.boxByLap}</div>` : ''}
+      ${win ? '<div style="height:1px;background:var(--line);margin:2px 0"></div>' + boxWindow(win, lapsIn, planIn) : `<div role="progressbar" aria-label="Stint bis zum nächsten Stopp" aria-valuemin="0" aria-valuemax="${planned}" aria-valuenow="${lapsIn}" style="height:6px;border-radius:3px;background:var(--line);overflow:hidden"><div style="width:${planned ? Math.min(100, lapsIn / planned * 100) : 0}%;height:100%;border-radius:3px;background:var(--amber)"></div></div>`}
       <div style="height:1px;background:var(--line);margin:2px 0"></div>
       <div data-el="nextdriver" style="display:flex;justify-content:space-between;gap:10px;font-size:13px"><span style="color:var(--muted)">Fahrer</span><span style="font-weight:600">${esc(driverName(S, next))}</span></div>
       <div data-el="nexttyres" style="display:flex;justify-content:space-between;gap:10px;font-size:13px"><span style="color:var(--muted)">Reifen</span><span style="font-weight:600">${(() => { const n = CORNERS.filter(([k]) => next['tire_' + k]).length; return n ? n + '× ' + (next.tire_fl || next.tire_rl || next.tire_fr || next.tire_rr) : 'kein Wechsel'; })()}</span></div>
-      ${need('VE', L.vePerLap)}${need('Sprit', L.fuelPerLap)}
+      ${last ? `<div data-el="nextreserve" style="display:flex;justify-content:space-between;align-items:center;gap:10px;font-size:13px"><span style="color:var(--muted)">Reserve</span>${reserveSeg()}</div>` : ''}${need('VE', L.vePerLap)}${need('Sprit', L.fuelPerLap)}
     </div>` : ''}
     ${!next && !pitting ? `<div class="tile" data-el="boxnext" style="padding:12px;display:flex;align-items:center;gap:10px"><div style="flex:1"><div class="lbl">Nächster Stopp</div><div style="font-size:15px;font-weight:600;margin-top:3px">Kein Stopp mehr geplant</div></div>${finishAt() ? `<div style="text-align:right"><div class="lbl">Ziel</div><div class="mono" style="font-size:13px;font-weight:700;margin-top:3px">~${hhmm(finishAt())}</div></div>` : ''}</div>` : ''}
+    ${pitting ? '' : boxRejoin(S.pit)}
     <div data-el="boxstops"><div class="lbl" style="margin-bottom:6px">Letzte Stopps</div>
       ${stops.length ? stops.map(x => `<div style="display:grid;grid-template-columns:24px 1fr auto;gap:8px;font-size:12px;padding:6px 0;border-bottom:1px solid var(--panel2)"><span class="mono" style="color:var(--muted)">${x.k}</span><span class="ell">${esc([hhmm(startOf(x.s)), tires(x.s), driverName(S, list[x.k - 1]) !== driverName(S, x.s) ? driverName(S, list[x.k - 1]) + ' → ' + driverName(S, x.s) : ''].filter(Boolean).join(' · '))}</span><span class="mono">${x.s.pit_seconds != null ? secs(x.s.pit_seconds) : '–'}</span></div>`).join('') : '<div style="font-size:12px;color:var(--muted)">–</div>'}
-      ${timed.length ? `<div data-el="boxtotal" style="font-size:12px;color:var(--muted);margin-top:6px">Boxenzeit gesamt ${mmss(total)} · Ø ${secs(total / timed.length)}${S.team && S.team.pit_delta_seconds ? ' · Plan ' + Math.round(S.team.pit_delta_seconds) + ' s' : ''}</div>` : ''}
+      ${timed.length ? `<div data-el="boxtotal" style="font-size:12px;color:var(--muted);margin-top:6px">Boxenzeit gesamt ${mmss(total)} · Ø ${secs(total / timed.length)}</div>` : ''}
     </div></div>`;
 }
 
@@ -392,8 +425,18 @@ function replanLine(canEdit, rest) {
   return `<div class="replan" data-el="replan">${line}${rest ? `<button type="button" data-act="replan" title="Startzeiten und Laps der folgenden Stints neu rechnen. Vor dem Übernehmen siehst du die Änderungen."><svg aria-hidden="true" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M13.5 8a5.5 5.5 0 1 1-1.6-3.9M13.5 2.5v3h-3"/></svg>Folgende neu rechnen</button>` : ''}${rest && undo ? '<span aria-hidden="true" style="color:#3A404B">·</span>' : ''}${undo ? `<button type="button" class="u" data-act="undoreplan" ${ui.undoing ? 'disabled' : ''} title="Holt den Plan von vor dem letzten Neurechnen zurück. Gefahrene Laps, Standzeiten und Reifen bleiben.">Rückgängig</button>` : ''}${line}</div>`;
 }
 
+// Was beim letzten Stopp rein muss: Laps des letzten Stints + Reserve, wie Pitwall (lastStopRefuel).
+function lastStopStrip(s) {
+  const L = S.live || {}, t = S.team || {}, fuel = t.resource_type === 'Fuel', cons = Number(t.consumption_per_lap) || null;
+  const pct = fuel ? L.fuelPerLap : L.vePerLap || cons, per = pct || cons, cap = pct ? 100 : Number(t.tank_liters) || Infinity;
+  if (!per || !s.laps) return '';
+  const n = Math.ceil(Math.min(cap, (s.laps + reserveOf()) * per) - 1e-9);
+  return `<div class="laststop" data-el="planlast" role="group" aria-label="Letzter Stopp"><div><div class="lbl">Letzter Stopp</div><b class="mono" style="font-size:14px;color:var(--amber)">${n} ${pct ? (fuel ? '% Sprit' : '% VE') : 'L'}</b></div><div style="display:flex;align-items:center;gap:8px;font-size:12px"><span style="color:var(--muted)">Reserve</span>${reserveSeg()}</div></div>`;
+}
+
 function renderPlan() {
   const list = S.stints || [];
+  const lastId = stintsP().length > 1 ? stintsP().slice(-1)[0].id : null;
   const cur = curStint();
   const curPos = cur ? list.findIndex(s => s.id === cur.id) : -1;
   const mov = movableIds();
@@ -406,7 +449,7 @@ function renderPlan() {
     const canDrag = canEdit && mov.has(s.id);
     const dropStyle = ui.drag === s.id ? 'opacity:.4' : (ui.over === s.id && ui.drag && ui.drag !== s.id) ? `box-shadow:0 ${list.findIndex(x => x.id === ui.drag) < k ? '2px' : '-2px'} 0 #FFB020` : '';
     const laps = st === 'live' ? `${S.lapsGuess ? '~' : ''}${Math.floor(S.lapsInStint ?? 0)}/${s.laps ?? '–'}` : (s.laps ?? '–');
-    return `<div draggable="${canDrag}" data-stint="${s.id}" style="border-radius:6px;${dropStyle}">
+    return `${s.id === lastId && k > curPos ? lastStopStrip(s) : ''}<div draggable="${canDrag}" data-stint="${s.id}" style="border-radius:6px;${dropStyle}">
       <button type="button" class="row ${st} ${open ? 'open' : ''}" data-act="openstint" data-id="${s.id}" aria-expanded="${open}">
         <span class="mono" style="color:var(--muted)">${k + 1}</span>
         <span style="height:26px;border-radius:2px;background:${colorFor(S, s.user_id, s.driver_name)}"></span>
@@ -768,6 +811,7 @@ $root.addEventListener('click', async e => {
     case 'openstint': ui.open = ui.open === id ? null : id; cmd('openStint', { id: ui.open }); break;
     case 'setdriver': { const m = S.members.find(x => x.user_id === t.dataset.user); cmd('updateStint', { id, patch: { user_id: m.user_id, driver_name: m.name } }); break; }
     case 'setspotter': { const m = S.members.find(x => x.user_id === t.dataset.user); cmd('updateStint', { id, patch: { spotter_id: m ? m.user_id : null, spotter_name: m ? m.name : null } }); break; }
+    case 'reserve': cmd('setReserve', { laps: Number(t.dataset.v) }); break;
     case 'laps': cmd('updateStint', { id, patch: { laps: Math.max(0, (st.laps || 0) + Number(t.dataset.d)), edited: true } }); break;
     case 'tmode': ui.tmode = t.dataset.m; break;
     case 'tsel': ui.tsel = t.dataset.k; ui.tmode = 'one'; break;

@@ -5,7 +5,7 @@ const fs = require('fs');
 const path = require('path');
 const svm = require('../svm');
 const BASE = 'http://127.0.0.1:6397';
-const ALLOWED = new Set(['/rest/watch/sessionInfo', '/rest/watch/standings', '/rest/sessions/weather', '/rest/garage/getPlayerGarageData', '/rest/garage/summary']);
+const ALLOWED = new Set(['/rest/watch/sessionInfo', '/rest/watch/standings', '/rest/sessions/weather', '/rest/garage/getPlayerGarageData', '/rest/garage/summary', '/rest/strategy/pitstop-estimate']);
 
 // Setup-Datei zu den Garage-Werten: { text, name, folder, root }. null = Werkssetup, Datei weg oder nicht lesbar.
 // Nur bei geänderten Werten neu, sonst der letzte Stand.
@@ -89,4 +89,7 @@ async function forecast() {
   return Object.keys(out).length ? out : null;
 }
 
-module.exports = { setup, poll, forecast };
+// Wie lange der nächste Stopp nach dem eingestellten Boxenmenü dauert (nur eigenes Auto, also nur am Fahrer-PC).
+const pitEstimate = () => get('/rest/strategy/pitstop-estimate');
+
+module.exports = { setup, poll, forecast, pitEstimate };
